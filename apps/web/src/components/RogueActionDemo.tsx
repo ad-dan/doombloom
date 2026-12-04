@@ -68,18 +68,32 @@ const WHITELIST_POLICY = [
     selector: '0x3593564c',
   },
   {
+    operation: 'DOOMBLOOM_CREDIT_WALLET',
+    targetName: 'DoomBloomMarketSim',
+    target: SEPOLIA_ADDRESSES.contracts.marketSim,
+    signature: 'creditUserBalance(address,bytes32,uint256)',
+    selector: '0xfad4e735',
+  },
+  {
+    operation: 'DOOMBLOOM_OPEN_POS_BAL',
+    targetName: 'DoomBloomMarketSim',
+    target: SEPOLIA_ADDRESSES.contracts.marketSim,
+    signature: 'openPositionsFromBalance(bytes32,address,(...)[])',
+    selector: '0xeaf952c7',
+  },
+  {
     operation: 'DOOMBLOOM_OPEN_POSITIONS',
     targetName: 'DoomBloomMarketSim',
     target: SEPOLIA_ADDRESSES.contracts.marketSim,
     signature: 'openPositions(bytes32,address,(...)[])',
-    selector: '0x0386c3d0',
+    selector: '0xbdfc3840',
   },
   {
     operation: 'DOOMBLOOM_SETTLE_POSITION',
     targetName: 'DoomBloomMarketSim',
     target: SEPOLIA_ADDRESSES.contracts.marketSim,
     signature: 'settlePosition(uint256,bool)',
-    selector: '0x4d43a210',
+    selector: '0x5a390f16',
   },
 ] as const;
 

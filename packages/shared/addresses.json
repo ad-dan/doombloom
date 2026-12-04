@@ -2,14 +2,15 @@
   "chainId": 11155111,
   "network": "sepolia",
   "contracts": {
-    "depositGateway": "0xeEDa38677eEE39f70113DD11bba2fD7274F2BF2E",
-    "marketSim": "0x34fd134BD5278da041E8461CA215019109FBFC2D",
+    "depositGateway": "0x1a3f409a83aD89491BB0825Dcd4B61496363DDBe",
+    "marketSim": "0x16EF3B86f9001698A88BFF7CDB16c0528946a8Dd",
     "bloxchainAccount": "0xb5744D57471b132Cbbce8E6969eD1673C2eF95B6"
   },
   "tokens": {
     "weth": "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14",
     "usdc": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
   },
+  "extraTokens": [],
   "uniswap": {
     "universalRouter": "0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3",
     "permit2DisabledProxy": "0x02E5be68D46DAc0B524905bfF209cf47EE6dB2a9"
@@ -43,8 +44,10 @@
     "backup": "0x851493781bCD82b258460bab35c355686980AcE5"
   },
   "deployTxs": {
-    "depositGateway": "0x317dbf092a8132d7225998c9c3ca8b6da92affd9b1e2bdf4aea5d6c496c6928d",
-    "marketSim": "0x4a2d4383ef5ae66f369eeaf78d675d7ac4266cf7d4d4c9034db7c6629e9853e0",
+    "depositGateway": "0x8c8c64f236f78c8621758195d0a174697ba4396fb76846b55af9802228ba87b2",
+    "marketSim": "0x3a6dbbea07c24d329a392e5789ec276b2bab1766983c2a7bb0a57759efcf4b82",
+    "legacyDepositGateway": "0x317dbf092a8132d7225998c9c3ca8b6da92affd9b1e2bdf4aea5d6c496c6928d",
+    "legacyMarketSim": "0x4a2d4383ef5ae66f369eeaf78d675d7ac4266cf7d4d4c9034db7c6629e9853e0",
     "reserveSwap": "0x0f20c063f858983f4e9d6f54126a74c24b152efe67fbee44454db10c6229364c",
     "reserveFund": "0x9bc21bd68f60abbf720d276c92beae1b2af8fb9f80745cc4630bd88f493e6766",
     "bloxchainClone": "0x9e9c9283ee3c171d7c9f3e1096af81c3011a39dd08f16ae3ef88661b83c9e857",

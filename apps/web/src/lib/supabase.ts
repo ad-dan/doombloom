@@ -112,3 +112,40 @@ export function subscribeToDashboardRealtime(callbacks: {
     void sb.removeChannel(channel);
   };
 }
+
+export function subscribeToWalletRealtime(
+  userAddress: string,
+  onWalletUpdate: () => void,
+): () => void {
+  const sb = getSupabaseBrowserClient();
+  if (!sb || !userAddress) return () => undefined;
+
+  const normalized = userAddress.toLowerCase();
+  const channel: RealtimeChannel = sb
+    .channel(`doomorbloom-wallet-${normalized}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'wallet_accounts',
+        filter: `user_address=eq.${normalized}`,
+      },
+      () => onWalletUpdate(),
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'wallet_transactions',
+        filter: `user_address=eq.${normalized}`,
+      },
+      () => onWalletUpdate(),
+    )
+    .subscribe();
+
+  return () => {
+    void sb.removeChannel(channel);
+  };
+}

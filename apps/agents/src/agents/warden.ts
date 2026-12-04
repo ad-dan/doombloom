@@ -1,11 +1,20 @@
+import { randomUUID } from 'node:crypto';
 import { ABIS, GUARD_CONTROLLER_OPERATION_TYPES, explainError } from '@bloxchain/sdk';
 import {
+  PROTOCOL_MIN_BET_USD,
   SEPOLIA_ADDRESSES,
+  SUPPORTED_DEPOSIT_ASSETS,
   doomBloomDepositGatewayAbi,
   doomBloomMarketSimAbi,
+  findSupportedAssetByAddress,
+  findSupportedAssetBySymbol,
+  type AgentEventType,
   type PositionRecord,
   type ThesisRecord,
   type ThesisStance,
+  type WalletAccountRecord,
+  type WalletSummaryResponse,
+  type WalletTransactionRecord,
 } from '@doomorbloom/shared';
 import {
   decodeEventLog,
@@ -13,7 +22,10 @@ import {
   erc20Abi,
   formatUnits,
   getAddress,
+  keccak256,
   parseAbiItem,
+  parseUnits,
+  toBytes,
   toFunctionSelector,
   type Address,
   type Hex,
@@ -32,26 +44,53 @@ import {
 } from '../lib/bloxchain.js';
 import { submitErc8004ReputationFeedback } from '../lib/erc8004.js';
 import { fetchLiveMarketQuote } from '../lib/polymarket.js';
-import { TopicCatalogService, getTopicRefreshIntervalMs } from '../lib/topics.js';
 import {
   appendAgentLog,
+  creditWalletBalance,
+  debitWalletWithdrawal,
+  ensureWalletAccount,
+  finalizeBetDebit,
   getOpenPositions,
   getPositionById,
   getPositionsByThesisId,
+  getThesisById,
   getThesisByOnchainId,
   getThesisSwapTxHash,
+  getWalletTransactions,
+  getWalletTxByDepositId,
+  getWalletTxByHashAndType,
   insertPositions,
+  insertWalletTransaction,
+  lockWalletBalanceForBet,
   markPositionSettled,
+  refundLockedBet,
+  syncWalletAvailableFromChain,
   updatePositionPrice,
   updateThesis,
+  updateWalletLimits,
+  updateWalletTransaction,
   upsertThesis,
 } from '../lib/supabase.js';
+import { TopicCatalogService, getTopicRefreshIntervalMs } from '../lib/topics.js';
+import { getUniswapSwapCalldata } from '../lib/uniswap.js';
 import { runCritic } from './critic.js';
 import { runScout } from './scout.js';
-import { executeTraderPipeline, type MetaTxBroadcaster } from './trader.js';
+import {
+  executeDepositSwapAndCredit,
+  executeTraderPipeline,
+  type MetaTxBroadcaster,
+} from './trader.js';
 
 const THESIS_DEPOSITED_EVENT = parseAbiItem(
   'event ThesisDeposited(bytes32 indexed thesisId, address indexed user, string topic, bool isDoom, address indexed token, uint256 amount)',
+);
+
+const WALLET_DEPOSITED_EVENT = parseAbiItem(
+  'event WalletDeposited(bytes32 indexed depositId, address indexed user, address indexed token, uint256 amount)',
+);
+
+const WALLET_WITHDRAWN_EVENT = parseAbiItem(
+  'event WalletWithdrawn(address indexed user, address indexed recipient, uint256 amount)',
 );
 
 export interface DepositThesisPayload {
@@ -64,13 +103,28 @@ export interface DepositThesisPayload {
   depositTxHash: Hex;
 }
 
+export interface WalletDepositPayload {
+  depositId: Hex;
+  userAddress: Address;
+  token: Address;
+  amountRaw: bigint;
+  depositTxHash: Hex;
+}
+
+export interface PlaceWalletBetInput {
+  userAddress: Address;
+  topic: string;
+  stance: ThesisStance;
+  amountUsd: number;
+}
+
 /**
  * Boomer (`warden`):
  * - Broadcasts `trader`'s signed meta-txs via Bloxchain `BROADCASTER_ROLE`
- * - Watches `ThesisDeposited` events on Sepolia (plus `POST /api/theses` trigger)
- * - Runs 60s mark-to-market ticker against Polymarket Gamma API
- * - Settles simulated positions + submits ERC-8004 Reputation feedback
- * - Executes deterministic Rogue Action to demonstrate `GuardController` rejection
+ * - Processes Wallet deposits (swapping non-USDC crypto to USDC & crediting `DoomBloomMarketSim`)
+ * - Executes `$`-denominated wallet bets (`openPositionsFromBalance`) enforcing user min/max limits
+ * - Watches on-chain deposit/withdrawal events on Sepolia
+ * - Runs 60s mark-to-market ticker + auto-settles closed markets & posts ERC-8004 reputation
  */
 export class WardenService {
   readonly publicClient: PublicClient;
@@ -90,6 +144,7 @@ export class WardenService {
       alreadyProcessed: boolean;
     }>
   >();
+  private inFlightDeposits = new Map<string, Promise<WalletTransactionRecord>>();
   private depositTimer: NodeJS.Timeout | null = null;
   private tickerTimer: NodeJS.Timeout | null = null;
   private topicTimer: NodeJS.Timeout | null = null;
@@ -128,8 +183,595 @@ export class WardenService {
     return next;
   }
 
+  private createBroadcaster(thesisId: string | null = null): MetaTxBroadcaster {
+    const { guardController } = createGovernedAccountClients({
+      publicClient: this.publicClient,
+      walletClient: this.wardenWallet,
+      accountAddress: this.bloxchainAccount,
+      readAs: this.traderAddress,
+    });
+
+    return async ({ eventType, message, signedMetaTx, metadata }) => {
+      const prevNonce = await guardController.getSignerNonce(
+        this.traderAddress,
+        this.traderAddress,
+      );
+      const { txHash, receipt } = await executeSignedMetaTxAsBroadcaster(
+        guardController,
+        signedMetaTx,
+        this.wardenAddress,
+      );
+      await waitForSignerNonce(
+        guardController,
+        this.traderAddress,
+        prevNonce + 1n,
+        this.traderAddress,
+      );
+      await appendAgentLog({
+        thesisId,
+        agentRole: 'warden',
+        eventType,
+        message,
+        txHash,
+        metadata: {
+          ...metadata,
+          signer: this.traderAddress,
+          broadcaster: this.wardenAddress,
+        },
+      });
+      return { txHash, receipt };
+    };
+  }
+
   /**
-   * Verifies a Sepolia deposit tx hash by decoding `ThesisDeposited` from `DoomBloomDepositGateway`.
+   * Returns complete Wallet tab state (DB account + on-chain MarketSim balance + ledger).
+   */
+  async getWalletSummary(userAddressRaw: string): Promise<WalletSummaryResponse> {
+    const userAddress = getAddress(userAddressRaw);
+    const marketSimAddress = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim);
+
+    const [onchainBalanceRaw, initialAccount, transactions] = await Promise.all([
+      this.publicClient.readContract({
+        address: marketSimAddress,
+        abi: doomBloomMarketSimAbi,
+        functionName: 'userBalanceOf',
+        args: [userAddress],
+      }) as Promise<bigint>,
+      ensureWalletAccount(userAddress),
+      getWalletTransactions(userAddress, 40),
+    ]);
+
+    const hasPendingDepositOrWithdrawal = transactions.some(
+      (tx) =>
+        (tx.type === 'deposit' || tx.type === 'withdrawal') &&
+        (tx.status === 'pending' || tx.status === 'swapping' || tx.status === 'confirming'),
+    );
+
+    const account: WalletAccountRecord =
+      !hasPendingDepositOrWithdrawal &&
+      initialAccount.available_usdc_raw + initialAccount.locked_usdc_raw !== Number(onchainBalanceRaw)
+        ? await syncWalletAvailableFromChain({ userAddress, onchainBalanceRaw: onchainBalanceRaw })
+        : initialAccount;
+
+    const availableUsd = account.available_usdc_raw / 1_000_000;
+    const lockedUsd = account.locked_usdc_raw / 1_000_000;
+    const onchainUsd = Number(formatUnits(onchainBalanceRaw, 6));
+    const withdrawableUsd = Math.max(0, Math.min(availableUsd, onchainUsd));
+
+    return {
+      account,
+      onchainBalanceUsdcRaw: onchainBalanceRaw.toString(),
+      availableUsd,
+      lockedUsd,
+      withdrawableUsd,
+      protocolMinBetUsd: PROTOCOL_MIN_BET_USD,
+      supportedAssets: [...SUPPORTED_DEPOSIT_ASSETS],
+      transactions,
+    };
+  }
+
+  /**
+   * Updates a user's preferred min/max bet size in USD.
+   */
+  async setUserBetLimits(params: {
+    userAddress: Address;
+    minBetUsd: number | null;
+    maxBetUsd: number | null;
+  }): Promise<WalletAccountRecord> {
+    const min = params.minBetUsd;
+    const max = params.maxBetUsd;
+
+    if (min !== null) {
+      if (!Number.isFinite(min) || min < PROTOCOL_MIN_BET_USD) {
+        throw new Error(`Minimum bet must be at least $${PROTOCOL_MIN_BET_USD.toFixed(2)}`);
+      }
+    }
+    if (max !== null) {
+      if (!Number.isFinite(max) || max < PROTOCOL_MIN_BET_USD) {
+        throw new Error(`Maximum bet must be at least $${PROTOCOL_MIN_BET_USD.toFixed(2)}`);
+      }
+    }
+    if (min !== null && max !== null && max < min) {
+      throw new Error('Maximum bet size cannot be less than minimum bet size');
+    }
+
+    return updateWalletLimits({
+      userAddress: params.userAddress,
+      minBetUsd: min,
+      maxBetUsd: max,
+    });
+  }
+
+  /**
+   * Quotes how much USD/USDC a deposit token amount will credit via Uniswap.
+   */
+  async quoteDepositInUsd(symbol: string, amountInput: string): Promise<{
+    symbol: string;
+    estimatedUsd: number;
+    estimatedUsdcRaw: string;
+    source: 'direct' | 'uniswap';
+  }> {
+    const asset = findSupportedAssetBySymbol(symbol);
+    if (!asset) {
+      throw new Error(`Unsupported cryptocurrency: ${symbol}`);
+    }
+    const raw = parseUnits(amountInput.trim(), asset.decimals);
+    if (raw <= 0n) {
+      throw new Error('Amount must be greater than zero');
+    }
+
+    if (!asset.swapToUsdc) {
+      return {
+        symbol: asset.symbol,
+        estimatedUsd: Number(formatUnits(raw, 6)),
+        estimatedUsdcRaw: raw.toString(),
+        source: 'direct',
+      };
+    }
+
+    const uniswapKey = process.env.UNISWAP_API_KEY?.trim();
+    if (!uniswapKey) {
+      throw new Error('Missing UNISWAP_API_KEY for deposit conversion quote');
+    }
+
+    const quote = await getUniswapSwapCalldata({
+      apiKey: uniswapKey,
+      tokenIn: asset.address,
+      tokenOut: getAddress(SEPOLIA_ADDRESSES.tokens.usdc),
+      amountRaw: raw,
+      swapper: this.bloxchainAccount,
+      slippageTolerance: 5,
+    });
+
+    return {
+      symbol: asset.symbol,
+      estimatedUsd: Number(formatUnits(quote.expectedOutRaw, 6)),
+      estimatedUsdcRaw: quote.expectedOutRaw.toString(),
+      source: 'uniswap',
+    };
+  }
+
+  /**
+   * Verifies a Sepolia `WalletDeposited` tx hash from `DoomBloomDepositGateway`.
+   */
+  async decodeWalletDepositTx(depositTxHash: Hex): Promise<WalletDepositPayload> {
+    const receipt = await this.publicClient.waitForTransactionReceipt({ hash: depositTxHash });
+    if (receipt.status !== 'success') {
+      throw new Error(`Deposit transaction reverted on Sepolia: ${depositTxHash}`);
+    }
+
+    const gatewayAddr = getAddress(SEPOLIA_ADDRESSES.contracts.depositGateway).toLowerCase();
+    for (const log of receipt.logs) {
+      if (log.address.toLowerCase() !== gatewayAddr) continue;
+      try {
+        const parsed = decodeEventLog({
+          abi: doomBloomDepositGatewayAbi,
+          data: log.data,
+          topics: log.topics,
+        });
+        if (parsed.eventName === 'WalletDeposited') {
+          return {
+            depositId: parsed.args.depositId,
+            userAddress: getAddress(parsed.args.user),
+            token: getAddress(parsed.args.token),
+            amountRaw: parsed.args.amount,
+            depositTxHash,
+          };
+        }
+      } catch {
+        // ignore unrelated logs
+      }
+    }
+
+    throw new Error(`No WalletDeposited event found in tx ${depositTxHash}`);
+  }
+
+  /**
+   * Idempotently swaps (if non-USDC) and credits a `WalletDeposited` deposit into `DoomBloomMarketSim`.
+   */
+  async processWalletDeposit(payload: WalletDepositPayload): Promise<WalletTransactionRecord> {
+    const normalizedDepositId = payload.depositId.toLowerCase();
+    const existing = await getWalletTxByDepositId(normalizedDepositId);
+    if (existing && existing.status === 'completed') {
+      return existing;
+    }
+
+    const inFlight = this.inFlightDeposits.get(normalizedDepositId);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const promise = this.runWalletDepositPipeline(normalizedDepositId, payload, existing);
+    this.inFlightDeposits.set(normalizedDepositId, promise);
+
+    try {
+      return await promise;
+    } finally {
+      this.inFlightDeposits.delete(normalizedDepositId);
+    }
+  }
+
+  private async runWalletDepositPipeline(
+    normalizedDepositId: string,
+    payload: WalletDepositPayload,
+    existingRow: WalletTransactionRecord | null,
+  ): Promise<WalletTransactionRecord> {
+    const usdcAddress = getAddress(SEPOLIA_ADDRESSES.tokens.usdc);
+    const asset = findSupportedAssetByAddress(payload.token);
+    const tokenSymbol =
+      asset?.symbol ??
+      (payload.token.toLowerCase() === SEPOLIA_ADDRESSES.tokens.weth.toLowerCase()
+        ? 'WETH'
+        : payload.token.toLowerCase() === usdcAddress.toLowerCase()
+          ? 'USDC'
+          : 'TOKEN');
+    const tokenDecimals = asset?.decimals ?? (tokenSymbol === 'USDC' ? 6 : 18);
+    const isUsdc = payload.token.toLowerCase() === usdcAddress.toLowerCase();
+
+    const txRecord =
+      existingRow ??
+      (await insertWalletTransaction({
+        user_address: payload.userAddress,
+        type: 'deposit',
+        token_address: payload.token,
+        token_symbol: tokenSymbol,
+        token_amount_raw: payload.amountRaw.toString(),
+        usdc_amount_raw: isUsdc ? Number(payload.amountRaw) : 0,
+        usd_amount: isUsdc ? Number(formatUnits(payload.amountRaw, 6)) : 0,
+        onchain_deposit_id: normalizedDepositId,
+        tx_hash: payload.depositTxHash,
+        status: isUsdc ? 'confirming' : 'swapping',
+      }));
+
+    try {
+      const execResult = await this.withExecutionLock(() =>
+        executeDepositSwapAndCredit({
+          publicClient: this.publicClient,
+          bloxchainAccount: this.bloxchainAccount,
+          depositId: payload.depositId,
+          userAddress: payload.userAddress,
+          depositToken: payload.token,
+          depositAmountRaw: payload.amountRaw,
+          tokenSymbol,
+          tokenDecimals,
+          broadcastMetaTx: this.createBroadcaster(null),
+        }),
+      );
+
+      await creditWalletBalance({
+        userAddress: payload.userAddress,
+        amountRaw: execResult.usdcCreditedRaw,
+      });
+
+      const creditedUsd = Number(formatUnits(execResult.usdcCreditedRaw, 6));
+      return updateWalletTransaction(txRecord.id, {
+        usdc_amount_raw: Number(execResult.usdcCreditedRaw),
+        usd_amount: creditedUsd,
+        swap_tx_hash: execResult.swapTxHash?.toLowerCase() ?? null,
+        credit_tx_hash: execResult.creditTxHash.toLowerCase(),
+        status: 'completed',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      await updateWalletTransaction(txRecord.id, {
+        status: 'failed',
+        metadata: { error: msg },
+      }).catch(() => undefined);
+      await appendAgentLog({
+        thesisId: null,
+        agentRole: 'warden',
+        eventType: 'bloxchain_rejected',
+        message: `Wallet deposit credit failed: ${msg}`,
+        txHash: payload.depositTxHash,
+      });
+      throw err;
+    }
+  }
+
+  /**
+   * Verifies and records a user's direct `DoomBloomMarketSim.withdraw` tx.
+   */
+  async recordWithdrawalTx(
+    expectedUserAddress: Address,
+    withdrawTxHash: Hex,
+  ): Promise<WalletTransactionRecord> {
+    const existing = await getWalletTxByHashAndType(withdrawTxHash, 'withdrawal');
+    if (existing && existing.status === 'completed') {
+      return existing;
+    }
+
+    const receipt = await this.publicClient.waitForTransactionReceipt({ hash: withdrawTxHash });
+    if (receipt.status !== 'success') {
+      throw new Error(`Withdrawal transaction reverted on Sepolia: ${withdrawTxHash}`);
+    }
+
+    const marketSimAddr = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim).toLowerCase();
+    for (const log of receipt.logs) {
+      if (log.address.toLowerCase() !== marketSimAddr) continue;
+      try {
+        const parsed = decodeEventLog({
+          abi: doomBloomMarketSimAbi,
+          data: log.data,
+          topics: log.topics,
+        });
+        if (parsed.eventName === 'WalletWithdrawn') {
+          const eventUser = getAddress(parsed.args.user);
+          if (eventUser.toLowerCase() !== getAddress(expectedUserAddress).toLowerCase()) {
+            throw new Error('Withdrawal transaction belongs to a different wallet');
+          }
+          return this.processWalletWithdrawalEvent({
+            userAddress: eventUser,
+            amountRaw: parsed.args.amount,
+            txHash: withdrawTxHash,
+          });
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('different wallet')) throw err;
+      }
+    }
+
+    throw new Error(`No WalletWithdrawn event found in tx ${withdrawTxHash}`);
+  }
+
+  async processWalletWithdrawalEvent(params: {
+    userAddress: Address;
+    amountRaw: bigint;
+    txHash: Hex;
+  }): Promise<WalletTransactionRecord> {
+    const existing = await getWalletTxByHashAndType(params.txHash, 'withdrawal');
+    if (existing && existing.status === 'completed') {
+      return existing;
+    }
+
+    await debitWalletWithdrawal({
+      userAddress: params.userAddress,
+      amountRaw: params.amountRaw,
+    });
+
+    const usdAmount = Number(formatUnits(params.amountRaw, 6));
+    const txRow = await insertWalletTransaction({
+      user_address: params.userAddress,
+      type: 'withdrawal',
+      token_address: getAddress(SEPOLIA_ADDRESSES.tokens.usdc),
+      token_symbol: 'USDC',
+      token_amount_raw: params.amountRaw.toString(),
+      usdc_amount_raw: Number(params.amountRaw),
+      usd_amount: usdAmount,
+      tx_hash: params.txHash,
+      status: 'completed',
+    });
+
+    await appendAgentLog({
+      thesisId: null,
+      agentRole: 'warden',
+      eventType: 'wallet_withdrawal',
+      message: `${params.userAddress.slice(0, 8)}… withdrew $${usdAmount.toFixed(2)} USDC from Wallet.`,
+      txHash: params.txHash,
+      metadata: {
+        userAddress: params.userAddress,
+        amountUsdc: usdAmount,
+      },
+    });
+
+    return txRow;
+  }
+
+  /**
+   * Reserves wallet balance & kicks off a `$`-denominated bet (`scout` -> `critic` -> `openPositionsFromBalance`).
+   * Refunds locked funds automatically if validation, critic, or on-chain execution fails.
+   */
+  async prepareWalletBet(input: PlaceWalletBetInput): Promise<{
+    thesis: ThesisRecord;
+    stakeUsdcRaw: bigint;
+    betDebitTxId: string;
+  }> {
+    if (!Number.isFinite(input.amountUsd) || input.amountUsd <= 0) {
+      throw new Error('Enter a dollar amount greater than $0.');
+    }
+
+    const stakeUsdcRaw = BigInt(Math.round(input.amountUsd * 1_000_000));
+    if (stakeUsdcRaw <= 0n) {
+      throw new Error('Bet amount too small.');
+    }
+
+    const userAddress = getAddress(input.userAddress);
+    const marketSimAddress = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim);
+
+    await lockWalletBalanceForBet({
+      userAddress,
+      amountRaw: stakeUsdcRaw,
+      protocolMinUsd: PROTOCOL_MIN_BET_USD,
+    });
+
+    try {
+      const onchainBal = (await this.publicClient.readContract({
+        address: marketSimAddress,
+        abi: doomBloomMarketSimAbi,
+        functionName: 'userBalanceOf',
+        args: [userAddress],
+      })) as bigint;
+
+      if (onchainBal < stakeUsdcRaw) {
+        throw new Error(
+          `On-chain wallet balance ($${formatUnits(onchainBal, 6)}) is below $${formatUnits(stakeUsdcRaw, 6)}. Wait for pending deposits to settle.`,
+        );
+      }
+
+      const amountUsd = Number(formatUnits(stakeUsdcRaw, 6));
+      const onchainThesisId = keccak256(
+        toBytes(
+          `${userAddress.toLowerCase()}:${Date.now()}:${randomUUID()}:${input.topic}:${input.stance}`,
+        ),
+      );
+
+      const thesis = await upsertThesis({
+        onchain_thesis_id: onchainThesisId,
+        user_address: userAddress,
+        topic: input.topic.trim(),
+        stance: input.stance,
+        deposit_token: SEPOLIA_ADDRESSES.tokens.usdc,
+        deposit_amount_raw: stakeUsdcRaw.toString(),
+        deposit_tx_hash: null,
+        amount_usd: amountUsd,
+        stake_usdc_raw: stakeUsdcRaw.toString(),
+        funding_source: 'wallet_balance',
+        status: 'analyzing',
+      });
+
+      const debitTx = await insertWalletTransaction({
+        user_address: userAddress,
+        type: 'bet_debit',
+        token_address: getAddress(SEPOLIA_ADDRESSES.tokens.usdc),
+        token_symbol: 'USDC',
+        token_amount_raw: stakeUsdcRaw.toString(),
+        usdc_amount_raw: Number(stakeUsdcRaw),
+        usd_amount: amountUsd,
+        reference_id: thesis.id,
+        status: 'pending',
+        metadata: { topic: input.topic.trim(), stance: input.stance },
+      });
+
+      return {
+        thesis,
+        stakeUsdcRaw,
+        betDebitTxId: debitTx.id,
+      };
+    } catch (err) {
+      await refundLockedBet({ userAddress, amountRaw: stakeUsdcRaw }).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  async executePreparedWalletBet(params: {
+    thesis: ThesisRecord;
+    stakeUsdcRaw: bigint;
+    betDebitTxId: string;
+  }): Promise<{
+    thesis: ThesisRecord;
+    positions: PositionRecord[];
+  }> {
+    const { thesis, stakeUsdcRaw, betDebitTxId } = params;
+    const userAddress = getAddress(thesis.user_address);
+
+    try {
+      const scoutResult = await runScout({
+        thesisId: thesis.id,
+        topic: thesis.topic,
+        stance: thesis.stance,
+      });
+
+      const criticResult = await runCritic({
+        thesisId: thesis.id,
+        topic: thesis.topic,
+        stance: thesis.stance,
+        candidatePicks: scoutResult.picks,
+        markets: scoutResult.markets,
+      });
+
+      if (criticResult.verdict === 'REJECTED' || criticResult.approvedPicks.length === 0) {
+        throw new Error(`Doomer (critic) rejected all candidate markets: ${criticResult.summary}`);
+      }
+
+      await updateThesis(thesis.id, { status: 'swapping' });
+
+      const execResult = await this.withExecutionLock(() =>
+        executeTraderPipeline({
+          publicClient: this.publicClient,
+          bloxchainAccount: this.bloxchainAccount,
+          thesisDbId: thesis.id,
+          onchainThesisId: thesis.onchain_thesis_id as Hex,
+          userAddress,
+          fundingSource: 'wallet_balance',
+          depositAmountRaw: stakeUsdcRaw,
+          approvedPicks: criticResult.approvedPicks,
+          broadcastMetaTx: this.createBroadcaster(thesis.id),
+        }),
+      );
+
+      const insertedPositions = await insertPositions(
+        execResult.openedPositions.map((op) => ({
+          thesis_id: thesis.id,
+          onchain_position_id: op.onchainPositionId || null,
+          condition_id: op.pick.conditionId,
+          market_slug: op.pick.marketSlug,
+          question: op.pick.question,
+          side: op.pick.side,
+          entry_price: op.entryPriceBps / 10_000,
+          current_price: op.entryPriceBps / 10_000,
+          collateral_usdc: op.collateralUsdc,
+          shares: op.shares,
+          rationale: op.pick.rationale,
+          status: 'OPEN',
+        })),
+      );
+
+      await finalizeBetDebit({ userAddress, amountRaw: stakeUsdcRaw });
+      await updateWalletTransaction(betDebitTxId, {
+        status: 'completed',
+        tx_hash: execResult.positionTxHash.toLowerCase(),
+      });
+      await updateThesis(thesis.id, {
+        status: 'active',
+        position_tx_hash: execResult.positionTxHash.toLowerCase(),
+      });
+
+      const updatedThesis = (await getThesisById(thesis.id)) ?? thesis;
+      return {
+        thesis: updatedThesis,
+        positions: insertedPositions,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      await refundLockedBet({ userAddress, amountRaw: stakeUsdcRaw }).catch(() => undefined);
+      await updateWalletTransaction(betDebitTxId, {
+        status: 'refunded',
+        metadata: { error: msg, topic: thesis.topic, stance: thesis.stance },
+      }).catch(() => undefined);
+      await insertWalletTransaction({
+        user_address: userAddress,
+        type: 'bet_refund',
+        token_address: getAddress(SEPOLIA_ADDRESSES.tokens.usdc),
+        token_symbol: 'USDC',
+        token_amount_raw: stakeUsdcRaw.toString(),
+        usdc_amount_raw: Number(stakeUsdcRaw),
+        usd_amount: Number(formatUnits(stakeUsdcRaw, 6)),
+        reference_id: thesis.id,
+        status: 'completed',
+        metadata: { reason: msg, topic: thesis.topic },
+      }).catch(() => undefined);
+      await updateThesis(thesis.id, { status: 'failed' }).catch(() => undefined);
+      await appendAgentLog({
+        thesisId: thesis.id,
+        agentRole: 'warden',
+        eventType: 'bloxchain_rejected',
+        message: `Bet refunded to Wallet: ${msg}`,
+      });
+      throw err;
+    }
+  }
+
+  /**
+   * Legacy: Verifies a Sepolia deposit tx hash by decoding `ThesisDeposited` from `DoomBloomDepositGateway`.
    */
   async decodeDepositTx(depositTxHash: Hex): Promise<DepositThesisPayload> {
     const receipt = await this.publicClient.waitForTransactionReceipt({ hash: depositTxHash });
@@ -166,7 +808,7 @@ export class WardenService {
   }
 
   /**
-   * Idempotently runs the full `scout` -> `critic` -> `trader` -> `warden` pipeline for a thesis deposit.
+   * Legacy: Idempotently runs the full `scout` -> `critic` -> `trader` -> `warden` pipeline for a `ThesisDeposited` tx.
    */
   async processThesisDeposit(payload: DepositThesisPayload): Promise<{
     thesis: ThesisRecord;
@@ -218,23 +860,20 @@ export class WardenService {
         deposit_token: payload.depositToken,
         deposit_amount_raw: payload.depositAmountRaw.toString(),
         deposit_tx_hash: payload.depositTxHash,
+        funding_source: 'legacy_deposit',
         status: 'analyzing',
       });
-
-      const catalogMarkets = await this.topicCatalog.ensureMarketsLoaded().catch(() => []);
 
       const scoutResult = await runScout({
         thesisId: thesis.id,
         topic: payload.topic,
         stance: payload.stance,
-        catalogMarkets,
       });
 
       const criticResult = await runCritic({
         thesisId: thesis.id,
         topic: payload.topic,
         stance: payload.stance,
-        causalThesis: scoutResult.causalNarrative,
         candidatePicks: scoutResult.picks,
         markets: scoutResult.markets,
       });
@@ -246,56 +885,14 @@ export class WardenService {
 
       await updateThesis(thesis.id, { status: 'swapping' });
 
-      const execResult = await this.withExecutionLock(async () => {
-        const { guardController } = createGovernedAccountClients({
-          publicClient: this.publicClient,
-          walletClient: this.wardenWallet,
-          accountAddress: this.bloxchainAccount,
-          readAs: this.traderAddress,
-        });
-
-        const broadcastMetaTx: MetaTxBroadcaster = async ({
-          eventType,
-          message,
-          signedMetaTx,
-          metadata,
-        }) => {
-          const prevNonce = await guardController.getSignerNonce(
-            this.traderAddress,
-            this.traderAddress,
-          );
-          const { txHash, receipt } = await executeSignedMetaTxAsBroadcaster(
-            guardController,
-            signedMetaTx,
-            this.wardenAddress,
-          );
-          await waitForSignerNonce(
-            guardController,
-            this.traderAddress,
-            prevNonce + 1n,
-            this.traderAddress,
-          );
-          await appendAgentLog({
-            thesisId: thesis.id,
-            agentRole: 'warden',
-            eventType,
-            message,
-            txHash,
-            metadata: {
-              ...metadata,
-              signer: this.traderAddress,
-              broadcaster: this.wardenAddress,
-            },
-          });
-          return { txHash, receipt };
-        };
-
-        return executeTraderPipeline({
+      const execResult = await this.withExecutionLock(() =>
+        executeTraderPipeline({
           publicClient: this.publicClient,
           bloxchainAccount: this.bloxchainAccount,
           thesisDbId: thesis.id,
           onchainThesisId: payload.onchainThesisId,
           userAddress: payload.userAddress,
+          fundingSource: 'legacy_deposit',
           depositToken: payload.depositToken,
           depositAmountRaw: payload.depositAmountRaw,
           approvedPicks: criticResult.approvedPicks,
@@ -303,9 +900,9 @@ export class WardenService {
           onSwapCompleted: async (swapHash) => {
             await updateThesis(thesis.id, { swap_tx_hash: swapHash.toLowerCase() });
           },
-          broadcastMetaTx,
-        });
-      });
+          broadcastMetaTx: this.createBroadcaster(thesis.id),
+        }),
+      );
 
       const insertedPositions = await insertPositions(
         execResult.openedPositions.map((op) => ({
@@ -352,7 +949,8 @@ export class WardenService {
   }
 
   /**
-   * Refreshes mark-to-market `current_price` for open positions (all or scoped to one thesis).
+   * Refreshes mark-to-market `current_price` for open positions and auto-settles
+   * Polymarket markets that have officially closed & resolved.
    */
   async refreshOpenPositionsPrices(thesisId?: string): Promise<{ updated: number }> {
     const openPositions = thesisId
@@ -382,14 +980,26 @@ export class WardenService {
         await updatePositionPrice(pos.id, latestPrice);
         updated++;
       }
+
+      if (
+        !thesisId &&
+        quote.closed &&
+        (quote.yesPrice >= 0.99 || quote.noPrice >= 0.99) &&
+        pos.onchain_position_id !== null
+      ) {
+        const winningOutcomeIsYes = quote.yesPrice >= quote.noPrice;
+        await this.settlePositionById(pos.id, winningOutcomeIsYes).catch((err) => {
+          console.warn(`Auto-settlement skipped for position ${pos.id}:`, err);
+        });
+      }
     }
 
     return { updated };
   }
 
   /**
-   * Settles a simulated position on `DoomBloomMarketSim` (as `warden`), updates Supabase,
-   * and submits post-settlement reputation feedback to ERC-8004 Reputation Registry.
+   * Settles a simulated position on `DoomBloomMarketSim` (as `warden`), credits winnings
+   * to the user's Wallet balance, and submits ERC-8004 reputation feedback.
    */
   async settlePositionById(
     positionDbId: string,
@@ -444,7 +1054,9 @@ export class WardenService {
     });
 
     let won = (pos.side === 'YES') === winningOutcomeIsYes;
+    let payoutRaw = 0n;
     let payoutUsdc = 0;
+    let settledUser: Address | null = null;
 
     for (const log of receipt.logs) {
       if (log.address.toLowerCase() !== marketSimAddress.toLowerCase()) continue;
@@ -456,11 +1068,38 @@ export class WardenService {
         });
         if (decoded.eventName === 'PositionSettled') {
           won = decoded.args.won;
-          payoutUsdc = Number(formatUnits(decoded.args.payoutAmount, 6));
+          payoutRaw = decoded.args.payoutAmount;
+          payoutUsdc = Number(formatUnits(payoutRaw, 6));
+          settledUser = getAddress(decoded.args.user);
         }
       } catch {
         // skip unrelated logs
       }
+    }
+
+    if (!settledUser) {
+      const thesis = await getThesisById(pos.thesis_id);
+      if (thesis) settledUser = getAddress(thesis.user_address);
+    }
+
+    if (won && payoutRaw > 0n && settledUser) {
+      await creditWalletBalance({
+        userAddress: settledUser,
+        amountRaw: payoutRaw,
+      });
+      await insertWalletTransaction({
+        user_address: settledUser,
+        type: 'winnings_credit',
+        token_address: getAddress(SEPOLIA_ADDRESSES.tokens.usdc),
+        token_symbol: 'USDC',
+        token_amount_raw: payoutRaw.toString(),
+        usdc_amount_raw: Number(payoutRaw),
+        usd_amount: payoutUsdc,
+        tx_hash: settlementTxHash,
+        reference_id: pos.id,
+        status: 'completed',
+        metadata: { question: pos.question, side: pos.side },
+      }).catch(() => undefined);
     }
 
     const updatedPos = await markPositionSettled({
@@ -476,7 +1115,6 @@ export class WardenService {
       await updateThesis(pos.thesis_id, { status: 'settled' });
     }
 
-    // Submit ERC-8004 Reputation Registry feedback for Bloomer (`scout`)
     let reputationTxHash: Hex | null = null;
     const scoutAgentId = SEPOLIA_ADDRESSES.erc8004.agentIds.scout;
     if (scoutAgentId) {
@@ -503,7 +1141,7 @@ export class WardenService {
       agentRole: 'warden',
       eventType: 'settlement',
       message: `Boomer settled position #${pos.onchain_position_id} (${pos.side}) → ${
-        won ? `WON $${payoutUsdc.toFixed(2)} USDC` : 'LOST'
+        won ? `WON $${payoutUsdc.toFixed(2)} USDC credited to Wallet` : 'LOST'
       }${reputationTxHash ? ` + posted ERC-8004 reputation` : ''}.`,
       txHash: settlementTxHash,
       metadata: {
@@ -619,24 +1257,23 @@ export class WardenService {
   }
 
   /**
-   * Starts polling `DoomBloomDepositGateway` for `ThesisDeposited` events, 60s mark-to-market updates,
-   * and periodic Polymarket topic discovery & analysis refreshes.
+   * Starts polling `DoomBloomDepositGateway` & `DoomBloomMarketSim` events on Sepolia,
+   * 60s mark-to-market + auto-settlement ticker, and Polymarket topic catalog refreshes.
    */
   async startBackgroundLoops(): Promise<void> {
     try {
       this.lastScannedBlock = await this.publicClient.getBlockNumber();
     } catch (err) {
-      console.warn('Could not fetch initial block number for deposit watcher:', err);
+      console.warn('Could not fetch initial block number for chain event watcher:', err);
     }
 
-    // Warm topic catalog from Polymarket immediately in the background
     void this.topicCatalog.refreshTopics().catch((err) => {
       console.error('Initial topic catalog refresh error:', err);
     });
 
     this.depositTimer = setInterval(() => {
-      void this.pollDepositEvents().catch((err) => {
-        console.error('Deposit event poll error:', err);
+      void this.pollChainEvents().catch((err) => {
+        console.error('Chain event poll error:', err);
       });
     }, 12_000);
 
@@ -669,7 +1306,7 @@ export class WardenService {
     this.topicTimer = null;
   }
 
-  private async pollDepositEvents(): Promise<void> {
+  private async pollChainEvents(): Promise<void> {
     const latest = await this.publicClient.getBlockNumber();
     if (this.lastScannedBlock === null) {
       this.lastScannedBlock = latest;
@@ -681,17 +1318,47 @@ export class WardenService {
     const toBlock = latest - fromBlock > 50n ? fromBlock + 50n : latest;
     this.lastScannedBlock = toBlock;
 
-    const logs = await this.publicClient.getLogs({
-      address: getAddress(SEPOLIA_ADDRESSES.contracts.depositGateway),
-      event: THESIS_DEPOSITED_EVENT,
-      fromBlock,
-      toBlock,
-    });
+    const gatewayAddr = getAddress(SEPOLIA_ADDRESSES.contracts.depositGateway);
+    const marketSimAddr = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim);
 
-    for (const log of logs) {
+    const [walletDepositLogs, legacyDepositLogs, withdrawLogs] = await Promise.all([
+      this.publicClient.getLogs({
+        address: gatewayAddr,
+        event: WALLET_DEPOSITED_EVENT,
+        fromBlock,
+        toBlock,
+      }),
+      this.publicClient.getLogs({
+        address: gatewayAddr,
+        event: THESIS_DEPOSITED_EVENT,
+        fromBlock,
+        toBlock,
+      }),
+      this.publicClient.getLogs({
+        address: marketSimAddr,
+        event: WALLET_WITHDRAWN_EVENT,
+        fromBlock,
+        toBlock,
+      }),
+    ]);
+
+    for (const log of walletDepositLogs) {
+      const { depositId, user, token, amount } = log.args;
+      if (!depositId || !user || !token || amount === undefined) continue;
+      void this.processWalletDeposit({
+        depositId,
+        userAddress: getAddress(user),
+        token: getAddress(token),
+        amountRaw: amount,
+        depositTxHash: log.transactionHash,
+      }).catch((err) => {
+        console.error(`Auto-detected WalletDeposited ${depositId} failed:`, err);
+      });
+    }
+
+    for (const log of legacyDepositLogs) {
       const { thesisId, user, topic, isDoom, token, amount } = log.args;
       if (!thesisId || !user || !topic || !token || amount === undefined) continue;
-
       void this.processThesisDeposit({
         onchainThesisId: thesisId,
         userAddress: getAddress(user),
@@ -701,7 +1368,19 @@ export class WardenService {
         depositAmountRaw: amount,
         depositTxHash: log.transactionHash,
       }).catch((err) => {
-        console.error(`Auto-detected deposit ${thesisId} processing failed:`, err);
+        console.error(`Auto-detected ThesisDeposited ${thesisId} failed:`, err);
+      });
+    }
+
+    for (const log of withdrawLogs) {
+      const { user, amount } = log.args;
+      if (!user || amount === undefined) continue;
+      void this.processWalletWithdrawalEvent({
+        userAddress: getAddress(user),
+        amountRaw: amount,
+        txHash: log.transactionHash,
+      }).catch((err) => {
+        console.error(`Auto-detected WalletWithdrawn ${log.transactionHash} failed:`, err);
       });
     }
   }

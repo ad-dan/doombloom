@@ -13,9 +13,79 @@ export type AgentEventType =
   | 'bloxchain_allowed'
   | 'bloxchain_rejected'
   | 'settlement'
-  | 'x402_paid';
+  | 'x402_paid'
+  | 'wallet_deposit'
+  | 'wallet_withdrawal';
 
 export type CriticVerdict = 'APPROVED' | 'ADJUSTED' | 'REJECTED';
+
+export type WalletTxType =
+  | 'deposit'
+  | 'bet_debit'
+  | 'bet_refund'
+  | 'winnings_credit'
+  | 'withdrawal';
+
+export type WalletTxStatus =
+  | 'pending'
+  | 'swapping'
+  | 'confirming'
+  | 'completed'
+  | 'failed'
+  | 'refunded';
+
+export type SupportedDepositAssetSymbol = 'ETH' | 'WETH' | 'USDC' | string;
+
+export interface SupportedCryptoAsset {
+  symbol: SupportedDepositAssetSymbol;
+  name: string;
+  address: `0x${string}`;
+  isNative?: boolean;
+  decimals: number;
+  supportsPermit?: boolean;
+  swapToUsdc: boolean;
+}
+
+export interface WalletAccountRecord {
+  user_address: string;
+  available_usdc_raw: number;
+  locked_usdc_raw: number;
+  min_bet_usd: number | null;
+  max_bet_usd: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WalletTransactionRecord {
+  id: string;
+  user_address: string;
+  type: WalletTxType;
+  token_address: string | null;
+  token_symbol: string | null;
+  token_amount_raw: string | null;
+  usdc_amount_raw: number;
+  usd_amount: number;
+  onchain_deposit_id: string | null;
+  tx_hash: string | null;
+  swap_tx_hash: string | null;
+  credit_tx_hash: string | null;
+  reference_id: string | null;
+  status: WalletTxStatus;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WalletSummaryResponse {
+  account: WalletAccountRecord;
+  onchainBalanceUsdcRaw: string;
+  availableUsd: number;
+  lockedUsd: number;
+  withdrawableUsd: number;
+  protocolMinBetUsd: number;
+  supportedAssets: SupportedCryptoAsset[];
+  transactions: WalletTransactionRecord[];
+}
 
 export interface ThesisRecord {
   id: string;
@@ -23,9 +93,12 @@ export interface ThesisRecord {
   user_address: string;
   topic: string;
   stance: ThesisStance;
-  deposit_token: string;
-  deposit_amount_raw: string;
-  deposit_tx_hash: string;
+  deposit_token: string | null;
+  deposit_amount_raw: string | null;
+  deposit_tx_hash: string | null;
+  amount_usd?: number | null;
+  stake_usdc_raw?: string | null;
+  funding_source?: 'wallet_balance' | 'legacy_deposit';
   swap_tx_hash: string | null;
   position_tx_hash: string | null;
   status: ThesisStatus;

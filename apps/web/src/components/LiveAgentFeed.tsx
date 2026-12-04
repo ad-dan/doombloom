@@ -43,6 +43,8 @@ const EVENT_LABELS: Record<AgentEventType, string> = {
   bloxchain_rejected: 'BLOXCHAIN REJECTED',
   settlement: 'SETTLEMENT',
   x402_paid: 'x402 PAID',
+  wallet_deposit: 'WALLET DEPOSIT',
+  wallet_withdrawal: 'WALLET WITHDRAW',
 };
 
 function EventIcon({ type }: { type: AgentEventType }) {
@@ -56,6 +58,8 @@ function EventIcon({ type }: { type: AgentEventType }) {
       return <CheckCircle2 className="h-4 w-4" aria-hidden="true" />;
     case 'uniswap_swap':
     case 'x402_paid':
+    case 'wallet_deposit':
+    case 'wallet_withdrawal':
       return <Coins className="h-4 w-4" aria-hidden="true" />;
     case 'llm_mapping':
       return <Sparkles className="h-4 w-4" aria-hidden="true" />;

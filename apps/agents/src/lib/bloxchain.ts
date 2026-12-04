@@ -21,6 +21,7 @@ import {
 import {
   SEPOLIA_ADDRESSES,
   SEPOLIA_CHAIN_ID,
+  SUPPORTED_DEPOSIT_ASSETS,
   doomBloomMarketSimAbi,
 } from '@doomorbloom/shared';
 import {
@@ -62,7 +63,13 @@ export const DOOMBLOOM_GUARDED_SPECS: readonly GuardedFunctionSpec[] = [
     signature: 'approve(address,uint256)',
     selector: toFunctionSelector('approve(address,uint256)'),
     operationName: 'ERC20_APPROVE',
-    targets: [SEPOLIA_ADDRESSES.tokens.weth, SEPOLIA_ADDRESSES.tokens.usdc],
+    targets: Array.from(
+      new Set([
+        SEPOLIA_ADDRESSES.tokens.weth,
+        SEPOLIA_ADDRESSES.tokens.usdc,
+        ...SUPPORTED_DEPOSIT_ASSETS.filter((a) => !a.isNative).map((a) => a.address),
+      ]),
+    ),
   },
   {
     signature: 'transfer(address,uint256)',
@@ -81,6 +88,20 @@ export const DOOMBLOOM_GUARDED_SPECS: readonly GuardedFunctionSpec[] = [
     selector: toFunctionSelector('execute(bytes,bytes[],uint256)'),
     operationName: 'UNISWAP_UNIVERSAL_SWAP',
     targets: [SEPOLIA_ADDRESSES.uniswap.universalRouter],
+  },
+  {
+    signature: 'creditUserBalance(address,bytes32,uint256)',
+    selector: toFunctionSelector('creditUserBalance(address,bytes32,uint256)'),
+    operationName: 'DOOMBLOOM_CREDIT_WALLET',
+    targets: [SEPOLIA_ADDRESSES.contracts.marketSim],
+  },
+  {
+    signature: 'openPositionsFromBalance(bytes32,address,(bytes32,string,bool,uint16,uint256)[])',
+    selector: toFunctionSelector(
+      'openPositionsFromBalance(bytes32,address,(bytes32,string,bool,uint16,uint256)[])',
+    ),
+    operationName: 'DOOMBLOOM_OPEN_POS_BAL',
+    targets: [SEPOLIA_ADDRESSES.contracts.marketSim],
   },
   {
     signature: 'openPositions(bytes32,address,(bytes32,string,bool,uint16,uint256)[])',

@@ -13,13 +13,33 @@ import { cors } from 'hono/cors';
 import { erc20Abi, formatEther, formatUnits, getAddress, type Address, type Hex } from 'viem';
 import { z } from 'zod';
 import { WardenService, type DepositThesisPayload } from './agents/warden.js';
+import {
+  SessionAuthError,
+  issueSiweNonce,
+  requireSessionAddress,
+  verifySiweAndIssueSession,
+} from './lib/auth.js';
 import { getPositionsByThesisId, getThesisById } from './lib/supabase.js';
 import { registerAgentProtocolRoutes } from './routes/agentProtocols.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
-const TriggerThesisSchema = z.object({
+const SiweVerifySchema = z.object({
+  message: z.string().min(10),
+  signature: z.string().regex(/^0x[a-fA-F0-9]+$/),
+  nonceToken: z.string().min(10),
+});
+
+const WalletBetSchema = z.object({
+  userAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+  topic: z.string().trim().min(2),
+  stance: z.enum(['doom', 'bloom']),
+  amountUsd: z.number().finite().positive(),
+  async: z.boolean().optional(),
+});
+
+const LegacyDepositThesisSchema = z.object({
   depositTxHash: z.string().regex(/^0x[a-fA-F0-9]{64}$/),
   onchainThesisId: z.string().regex(/^0x[a-fA-F0-9]{64}$/).optional(),
   userAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/).optional(),
@@ -28,6 +48,22 @@ const TriggerThesisSchema = z.object({
   depositToken: z.string().regex(/^0x[a-fA-F0-9]{40}$/).optional(),
   depositAmountRaw: z.string().regex(/^\d+$/).optional(),
   async: z.boolean().optional(),
+});
+
+const WalletDepositNotifySchema = z.object({
+  depositTxHash: z.string().regex(/^0x[a-fA-F0-9]{64}$/),
+  async: z.boolean().optional(),
+});
+
+const WalletLimitsSchema = z.object({
+  userAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+  minBetUsd: z.number().finite().positive().nullable(),
+  maxBetUsd: z.number().finite().positive().nullable(),
+});
+
+const WalletWithdrawNotifySchema = z.object({
+  userAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+  withdrawTxHash: z.string().regex(/^0x[a-fA-F0-9]{64}$/),
 });
 
 const SettlePositionSchema = z
@@ -48,7 +84,7 @@ app.use(
   cors({
     origin: '*',
     allowMethods: ['GET', 'POST', 'OPTIONS'],
-    allowHeaders: ['Content-Type', 'X-PAYMENT', 'PAYMENT-SIGNATURE'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Auth-Token', 'X-PAYMENT', 'PAYMENT-SIGNATURE'],
     exposeHeaders: ['X-PAYMENT-REQUIRED', 'X-PAYMENT-RESPONSE'],
   }),
 );
@@ -107,6 +143,143 @@ app.get('/health', async (c) => {
   }
 });
 
+// ==================== SIWE Session Auth ====================
+
+app.get('/api/auth/nonce', (c) => {
+  try {
+    const address = c.req.query('address');
+    const challenge = issueSiweNonce(address);
+    c.header('Cache-Control', 'no-store');
+    return c.json(challenge);
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      400,
+    );
+  }
+});
+
+app.post('/api/auth/verify', async (c) => {
+  try {
+    const body = SiweVerifySchema.parse(await c.req.json());
+    const session = await verifySiweAndIssueSession({
+      publicClient: warden.publicClient,
+      message: body.message,
+      signature: body.signature as Hex,
+      nonceToken: body.nonceToken,
+    });
+    return c.json(session);
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      401,
+    );
+  }
+});
+
+// ==================== Wallet Endpoints ====================
+
+app.get('/api/wallet/quote', async (c) => {
+  try {
+    const symbol = c.req.query('symbol')?.trim() || '';
+    const amount = c.req.query('amount')?.trim() || '';
+    if (!symbol || !amount) {
+      return c.json({ error: 'Missing symbol or amount query parameter' }, 400);
+    }
+    const quote = await warden.quoteDepositInUsd(symbol, amount);
+    c.header('Cache-Control', 'no-store');
+    return c.json(quote);
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      400,
+    );
+  }
+});
+
+app.get('/api/wallet/:address', async (c) => {
+  try {
+    const address = c.req.param('address');
+    const summary = await warden.getWalletSummary(address);
+    c.header('Cache-Control', 'no-store');
+    return c.json(summary);
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      400,
+    );
+  }
+});
+
+app.post('/api/wallet/deposit', async (c) => {
+  try {
+    const body = WalletDepositNotifySchema.parse(await c.req.json());
+    const payload = await warden.decodeWalletDepositTx(body.depositTxHash as Hex);
+
+    if (body.async) {
+      void warden.processWalletDeposit(payload).catch((err) => {
+        console.error('Async processWalletDeposit failed:', err);
+      });
+      return c.json(
+        {
+          accepted: true,
+          depositId: payload.depositId,
+          depositTxHash: payload.depositTxHash,
+        },
+        202,
+      );
+    }
+
+    const tx = await warden.processWalletDeposit(payload);
+    return c.json({ ok: true, transaction: tx });
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      400,
+    );
+  }
+});
+
+app.post('/api/wallet/limits', async (c) => {
+  try {
+    const body = WalletLimitsSchema.parse(await c.req.json());
+    const authedUser = requireSessionAddress(c, body.userAddress);
+    const updated = await warden.setUserBetLimits({
+      userAddress: authedUser,
+      minBetUsd: body.minBetUsd,
+      maxBetUsd: body.maxBetUsd,
+    });
+    return c.json({ ok: true, account: updated });
+  } catch (err) {
+    if (err instanceof SessionAuthError) {
+      return c.json({ error: err.message }, err.status);
+    }
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      400,
+    );
+  }
+});
+
+app.post('/api/wallet/withdraw', async (c) => {
+  try {
+    const body = WalletWithdrawNotifySchema.parse(await c.req.json());
+    const authedUser = requireSessionAddress(c, body.userAddress);
+    const tx = await warden.recordWithdrawalTx(authedUser, body.withdrawTxHash as Hex);
+    return c.json({ ok: true, transaction: tx });
+  } catch (err) {
+    if (err instanceof SessionAuthError) {
+      return c.json({ error: err.message }, err.status);
+    }
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      400,
+    );
+  }
+});
+
+// ==================== Topics & Conviction Bets ====================
+
 app.get('/api/topics', async (c) => {
   try {
     const forceRefresh = c.req.query('refresh') === '1' || c.req.query('refresh') === 'true';
@@ -136,8 +309,37 @@ app.post('/api/topics/refresh', async (c) => {
 
 app.post('/api/theses', async (c) => {
   try {
-    const body = TriggerThesisSchema.parse(await c.req.json());
+    const raw = (await c.req.json()) as Record<string, unknown>;
 
+    if (typeof raw?.amountUsd === 'number' && !raw?.depositTxHash) {
+      const body = WalletBetSchema.parse(raw);
+      const authedUser = requireSessionAddress(c, body.userAddress);
+      const prepared = await warden.prepareWalletBet({
+        userAddress: authedUser,
+        topic: body.topic,
+        stance: body.stance,
+        amountUsd: body.amountUsd,
+      });
+
+      if (body.async) {
+        void warden.executePreparedWalletBet(prepared).catch((err) => {
+          console.error('Async executePreparedWalletBet failed:', err);
+        });
+        return c.json(
+          {
+            accepted: true,
+            thesisId: prepared.thesis.id,
+            onchainThesisId: prepared.thesis.onchain_thesis_id,
+          },
+          202,
+        );
+      }
+
+      const result = await warden.executePreparedWalletBet(prepared);
+      return c.json(result);
+    }
+
+    const body = LegacyDepositThesisSchema.parse(raw);
     let payload: DepositThesisPayload;
     if (
       body.onchainThesisId &&
@@ -177,6 +379,9 @@ app.post('/api/theses', async (c) => {
     const result = await warden.processThesisDeposit(payload);
     return c.json(result);
   } catch (err) {
+    if (err instanceof SessionAuthError) {
+      return c.json({ error: err.message }, err.status);
+    }
     const message = err instanceof Error ? err.message : String(err);
     return c.json({ error: message }, 400);
   }

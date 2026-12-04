@@ -5,12 +5,19 @@ export const maxDuration = 60;
 
 const ALLOWED_GET_PATTERNS = [
   /^health$/,
+  /^api\/auth\/nonce$/,
+  /^api\/wallet\/quote$/,
+  /^api\/wallet\/0x[0-9a-fA-F]{40}$/,
   /^api\/topics$/,
   /^api\/x402\/thesis$/,
   /^agents\/(scout|critic|trader|warden)\.json$/,
 ];
 
 const ALLOWED_POST_PATTERNS = [
+  /^api\/auth\/verify$/,
+  /^api\/wallet\/deposit$/,
+  /^api\/wallet\/limits$/,
+  /^api\/wallet\/withdraw$/,
   /^api\/topics\/refresh$/,
   /^api\/theses$/,
   /^api\/theses\/[0-9a-fA-F-]+\/refresh$/,
@@ -56,6 +63,10 @@ async function handleProxy(
     const forwardHeaders = new Headers();
     const contentType = request.headers.get('content-type');
     if (contentType) forwardHeaders.set('content-type', contentType);
+    const authorization = request.headers.get('authorization');
+    if (authorization) forwardHeaders.set('authorization', authorization);
+    const authToken = request.headers.get('x-auth-token');
+    if (authToken) forwardHeaders.set('x-auth-token', authToken);
     const xPayment = request.headers.get('x-payment');
     if (xPayment) forwardHeaders.set('x-payment', xPayment);
     const paymentSig = request.headers.get('payment-signature');

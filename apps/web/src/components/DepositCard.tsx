@@ -1,56 +1,40 @@
 'use client';
 
 import {
+  PROTOCOL_MIN_BET_USD,
   SEPOLIA_ADDRESSES,
-  doomBloomDepositGatewayAbi,
   type ThesisStance,
 } from '@doomorbloom/shared';
 import {
   AlertTriangle,
+  ArrowRight,
   ArrowUpRight,
   CheckCircle2,
+  DollarSign,
   Flame,
   Loader2,
   Rocket,
   Sprout,
   Wallet,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { Hex } from 'viem';
 import {
-  decodeEventLog,
-  erc20Abi,
-  formatEther,
-  formatUnits,
-  parseEther,
-  parseUnits,
-  type Address,
-  type Hex,
-} from 'viem';
-import {
-  useBalance,
   useChainId,
   useConnect,
   useConnection,
-  usePublicClient,
-  useReadContract,
   useSwitchChain,
-  useWriteContract,
 } from 'wagmi';
 import { sepolia } from 'wagmi/chains';
 import { useAppState } from '@/components/AppContext';
 import { TopicCombobox } from '@/components/TopicCombobox';
-import { etherscanAddressUrl, etherscanTxUrl, truncateHex } from '@/lib/format';
+import { etherscanAddressUrl, formatUsd, truncateHex } from '@/lib/format';
 
-type DepositAsset = 'ETH' | 'WETH' | 'USDC';
-
-const AMOUNT_PRESETS: Record<DepositAsset, readonly string[]> = {
-  ETH: ['0.001', '0.005', '0.01'],
-  WETH: ['0.001', '0.005', '0.01'],
-  USDC: ['1', '5', '10'],
-};
+const USD_PRESETS = ['5', '10', '25', '50'] as const;
 
 export interface SubmittedDepositNotice {
-  depositTxHash: Hex;
+  thesisId?: string;
   onchainThesisId?: Hex;
   topic: string;
   stance: ThesisStance;
@@ -69,13 +53,14 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
     isLoadingTopics,
     isRefreshingTopics,
     refreshTopics,
+    walletSummary,
+    refreshWallet,
+    ensureSiweSession,
   } = useAppState();
   const { address, isConnected } = useConnection();
   const chainId = useChainId();
   const { connectors, mutateAsync: connectAsync, isPending: isConnecting } = useConnect();
   const { mutateAsync: switchChainAsync, isPending: isSwitching } = useSwitchChain();
-  const { mutateAsync: writeContractAsync } = useWriteContract();
-  const publicClient = usePublicClient({ chainId: sepolia.id });
 
   const topicInputRef = useRef<HTMLInputElement | null>(null);
   const amountInputRef = useRef<HTMLInputElement | null>(null);
@@ -83,78 +68,47 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
 
   const [topic, setTopic] = useState(topTopics[0]?.topic ?? 'Fed Rates');
   const [stance, setStance] = useState<ThesisStance>('doom');
-  const [asset, setAsset] = useState<DepositAsset>('ETH');
-  const [amount, setAmount] = useState('0.001');
+  const [amountUsd, setAmountUsd] = useState('10');
   const [topicTouched, setTopicTouched] = useState(false);
   const [amountTouched, setAmountTouched] = useState(false);
-  const [phase, setPhase] = useState<
-    'idle' | 'approving' | 'depositing' | 'confirming' | 'triggering' | 'done'
-  >('idle');
+  const [phase, setPhase] = useState<'idle' | 'authenticating' | 'submitting' | 'done'>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [lastTxHash, setLastTxHash] = useState<Hex | null>(null);
 
-  // Sync default topic to the live #1 trending Polymarket topic until user picks/edits one
   useEffect(() => {
     if (!hasUserEditedTopicRef.current && topicsFeed?.topTopics[0]?.topic) {
       setTopic(topicsFeed.topTopics[0].topic);
     }
   }, [topicsFeed]);
 
-  const gatewayAddress = SEPOLIA_ADDRESSES.contracts.depositGateway;
-  const wethAddress = SEPOLIA_ADDRESSES.tokens.weth;
-  const usdcAddress = SEPOLIA_ADDRESSES.tokens.usdc;
+  const marketSimAddress = SEPOLIA_ADDRESSES.contracts.marketSim;
   const isWrongChain = isConnected && chainId !== sepolia.id;
 
-  const { data: ethBal } = useBalance({
-    address,
-    chainId: sepolia.id,
-    query: { enabled: Boolean(address) },
-  });
-
-  const { data: wethBal } = useReadContract({
-    address: wethAddress,
-    abi: erc20Abi,
-    functionName: 'balanceOf',
-    args: address ? [address] : undefined,
-    chainId: sepolia.id,
-    query: { enabled: Boolean(address) },
-  });
-
-  const { data: usdcBal } = useReadContract({
-    address: usdcAddress,
-    abi: erc20Abi,
-    functionName: 'balanceOf',
-    args: address ? [address] : undefined,
-    chainId: sepolia.id,
-    query: { enabled: Boolean(address) },
-  });
-
-  const selectedBalanceDisplay = (() => {
-    if (!isConnected) return 'Connect wallet';
-    if (asset === 'ETH') {
-      return ethBal ? `${Number(formatEther(ethBal.value)).toFixed(4)} ETH` : '—';
-    }
-    if (asset === 'WETH') {
-      return typeof wethBal === 'bigint'
-        ? `${Number(formatEther(wethBal)).toFixed(4)} WETH`
-        : '—';
-    }
-    return typeof usdcBal === 'bigint'
-      ? `${Number(formatUnits(usdcBal, 6)).toFixed(2)} USDC`
-      : '—';
-  })();
+  const availableUsd = walletSummary?.availableUsd ?? 0;
+  const protocolMin = walletSummary?.protocolMinBetUsd ?? PROTOCOL_MIN_BET_USD;
+  const effectiveMin = walletSummary?.account.min_bet_usd ?? protocolMin;
+  const effectiveMax = walletSummary?.account.max_bet_usd ?? null;
 
   const trimmedTopic = topic.trim();
-  const parsedAmountNum = Number(amount);
+  const parsedAmountNum = Number(amountUsd.trim());
   const topicInvalid = topicTouched && trimmedTopic.length < 2;
-  const amountInvalid =
-    amountTouched && (!Number.isFinite(parsedAmountNum) || parsedAmountNum <= 0);
 
-  const handleAssetChange = (nextAsset: DepositAsset) => {
-    setAsset(nextAsset);
-    setAmount(AMOUNT_PRESETS[nextAsset][0]);
-    setErrorMsg(null);
-  };
+  const amountValidationError = (() => {
+    if (!Number.isFinite(parsedAmountNum) || parsedAmountNum <= 0) {
+      return 'Enter a dollar amount greater than $0.';
+    }
+    if (parsedAmountNum < effectiveMin) {
+      return `Amount must be at least ${formatUsd(effectiveMin)} (your minimum bet size).`;
+    }
+    if (effectiveMax !== null && parsedAmountNum > effectiveMax) {
+      return `Amount exceeds your maximum bet limit of ${formatUsd(effectiveMax)}.`;
+    }
+    if (isConnected && walletSummary && parsedAmountNum > availableUsd + 0.000001) {
+      return `Insufficient wallet balance (${formatUsd(availableUsd)} available). Deposit funds in Wallet first.`;
+    }
+    return null;
+  })();
+
+  const amountInvalid = amountTouched && Boolean(amountValidationError);
 
   const handleConnect = async () => {
     setErrorMsg(null);
@@ -181,13 +135,13 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
       topicInputRef.current?.focus();
       return;
     }
-    if (!Number.isFinite(parsedAmountNum) || parsedAmountNum <= 0) {
-      setErrorMsg('Enter a deposit amount greater than 0.');
+    if (amountValidationError) {
+      setErrorMsg(amountValidationError);
       amountInputRef.current?.focus();
       return;
     }
     if (!isConnected || !address) {
-      setErrorMsg('Connect MetaMask on Sepolia first.');
+      setErrorMsg('Connect your wallet first.');
       return;
     }
     if (isWrongChain) {
@@ -198,147 +152,66 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
         return;
       }
     }
-    if (!publicClient) {
-      setErrorMsg('Network client is not ready yet.');
-      return;
-    }
 
     try {
-      const isDoom = stance === 'doom';
-      let depositTxHash: Hex;
-      let tokenAddress: Address = wethAddress;
-      let amountRaw: bigint;
+      setPhase('authenticating');
+      const token = await ensureSiweSession();
 
-      if (asset === 'ETH') {
-        amountRaw = parseEther(amount.trim());
-        setPhase('depositing');
-        depositTxHash = await writeContractAsync({
-          address: gatewayAddress,
-          abi: doomBloomDepositGatewayAbi,
-          functionName: 'depositNativeForThesis',
-          args: [trimmedTopic, isDoom],
-          value: amountRaw,
-          chainId: sepolia.id,
-        });
-      } else {
-        tokenAddress = asset === 'WETH' ? wethAddress : usdcAddress;
-        amountRaw = asset === 'WETH' ? parseEther(amount.trim()) : parseUnits(amount.trim(), 6);
-
-        const currentAllowance = (await publicClient.readContract({
-          address: tokenAddress,
-          abi: erc20Abi,
-          functionName: 'allowance',
-          args: [address, gatewayAddress],
-        })) as bigint;
-
-        if (currentAllowance < amountRaw) {
-          setPhase('approving');
-          const approveHash = await writeContractAsync({
-            address: tokenAddress,
-            abi: erc20Abi,
-            functionName: 'approve',
-            args: [gatewayAddress, amountRaw],
-            chainId: sepolia.id,
-          });
-          await publicClient.waitForTransactionReceipt({ hash: approveHash });
-        }
-
-        setPhase('depositing');
-        depositTxHash = await writeContractAsync({
-          address: gatewayAddress,
-          abi: doomBloomDepositGatewayAbi,
-          functionName: 'depositTokenForThesis',
-          args: [tokenAddress, amountRaw, trimmedTopic, isDoom],
-          chainId: sepolia.id,
-        });
-      }
-
-      setLastTxHash(depositTxHash);
-      setPhase('confirming');
-
-      const receipt = await publicClient.waitForTransactionReceipt({ hash: depositTxHash });
-      if (receipt.status !== 'success') {
-        throw new Error(`Deposit transaction reverted (${depositTxHash}).`);
-      }
-
-      let onchainThesisId: Hex | undefined;
-      for (const log of receipt.logs) {
-        if (log.address.toLowerCase() !== gatewayAddress.toLowerCase()) continue;
-        try {
-          const decoded = decodeEventLog({
-            abi: doomBloomDepositGatewayAbi,
-            data: log.data,
-            topics: log.topics,
-          });
-          if (decoded.eventName === 'ThesisDeposited') {
-            onchainThesisId = decoded.args.thesisId;
-            break;
-          }
-        } catch {
-          // ignore unrelated logs
-        }
-      }
-
-      setPhase('triggering');
+      setPhase('submitting');
       const triggerRes = await fetch('/api/backend/api/theses', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
-          depositTxHash,
-          onchainThesisId,
           userAddress: address,
           topic: trimmedTopic,
           stance,
-          depositToken: tokenAddress,
-          depositAmountRaw: amountRaw.toString(),
+          amountUsd: parsedAmountNum,
           async: true,
         }),
       });
 
+      const body = await triggerRes.json().catch(() => ({}));
       if (!triggerRes.ok) {
-        const errBody = await triggerRes.json().catch(() => ({}));
         throw new Error(
-          typeof errBody?.error === 'string'
-            ? errBody.error
+          typeof body?.error === 'string'
+            ? body.error
             : `Order dispatch returned HTTP ${triggerRes.status}`,
         );
       }
 
       setPhase('done');
+      await refreshWallet();
       onThesisSubmitted({
-        depositTxHash,
-        onchainThesisId,
+        thesisId: typeof body?.thesisId === 'string' ? body.thesisId : undefined,
+        onchainThesisId:
+          typeof body?.onchainThesisId === 'string' ? (body.onchainThesisId as Hex) : undefined,
         topic: trimmedTopic,
         stance,
       });
     } catch (err) {
       setPhase('idle');
-      setErrorMsg(err instanceof Error ? err.message : 'Deposit failed');
+      setErrorMsg(err instanceof Error ? err.message : 'Order placement failed');
     }
   };
 
-  const isBusy =
-    phase === 'approving' ||
-    phase === 'depositing' ||
-    phase === 'confirming' ||
-    phase === 'triggering';
-
+  const isBusy = phase === 'authenticating' || phase === 'submitting';
   const statusLabel = (() => {
     switch (phase) {
-      case 'approving':
-        return `Approving ${asset} in wallet…`;
-      case 'depositing':
-        return 'Confirm deposit in MetaMask…';
-      case 'confirming':
-        return 'Confirming on-chain…';
-      case 'triggering':
-        return 'Building your market basket…';
+      case 'authenticating':
+        return 'Verifying wallet session…';
+      case 'submitting':
+        return 'Reserving funds & building basket…';
       case 'done':
-        return 'Order submitted! Building your basket now.';
+        return 'Order submitted! Agents are building your market basket.';
       default:
         return null;
     }
   })();
+
+  const needsDeposit = isConnected && walletSummary && availableUsd < effectiveMin;
 
   return (
     <section aria-labelledby="composer-heading" className="nb-card p-5 sm:p-6">
@@ -348,20 +221,20 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
             Create Conviction Basket
           </h2>
           <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            Choose a subject, pick bullish or bearish, and fund your basket.
+            Choose a subject, pick bullish or bearish, and enter your dollar amount.
           </p>
         </div>
 
         {adminMode && (
           <div className="nb-card-sm bg-[var(--surface-muted)] px-3 py-1.5 text-xs">
-            <div className="font-bold uppercase text-[var(--ink-muted)]">Gateway</div>
+            <div className="font-bold uppercase text-[var(--ink-muted)]">MarketSim</div>
             <a
-              href={etherscanAddressUrl(gatewayAddress)}
+              href={etherscanAddressUrl(marketSimAddress)}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 font-mono font-bold underline"
             >
-              {truncateHex(gatewayAddress, 6, 4)}
+              {truncateHex(marketSimAddress, 6, 4)}
               <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
             </a>
           </div>
@@ -369,7 +242,6 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
       </div>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
-        {/* Dynamic Polymarket Topic Dropdown + Top 5 Buttons */}
         <TopicCombobox
           value={topic}
           onChange={(nextTopic) => {
@@ -450,95 +322,101 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
           </div>
         </fieldset>
 
-        {/* Asset + Amount */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <fieldset>
-            <legend className="text-sm font-bold">Pay with</legend>
-            <div className="mt-2 grid grid-cols-3 gap-2">
-              {(['ETH', 'WETH', 'USDC'] as const).map((token) => (
-                <label
-                  key={token}
-                  htmlFor={`asset-${token}`}
-                  className={`flex min-h-[46px] cursor-pointer items-center justify-center border-3 border-[#111111] px-2 text-sm font-bold ${
-                    asset === token
-                      ? 'bg-[var(--sky)] shadow-[3px_3px_0_#111111]'
-                      : 'bg-white hover:bg-[var(--surface-muted)]'
-                  }`}
-                >
-                  <input
-                    id={`asset-${token}`}
-                    type="radio"
-                    name="asset"
-                    value={token}
-                    checked={asset === token}
-                    onChange={() => handleAssetChange(token)}
-                    className="sr-only"
-                  />
-                  <span>{token}</span>
-                </label>
-              ))}
-            </div>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-mono font-semibold text-[var(--ink-muted)]">
-                Available: {selectedBalanceDisplay}
+        {/* Dollar Bet Amount + Wallet Status */}
+        <div className="space-y-3 border-3 border-[#111111] bg-[var(--surface-muted)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 font-mono font-bold">
+              <span>
+                Wallet:{' '}
+                <span className="underline">
+                  {isConnected ? formatUsd(availableUsd) : 'Not connected'}
+                </span>
               </span>
-              {asset === 'USDC' && (
-                <a
-                  href="https://faucet.circle.com/"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-bold underline decoration-2"
-                >
-                  Get test USDC
-                  <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-                </a>
+              {isConnected && (
+                <span className="border-l-2 border-[#111111] pl-2 text-[var(--ink-muted)]">
+                  Limits: {formatUsd(effectiveMin)} –{' '}
+                  {effectiveMax !== null ? formatUsd(effectiveMax) : 'No Max'}
+                </span>
               )}
             </div>
-          </fieldset>
+
+            <Link
+              href="/wallet"
+              className="inline-flex items-center gap-1 font-bold underline decoration-2"
+            >
+              Deposit / Edit Limits
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            </Link>
+          </div>
 
           <div>
-            <label htmlFor="deposit-amount" className="block text-sm font-bold">
-              Amount ({asset}) <span aria-hidden="true">*</span>
+            <label htmlFor="bet-amount-usd" className="block text-sm font-bold">
+              Bet Amount (USD) <span aria-hidden="true">*</span>
             </label>
-            <input
-              ref={amountInputRef}
-              id="deposit-amount"
-              name="amount"
-              type="text"
-              inputMode="decimal"
-              required
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              onBlur={() => setAmountTouched(true)}
-              aria-invalid={amountInvalid ? 'true' : 'false'}
-              aria-describedby={amountInvalid ? 'amount-error' : undefined}
-              placeholder={AMOUNT_PRESETS[asset][0]}
-              className={`nb-input mt-2 font-mono ${amountInvalid ? 'user-invalid-fallback' : ''}`}
-            />
-            {amountInvalid && (
-              <p id="amount-error" className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[#991b1b]">
+            <div className="relative mt-2">
+              <DollarSign
+                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]"
+                aria-hidden="true"
+              />
+              <input
+                ref={amountInputRef}
+                id="bet-amount-usd"
+                name="amountUsd"
+                type="text"
+                inputMode="decimal"
+                required
+                value={amountUsd}
+                onChange={(e) => setAmountUsd(e.target.value)}
+                onBlur={() => setAmountTouched(true)}
+                aria-invalid={amountInvalid ? 'true' : 'false'}
+                aria-describedby={amountInvalid ? 'amount-error' : undefined}
+                placeholder="10"
+                className={`nb-input pl-9 font-mono ${amountInvalid ? 'user-invalid-fallback' : ''}`}
+              />
+            </div>
+
+            {amountInvalid && amountValidationError && (
+              <p
+                id="amount-error"
+                className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[#991b1b]"
+              >
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                Enter an amount greater than 0.
+                {amountValidationError}
               </p>
             )}
-            <div className="mt-2 flex flex-wrap gap-2">
-              {AMOUNT_PRESETS[asset].map((preset) => (
+
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              {USD_PRESETS.map((preset) => (
                 <button
                   key={preset}
                   type="button"
                   onClick={() => {
-                    setAmount(preset);
+                    setAmountUsd(preset);
                     setAmountTouched(true);
                   }}
-                  className={`cursor-pointer border-2 border-[#111111] px-2.5 py-1 font-mono text-xs font-bold ${
-                    amount === preset ? 'bg-[var(--solar)]' : 'bg-white hover:bg-[var(--surface-muted)]'
+                  className={`cursor-pointer border-2 border-[#111111] px-3 py-1 font-mono text-xs font-bold ${
+                    amountUsd === preset
+                      ? 'bg-[var(--solar)]'
+                      : 'bg-white hover:bg-[var(--surface-muted)]'
                   }`}
                 >
-                  {preset} {asset}
+                  ${preset}
                 </button>
               ))}
             </div>
           </div>
+
+          {needsDeposit && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-2 border-[#111111] bg-[var(--solar)] px-3 py-2 text-xs font-bold">
+              <span>Your Wallet balance is below {formatUsd(effectiveMin)}. Deposit crypto first.</span>
+              <Link
+                href="/wallet"
+                className="border-2 border-[#111111] bg-white px-2.5 py-1 font-bold no-underline hover:bg-[var(--bloom)]"
+              >
+                Go to Wallet →
+              </Link>
+            </div>
+          )}
         </div>
 
         {/* Submit */}
@@ -578,20 +456,8 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
               )}
               {isBusy
                 ? statusLabel
-                : `Back ${trimmedTopic || 'Topic'} (${stance.toUpperCase()}) · ${amount || '0'} ${asset}`}
+                : `Back ${trimmedTopic || 'Topic'} (${stance.toUpperCase()}) · $${amountUsd || '0'}`}
             </button>
-          )}
-
-          {adminMode && lastTxHash && (
-            <a
-              href={etherscanTxUrl(lastTxHash)}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 border-2 border-[#111111] bg-white px-3 py-2 font-mono text-xs font-bold underline"
-            >
-              Tx {truncateHex(lastTxHash)}
-              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
           )}
         </div>
 

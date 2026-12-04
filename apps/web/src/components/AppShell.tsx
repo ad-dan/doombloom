@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Bot,
   Briefcase,
+  CheckCircle2,
   Compass,
   Globe,
   LogOut,
@@ -18,19 +19,18 @@ import {
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { erc20Abi, formatEther, formatUnits } from 'viem';
+import { formatEther } from 'viem';
 import {
   useBalance,
   useChainId,
   useConnect,
   useConnection,
   useDisconnect,
-  useReadContract,
   useSwitchChain,
 } from 'wagmi';
 import { sepolia } from 'wagmi/chains';
 import { useAppState } from '@/components/AppContext';
-import { etherscanAddressUrl, truncateHex } from '@/lib/format';
+import { etherscanAddressUrl, formatUsd, truncateHex } from '@/lib/format';
 
 interface NavItem {
   href: string;
@@ -50,6 +50,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     positions,
     health,
     snapshotError,
+    walletSummary,
+    siweToken,
+    isSigningIn,
+    ensureSiweSession,
+    signOutSiwe,
   } = useAppState();
 
   const { address, isConnected } = useConnection();
@@ -64,15 +69,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     query: { enabled: Boolean(address) },
   });
 
-  const { data: walletUsdcBal } = useReadContract({
-    address: SEPOLIA_ADDRESSES.tokens.usdc,
-    abi: erc20Abi,
-    functionName: 'balanceOf',
-    args: address ? [address] : undefined,
-    chainId: sepolia.id,
-    query: { enabled: Boolean(address) },
-  });
-
   const openPositionsCount = useMemo(
     () => positions.filter((p) => p.status === 'OPEN').length,
     [positions],
@@ -82,7 +78,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     {
       href: '/',
       label: 'Invest',
-      description: 'Back a topic',
+      description: 'Back a topic in $',
+    },
+    {
+      href: '/wallet',
+      label: 'Wallet',
+      description: 'Deposit, limits & withdraw',
+      badge: isConnected && walletSummary ? formatUsd(walletSummary.availableUsd) : undefined,
     },
     {
       href: '/portfolio',
@@ -137,10 +139,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     await connectAsync({ connector: injectedConnector, chainId: sepolia.id });
   };
 
+  const handleDisconnect = async () => {
+    signOutSiwe();
+    await disconnectAsync();
+  };
+
   const renderNavIcon = (href: string) => {
     switch (href) {
       case '/':
         return <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />;
+      case '/wallet':
+        return <Wallet className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case '/portfolio':
         return <Briefcase className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case '/agents':
@@ -392,22 +401,51 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </button>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    href="/wallet"
+                    className={`nb-card-sm flex items-center gap-1.5 px-3 py-2 font-mono text-xs font-bold no-underline transition-transform hover:-translate-y-0.5 ${
+                      (walletSummary?.availableUsd ?? 0) > 0
+                        ? 'bg-[var(--bloom-soft)]'
+                        : 'bg-[var(--solar)]'
+                    }`}
+                  >
+                    <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {walletSummary ? formatUsd(walletSummary.availableUsd) : '$0.00'}
+                    </span>
+                  </Link>
+
+                  {!siweToken ? (
+                    <button
+                      type="button"
+                      onClick={() => void ensureSiweSession().catch(() => undefined)}
+                      disabled={isSigningIn}
+                      className="flex h-10 cursor-pointer items-center gap-1.5 border-3 border-[#111111] bg-[var(--sky)] px-2.5 text-xs font-bold shadow-[3px_3px_0_#111111] hover:bg-[var(--solar)]"
+                    >
+                      {isSigningIn ? 'Signing in…' : 'Sign In (1-Click)'}
+                    </button>
+                  ) : (
+                    <span
+                      title="Signed in for 0-popup betting"
+                      className="hidden items-center gap-1 border-2 border-[#111111] bg-white px-2 py-1 font-mono text-[11px] font-bold sm:inline-flex"
+                    >
+                      <CheckCircle2 className="h-3 w-3 text-[#16a34a]" aria-hidden="true" />
+                      Active
+                    </span>
+                  )}
+
                   <div className="nb-card-sm flex items-center gap-2 bg-white px-3 py-2 font-mono text-xs font-bold">
                     <span>{truncateHex(address, 6, 4)}</span>
                     {walletEthBal && (
-                      <span className="border-l-2 border-[#111111] pl-2">
+                      <span className="hidden border-l-2 border-[#111111] pl-2 md:inline">
                         {Number(formatEther(walletEthBal.value)).toFixed(3)} ETH
                       </span>
                     )}
-                    {typeof walletUsdcBal === 'bigint' && (
-                      <span className="hidden border-l-2 border-[#111111] pl-2 sm:inline">
-                        {Number(formatUnits(walletUsdcBal, 6)).toFixed(2)} USDC
-                      </span>
-                    )}
                   </div>
+
                   <button
                     type="button"
-                    onClick={() => disconnectAsync()}
+                    onClick={handleDisconnect}
                     aria-label="Disconnect wallet"
                     className="flex h-10 cursor-pointer items-center gap-1.5 border-3 border-[#111111] bg-white px-2.5 text-xs font-bold shadow-[3px_3px_0_#111111] hover:bg-[var(--surface-muted)]"
                   >

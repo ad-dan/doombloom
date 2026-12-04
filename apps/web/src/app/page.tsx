@@ -18,7 +18,9 @@ export default function InvestPage() {
 
   const handleThesisSubmitted = async (notice: SubmittedDepositNotice) => {
     await refreshSnapshot();
-    if (notice.onchainThesisId) {
+    if (notice.thesisId) {
+      setSelectedThesisId(notice.thesisId);
+    } else if (notice.onchainThesisId) {
       const snap = await fetchDashboardSnapshot();
       const matched = snap.theses.find(
         (t) => t.onchain_thesis_id.toLowerCase() === notice.onchainThesisId?.toLowerCase(),

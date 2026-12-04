@@ -35,13 +35,32 @@ export type MetaTxBroadcaster = (params: {
   metadata?: Record<string, unknown>;
 }) => Promise<{ txHash: Hex; receipt: TransactionReceipt }>;
 
+export interface ExecuteDepositSwapAndCreditInput {
+  publicClient: PublicClient;
+  bloxchainAccount: Address;
+  depositId: Hex;
+  userAddress: Address;
+  depositToken: Address;
+  depositAmountRaw: bigint;
+  tokenSymbol: string;
+  tokenDecimals: number;
+  broadcastMetaTx: MetaTxBroadcaster;
+}
+
+export interface ExecuteDepositSwapAndCreditResult {
+  swapTxHash: Hex | null;
+  creditTxHash: Hex;
+  usdcCreditedRaw: bigint;
+}
+
 export interface ExecuteTraderPipelineInput {
   publicClient: PublicClient;
   bloxchainAccount: Address;
   thesisDbId: string;
   onchainThesisId: Hex;
   userAddress: Address;
-  depositToken: Address;
+  fundingSource?: 'wallet_balance' | 'legacy_deposit';
+  depositToken?: Address;
   depositAmountRaw: bigint;
   approvedPicks: ScoutMarketPick[];
   existingSwapTxHash?: Hex | null;
@@ -83,21 +102,170 @@ function splitCollateralByBps(totalRaw: bigint, picks: ScoutMarketPick[]): bigin
   return rawAllocations;
 }
 
+async function ensureBloxchainErc20Allowance(params: {
+  publicClient: PublicClient;
+  guardController: ReturnType<typeof createGovernedAccountClients>['guardController'];
+  metaTxSigner: ReturnType<typeof createGovernedAccountClients>['metaTxSigner'];
+  bloxchainAccount: Address;
+  traderAddress: Address;
+  traderPk: Hex;
+  token: Address;
+  spender: Address;
+  requiredAmount: bigint;
+  logMessage: string;
+  broadcastMetaTx: MetaTxBroadcaster;
+}): Promise<void> {
+  const currentAllowance = (await params.publicClient.readContract({
+    address: params.token,
+    abi: erc20Abi,
+    functionName: 'allowance',
+    args: [params.bloxchainAccount, params.spender],
+  })) as bigint;
+
+  if (currentAllowance >= params.requiredAmount) return;
+
+  const approveCalldata = encodeFunctionData({
+    abi: erc20Abi,
+    functionName: 'approve',
+    args: [params.spender, params.requiredAmount],
+  });
+  const signedApprove = await signGuardedMetaTx(
+    params.publicClient,
+    params.guardController,
+    params.metaTxSigner,
+    {
+      accountAddress: params.bloxchainAccount,
+      signerAddress: params.traderAddress,
+      signerPrivateKey: params.traderPk,
+      target: params.token,
+      selector: toFunctionSelector('approve(address,uint256)'),
+      executionParams: sliceParams(approveCalldata),
+    },
+  );
+  await params.broadcastMetaTx({
+    eventType: 'bloxchain_allowed',
+    message: params.logMessage,
+    signedMetaTx: signedApprove,
+  });
+}
+
+async function swapDepositTokenToUsdc(params: {
+  publicClient: PublicClient;
+  guardController: ReturnType<typeof createGovernedAccountClients>['guardController'];
+  metaTxSigner: ReturnType<typeof createGovernedAccountClients>['metaTxSigner'];
+  bloxchainAccount: Address;
+  traderAddress: Address;
+  traderPk: Hex;
+  uniswapKey: string;
+  tokenIn: Address;
+  tokenSymbol: string;
+  tokenDecimals: number;
+  amountInRaw: bigint;
+  thesisDbId?: string | null;
+  broadcastMetaTx: MetaTxBroadcaster;
+}): Promise<{ swapTxHash: Hex; usdcReceivedRaw: bigint }> {
+  const usdcAddress = getAddress(SEPOLIA_ADDRESSES.tokens.usdc);
+  const quote = await getUniswapSwapCalldata({
+    apiKey: params.uniswapKey,
+    tokenIn: params.tokenIn,
+    tokenOut: usdcAddress,
+    amountRaw: params.amountInRaw,
+    swapper: params.bloxchainAccount,
+    slippageTolerance: 5,
+  });
+
+  await appendAgentLog({
+    thesisId: params.thesisDbId ?? null,
+    agentRole: 'trader',
+    eventType: 'uniswap_swap',
+    message: `Zoomer quoted Uniswap ${quote.routing} route (${formatUnits(
+      params.amountInRaw,
+      params.tokenDecimals,
+    )} ${params.tokenSymbol} → ~${formatUnits(quote.expectedOutRaw, 6)} USDC) via ${quote.target}.`,
+    metadata: {
+      routing: quote.routing,
+      swapTarget: quote.target,
+      tokenIn: params.tokenIn,
+      tokenOut: usdcAddress,
+      amountInRaw: params.amountInRaw.toString(),
+      expectedOutRaw: quote.expectedOutRaw.toString(),
+    },
+  });
+
+  await ensureBloxchainErc20Allowance({
+    publicClient: params.publicClient,
+    guardController: params.guardController,
+    metaTxSigner: params.metaTxSigner,
+    bloxchainAccount: params.bloxchainAccount,
+    traderAddress: params.traderAddress,
+    traderPk: params.traderPk,
+    token: params.tokenIn,
+    spender: quote.target,
+    requiredAmount: params.amountInRaw,
+    logMessage: `Bloxchain GuardController approved ${params.tokenSymbol} spend for Uniswap proxy ${quote.target}.`,
+    broadcastMetaTx: params.broadcastMetaTx,
+  });
+
+  const usdcBefore = (await params.publicClient.readContract({
+    address: usdcAddress,
+    abi: erc20Abi,
+    functionName: 'balanceOf',
+    args: [params.bloxchainAccount],
+  })) as bigint;
+
+  const swapSelector = quote.data.slice(0, 10) as Hex;
+  const signedSwap = await signGuardedMetaTx(
+    params.publicClient,
+    params.guardController,
+    params.metaTxSigner,
+    {
+      accountAddress: params.bloxchainAccount,
+      signerAddress: params.traderAddress,
+      signerPrivateKey: params.traderPk,
+      target: quote.target,
+      value: quote.value,
+      selector: swapSelector,
+      executionParams: sliceParams(quote.data),
+    },
+  );
+  const swapExec = await params.broadcastMetaTx({
+    eventType: 'uniswap_swap',
+    message: `Zoomer executed Bloxchain-guarded Uniswap swap (${params.tokenSymbol} → Sepolia USDC).`,
+    signedMetaTx: signedSwap,
+    metadata: { swapTarget: quote.target, routing: quote.routing },
+  });
+
+  const usdcAfter = (await params.publicClient.readContract({
+    address: usdcAddress,
+    abi: erc20Abi,
+    functionName: 'balanceOf',
+    args: [params.bloxchainAccount],
+  })) as bigint;
+
+  const acquired = usdcAfter > usdcBefore ? usdcAfter - usdcBefore : 0n;
+  let usdcReceivedRaw = acquired > 0n ? acquired : quote.expectedOutRaw;
+  if (usdcReceivedRaw === 0n || usdcAfter < usdcReceivedRaw) {
+    usdcReceivedRaw = usdcAfter;
+  }
+  if (usdcReceivedRaw === 0n) {
+    throw new Error('Bloxchain account received 0 USDC after Uniswap swap');
+  }
+
+  return { swapTxHash: swapExec.txHash, usdcReceivedRaw };
+}
+
 /**
- * Zoomer (`trader`): converts deposit token via Uniswap Trading API (if WETH),
- * encodes `DoomBloomMarketSim.openPositions`, and signs Bloxchain `MetaTransactionSigner` payloads.
+ * Converts a user's deposited token (if non-USDC) to Sepolia USDC via Uniswap, then credits
+ * the user's withdrawable balance inside `DoomBloomMarketSim` via Bloxchain GuardController.
  */
-export async function executeTraderPipeline(
-  input: ExecuteTraderPipelineInput,
-): Promise<ExecuteTraderPipelineResult> {
+export async function executeDepositSwapAndCredit(
+  input: ExecuteDepositSwapAndCreditInput,
+): Promise<ExecuteDepositSwapAndCreditResult> {
   const traderPk = process.env.TRADER_PRIVATE_KEY?.trim() as Hex | undefined;
-  const uniswapKey = process.env.UNISWAP_API_KEY?.trim();
   if (!traderPk) throw new Error('Missing TRADER_PRIVATE_KEY');
-  if (!uniswapKey) throw new Error('Missing UNISWAP_API_KEY');
 
   const traderAccount = privateKeyToAccount(traderPk);
   const bloxchainAccount = getAddress(input.bloxchainAccount);
-  const wethAddress = getAddress(SEPOLIA_ADDRESSES.tokens.weth);
   const usdcAddress = getAddress(SEPOLIA_ADDRESSES.tokens.usdc);
   const marketSimAddress = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim);
   const depositToken = getAddress(input.depositToken);
@@ -109,197 +277,202 @@ export async function executeTraderPipeline(
   });
 
   let swapTxHash: Hex | null = null;
-  let usdcToAllocate = input.depositAmountRaw;
+  let usdcToCredit = input.depositAmountRaw;
 
-  if (depositToken.toLowerCase() === wethAddress.toLowerCase()) {
-    if (input.existingSwapTxHash) {
-      swapTxHash = input.existingSwapTxHash;
-      const swapReceipt = await input.publicClient.getTransactionReceipt({
-        hash: input.existingSwapTxHash,
-      });
-      let receivedFromSwap = 0n;
-      for (const log of swapReceipt.logs) {
-        if (log.address.toLowerCase() !== usdcAddress.toLowerCase()) continue;
-        try {
-          const decoded = decodeEventLog({
-            abi: erc20Abi,
-            data: log.data,
-            topics: log.topics,
-          });
-          if (
-            decoded.eventName === 'Transfer' &&
-            decoded.args.to.toLowerCase() === bloxchainAccount.toLowerCase()
-          ) {
-            receivedFromSwap += decoded.args.value;
-          }
-        } catch {
-          // ignore non-Transfer logs
-        }
-      }
-      const usdcBal = (await input.publicClient.readContract({
-        address: usdcAddress,
-        abi: erc20Abi,
-        functionName: 'balanceOf',
-        args: [bloxchainAccount],
-      })) as bigint;
-      usdcToAllocate =
-        receivedFromSwap > 0n && receivedFromSwap <= usdcBal ? receivedFromSwap : usdcBal;
-      if (usdcToAllocate === 0n) {
-        throw new Error('Bloxchain account has 0 USDC available to resume thesis');
-      }
-    } else {
-      // 1. Quote WETH -> Sepolia USDC with x-permit2-disabled: true
-      const quote = await getUniswapSwapCalldata({
-        apiKey: uniswapKey,
-        tokenIn: wethAddress,
-        tokenOut: usdcAddress,
-        amountRaw: input.depositAmountRaw,
-        swapper: bloxchainAccount,
-        slippageTolerance: 5,
-      });
+  if (depositToken.toLowerCase() !== usdcAddress.toLowerCase()) {
+    const uniswapKey = process.env.UNISWAP_API_KEY?.trim();
+    if (!uniswapKey) throw new Error('Missing UNISWAP_API_KEY');
 
-      await appendAgentLog({
-        thesisId: input.thesisDbId,
-        agentRole: 'trader',
-        eventType: 'uniswap_swap',
-        message: `Zoomer quoted Uniswap ${quote.routing} route (${formatUnits(
-          input.depositAmountRaw,
-          18,
-        )} WETH → ~${formatUnits(quote.expectedOutRaw, 6)} USDC) via ${quote.target}.`,
-        metadata: {
-          routing: quote.routing,
-          swapTarget: quote.target,
-          tokenIn: wethAddress,
-          tokenOut: usdcAddress,
-          amountInRaw: input.depositAmountRaw.toString(),
-          expectedOutRaw: quote.expectedOutRaw.toString(),
-        },
-      });
-
-      // 2. Ensure WETH allowance for swap target
-      const currentWethAllowance = (await input.publicClient.readContract({
-        address: wethAddress,
-        abi: erc20Abi,
-        functionName: 'allowance',
-        args: [bloxchainAccount, quote.target],
-      })) as bigint;
-
-      if (currentWethAllowance < input.depositAmountRaw) {
-        const approveWethCalldata = encodeFunctionData({
-          abi: erc20Abi,
-          functionName: 'approve',
-          args: [quote.target, input.depositAmountRaw],
-        });
-        const signedApproveWeth = await signGuardedMetaTx(
-          input.publicClient,
-          guardController,
-          metaTxSigner,
-          {
-            accountAddress: bloxchainAccount,
-            signerAddress: traderAccount.address,
-            signerPrivateKey: traderPk,
-            target: wethAddress,
-            selector: toFunctionSelector('approve(address,uint256)'),
-            executionParams: sliceParams(approveWethCalldata),
-          },
-        );
-        await input.broadcastMetaTx({
-          eventType: 'bloxchain_allowed',
-          message: `Bloxchain GuardController approved WETH spend for Uniswap proxy ${quote.target}.`,
-          signedMetaTx: signedApproveWeth,
-        });
-      }
-
-      const usdcBefore = (await input.publicClient.readContract({
-        address: usdcAddress,
-        abi: erc20Abi,
-        functionName: 'balanceOf',
-        args: [bloxchainAccount],
-      })) as bigint;
-
-      // 3. Sign & broadcast Uniswap swap through Bloxchain GuardController
-      const swapSelector = quote.data.slice(0, 10) as Hex;
-      const signedSwap = await signGuardedMetaTx(
-        input.publicClient,
-        guardController,
-        metaTxSigner,
-        {
-          accountAddress: bloxchainAccount,
-          signerAddress: traderAccount.address,
-          signerPrivateKey: traderPk,
-          target: quote.target,
-          value: quote.value,
-          selector: swapSelector,
-          executionParams: sliceParams(quote.data),
-        },
-      );
-      const swapExec = await input.broadcastMetaTx({
-        eventType: 'uniswap_swap',
-        message: `Zoomer executed Bloxchain-guarded Uniswap swap (WETH → Sepolia USDC).`,
-        signedMetaTx: signedSwap,
-        metadata: { swapTarget: quote.target, routing: quote.routing },
-      });
-      swapTxHash = swapExec.txHash;
-      await input.onSwapCompleted?.(swapTxHash);
-
-      const usdcAfter = (await input.publicClient.readContract({
-        address: usdcAddress,
-        abi: erc20Abi,
-        functionName: 'balanceOf',
-        args: [bloxchainAccount],
-      })) as bigint;
-
-      const acquired = usdcAfter > usdcBefore ? usdcAfter - usdcBefore : 0n;
-      usdcToAllocate = acquired > 0n ? acquired : quote.expectedOutRaw;
-      if (usdcToAllocate === 0n || usdcAfter < usdcToAllocate) {
-        usdcToAllocate = usdcAfter;
-      }
-      if (usdcToAllocate === 0n) {
-        throw new Error('Bloxchain account has 0 USDC after Uniswap swap');
-      }
-    }
-  } else if (depositToken.toLowerCase() !== usdcAddress.toLowerCase()) {
-    throw new Error(`Unsupported deposit token: ${depositToken}`);
-  }
-
-  // 4. Ensure USDC allowance to DoomBloomMarketSim
-  const currentUsdcAllowance = (await input.publicClient.readContract({
-    address: usdcAddress,
-    abi: erc20Abi,
-    functionName: 'allowance',
-    args: [bloxchainAccount, marketSimAddress],
-  })) as bigint;
-
-  if (currentUsdcAllowance < usdcToAllocate) {
-    const approveUsdcCalldata = encodeFunctionData({
-      abi: erc20Abi,
-      functionName: 'approve',
-      args: [marketSimAddress, usdcToAllocate],
-    });
-    const signedApproveUsdc = await signGuardedMetaTx(
-      input.publicClient,
+    const swapped = await swapDepositTokenToUsdc({
+      publicClient: input.publicClient,
       guardController,
       metaTxSigner,
-      {
-        accountAddress: bloxchainAccount,
-        signerAddress: traderAccount.address,
-        signerPrivateKey: traderPk,
-        target: usdcAddress,
-        selector: toFunctionSelector('approve(address,uint256)'),
-        executionParams: sliceParams(approveUsdcCalldata),
-      },
-    );
-    await input.broadcastMetaTx({
-      eventType: 'bloxchain_allowed',
-      message: `Bloxchain GuardController approved ${formatUnits(
-        usdcToAllocate,
-        6,
-      )} USDC for DoomBloomMarketSim.`,
-      signedMetaTx: signedApproveUsdc,
+      bloxchainAccount,
+      traderAddress: traderAccount.address,
+      traderPk,
+      uniswapKey,
+      tokenIn: depositToken,
+      tokenSymbol: input.tokenSymbol,
+      tokenDecimals: input.tokenDecimals,
+      amountInRaw: input.depositAmountRaw,
+      broadcastMetaTx: input.broadcastMetaTx,
     });
+    swapTxHash = swapped.swapTxHash;
+    usdcToCredit = swapped.usdcReceivedRaw;
   }
 
-  // 5. Encode DoomBloomMarketSim.openPositions(...)
+  await ensureBloxchainErc20Allowance({
+    publicClient: input.publicClient,
+    guardController,
+    metaTxSigner,
+    bloxchainAccount,
+    traderAddress: traderAccount.address,
+    traderPk,
+    token: usdcAddress,
+    spender: marketSimAddress,
+    requiredAmount: usdcToCredit,
+    logMessage: `Bloxchain GuardController approved ${formatUnits(usdcToCredit, 6)} USDC to credit user wallet.`,
+    broadcastMetaTx: input.broadcastMetaTx,
+  });
+
+  const creditSelector = toFunctionSelector('creditUserBalance(address,bytes32,uint256)');
+  const creditCalldata = encodeFunctionData({
+    abi: doomBloomMarketSimAbi,
+    functionName: 'creditUserBalance',
+    args: [getAddress(input.userAddress), input.depositId, usdcToCredit],
+  });
+
+  const signedCredit = await signGuardedMetaTx(
+    input.publicClient,
+    guardController,
+    metaTxSigner,
+    {
+      accountAddress: bloxchainAccount,
+      signerAddress: traderAccount.address,
+      signerPrivateKey: traderPk,
+      target: marketSimAddress,
+      selector: creditSelector,
+      executionParams: sliceParams(creditCalldata),
+    },
+  );
+
+  const creditExec = await input.broadcastMetaTx({
+    eventType: 'wallet_deposit',
+    message: `Credited $${formatUnits(usdcToCredit, 6)} USDC to ${input.userAddress.slice(0, 8)}… wallet via Bloxchain GuardController.`,
+    signedMetaTx: signedCredit,
+    metadata: {
+      userAddress: getAddress(input.userAddress),
+      depositId: input.depositId,
+      usdcCredited: Number(formatUnits(usdcToCredit, 6)),
+    },
+  });
+
+  return {
+    swapTxHash,
+    creditTxHash: creditExec.txHash,
+    usdcCreditedRaw: usdcToCredit,
+  };
+}
+
+/**
+ * Zoomer (`trader`): opens `DoomBloomMarketSim` positions either from the user's credited
+ * USD wallet balance (`openPositionsFromBalance`) or via legacy deposit-and-swap flow.
+ */
+export async function executeTraderPipeline(
+  input: ExecuteTraderPipelineInput,
+): Promise<ExecuteTraderPipelineResult> {
+  const traderPk = process.env.TRADER_PRIVATE_KEY?.trim() as Hex | undefined;
+  if (!traderPk) throw new Error('Missing TRADER_PRIVATE_KEY');
+
+  const traderAccount = privateKeyToAccount(traderPk);
+  const bloxchainAccount = getAddress(input.bloxchainAccount);
+  const wethAddress = getAddress(SEPOLIA_ADDRESSES.tokens.weth);
+  const usdcAddress = getAddress(SEPOLIA_ADDRESSES.tokens.usdc);
+  const marketSimAddress = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim);
+  const fundingSource = input.fundingSource ?? 'wallet_balance';
+
+  const { guardController, metaTxSigner } = createGovernedAccountClients({
+    publicClient: input.publicClient,
+    accountAddress: bloxchainAccount,
+    readAs: traderAccount.address,
+  });
+
+  let swapTxHash: Hex | null = null;
+  let usdcToAllocate = input.depositAmountRaw;
+
+  if (fundingSource === 'legacy_deposit') {
+    if (!input.depositToken) throw new Error('Legacy deposit missing depositToken');
+    const depositToken = getAddress(input.depositToken);
+
+    if (depositToken.toLowerCase() === wethAddress.toLowerCase()) {
+      if (input.existingSwapTxHash) {
+        swapTxHash = input.existingSwapTxHash;
+        const swapReceipt = await input.publicClient.getTransactionReceipt({
+          hash: input.existingSwapTxHash,
+        });
+        let receivedFromSwap = 0n;
+        for (const log of swapReceipt.logs) {
+          if (log.address.toLowerCase() !== usdcAddress.toLowerCase()) continue;
+          try {
+            const decoded = decodeEventLog({
+              abi: erc20Abi,
+              data: log.data,
+              topics: log.topics,
+            });
+            if (
+              decoded.eventName === 'Transfer' &&
+              decoded.args.to.toLowerCase() === bloxchainAccount.toLowerCase()
+            ) {
+              receivedFromSwap += decoded.args.value;
+            }
+          } catch {
+            // ignore unrelated logs
+          }
+        }
+        const usdcBal = (await input.publicClient.readContract({
+          address: usdcAddress,
+          abi: erc20Abi,
+          functionName: 'balanceOf',
+          args: [bloxchainAccount],
+        })) as bigint;
+        usdcToAllocate =
+          receivedFromSwap > 0n && receivedFromSwap <= usdcBal ? receivedFromSwap : usdcBal;
+        if (usdcToAllocate === 0n) {
+          throw new Error('Bloxchain account has 0 USDC available to resume thesis');
+        }
+      } else {
+        const uniswapKey = process.env.UNISWAP_API_KEY?.trim();
+        if (!uniswapKey) throw new Error('Missing UNISWAP_API_KEY');
+        const swapped = await swapDepositTokenToUsdc({
+          publicClient: input.publicClient,
+          guardController,
+          metaTxSigner,
+          bloxchainAccount,
+          traderAddress: traderAccount.address,
+          traderPk,
+          uniswapKey,
+          tokenIn: wethAddress,
+          tokenSymbol: 'WETH',
+          tokenDecimals: 18,
+          amountInRaw: input.depositAmountRaw,
+          thesisDbId: input.thesisDbId,
+          broadcastMetaTx: input.broadcastMetaTx,
+        });
+        swapTxHash = swapped.swapTxHash;
+        usdcToAllocate = swapped.usdcReceivedRaw;
+        await input.onSwapCompleted?.(swapTxHash);
+      }
+    } else if (depositToken.toLowerCase() !== usdcAddress.toLowerCase()) {
+      throw new Error(`Unsupported deposit token: ${depositToken}`);
+    }
+
+    await ensureBloxchainErc20Allowance({
+      publicClient: input.publicClient,
+      guardController,
+      metaTxSigner,
+      bloxchainAccount,
+      traderAddress: traderAccount.address,
+      traderPk,
+      token: usdcAddress,
+      spender: marketSimAddress,
+      requiredAmount: usdcToAllocate,
+      logMessage: `Bloxchain GuardController approved ${formatUnits(usdcToAllocate, 6)} USDC for DoomBloomMarketSim.`,
+      broadcastMetaTx: input.broadcastMetaTx,
+    });
+  } else {
+    const onchainUserBal = (await input.publicClient.readContract({
+      address: marketSimAddress,
+      abi: doomBloomMarketSimAbi,
+      functionName: 'userBalanceOf',
+      args: [getAddress(input.userAddress)],
+    })) as bigint;
+    if (onchainUserBal < usdcToAllocate) {
+      throw new Error(
+        `On-chain wallet balance ($${formatUnits(onchainUserBal, 6)}) is less than $${formatUnits(usdcToAllocate, 6)}`,
+      );
+    }
+  }
+
   const rawSplits = splitCollateralByBps(usdcToAllocate, input.approvedPicks);
   const nonZeroLegs = input.approvedPicks
     .map((pick, idx) => ({ pick, collateralRaw: rawSplits[idx] }))
@@ -320,12 +493,13 @@ export async function executeTraderPipeline(
     };
   });
 
-  // 5. Batch DoomBloomMarketSim.openPositions(...) into 2-leg chunks so every meta-tx
-  // stays comfortably inside Sepolia's EIP-7825 gas cap (~6-8M gas per batch vs 15M limit).
   const MAX_BETS_PER_TX = 2;
-  const openPositionsSelector = toFunctionSelector(
-    'openPositions(bytes32,address,(bytes32,string,bool,uint16,uint256)[])',
+  const openFnName =
+    fundingSource === 'wallet_balance' ? 'openPositionsFromBalance' : 'openPositions';
+  const openSelector = toFunctionSelector(
+    `${openFnName}(bytes32,address,(bytes32,string,bool,uint16,uint256)[])`,
   );
+
   const openedEvents: Array<{
     positionId: bigint;
     shares: bigint;
@@ -340,9 +514,9 @@ export async function executeTraderPipeline(
     const batchNumber = Math.floor(start / MAX_BETS_PER_TX) + 1;
     const batchUsdcRaw = betChunk.reduce((sum, b) => sum + b.collateralAmount, 0n);
 
-    const openPositionsCalldata = encodeFunctionData({
+    const openCalldata = encodeFunctionData({
       abi: doomBloomMarketSimAbi,
-      functionName: 'openPositions',
+      functionName: openFnName,
       args: [input.onchainThesisId, getAddress(input.userAddress), betChunk],
     });
 
@@ -355,8 +529,8 @@ export async function executeTraderPipeline(
         signerAddress: traderAccount.address,
         signerPrivateKey: traderPk,
         target: marketSimAddress,
-        selector: openPositionsSelector,
-        executionParams: sliceParams(openPositionsCalldata),
+        selector: openSelector,
+        executionParams: sliceParams(openCalldata),
       },
     );
 
@@ -364,13 +538,14 @@ export async function executeTraderPipeline(
       eventType: 'bloxchain_allowed',
       message: `Zoomer & Boomer opened ${betChunk.length} simulated position${
         betChunk.length === 1 ? '' : 's'
-      }${totalBatches > 1 ? ` (batch ${batchNumber}/${totalBatches})` : ''} (${formatUnits(
+      }${totalBatches > 1 ? ` (batch ${batchNumber}/${totalBatches})` : ''} ($${formatUnits(
         batchUsdcRaw,
         6,
       )} USDC) via Bloxchain GuardController.`,
       signedMetaTx: signedOpenPositions,
       metadata: {
         marketSim: marketSimAddress,
+        fundingSource,
         betCount: betChunk.length,
         batchNumber,
         totalBatches,
@@ -380,7 +555,6 @@ export async function executeTraderPipeline(
 
     lastPositionTxHash = openExec.txHash;
 
-    // 6. Extract on-chain PositionOpened events for this batch
     for (const log of openExec.receipt.logs) {
       if (log.address.toLowerCase() !== marketSimAddress.toLowerCase()) continue;
       try {

@@ -46,13 +46,14 @@ export function ActiveTradeTracker({
       (l) => l.event_type === 'gamma_scan' || l.event_type === 'llm_mapping',
     );
     const hasRisk = thesisLogs.some((l) => l.event_type === 'critic_audit');
-    const hasSwap =
-      thesisLogs.some((l) => l.event_type === 'uniswap_swap') ||
-      activeThesis?.status === 'active' ||
-      activeThesis?.status === 'settled';
     const isLive =
       activeThesis?.status === 'active' || activeThesis?.status === 'settled';
     const isFailed = activeThesis?.status === 'failed';
+    const isWalletFunded = activeThesis?.funding_source !== 'legacy_deposit';
+    const hasSwap =
+      isWalletFunded
+        ? activeThesis?.status === 'swapping' || isLive
+        : thesisLogs.some((l) => l.event_type === 'uniswap_swap') || isLive;
 
     return [
       {
@@ -68,9 +69,15 @@ export function ActiveTradeTracker({
         active: activeThesis?.status === 'analyzing' && hasScan && !hasRisk,
       },
       {
-        title: 'Prepare funds',
-        subtitle: hasSwap ? 'Converted to USDC' : 'Routing liquidity…',
-        done: hasSwap,
+        title: isWalletFunded ? 'Reserve wallet stake' : 'Prepare funds',
+        subtitle: isWalletFunded
+          ? isLive
+            ? 'Allocated from Wallet USD'
+            : 'Checking limits & reserving USD…'
+          : hasSwap
+            ? 'Converted to USDC'
+            : 'Routing liquidity…',
+        done: isLive,
         active: activeThesis?.status === 'swapping',
       },
       {

@@ -34,6 +34,14 @@ export const SEPOLIA_ADDRESSES = rawAddresses as {
     weth: Address;
     usdc: Address;
   };
+  extraTokens?: Array<{
+    symbol: string;
+    name: string;
+    address: Address;
+    decimals: number;
+    supportsPermit?: boolean;
+    swapToUsdc: boolean;
+  }>;
   uniswap: {
     universalRouter: Address;
     permit2DisabledProxy: Address;

@@ -8,9 +8,9 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 
 /**
  * @title DoomBloomMarketSim
- * @notice Simulated prediction market position ledger and USDC payout reserve on Sepolia.
- * @dev Positions are opened exclusively by the shared Bloxchain Governed Account and settled by
- *      either the Bloxchain account or the authorized Warden role.
+ * @notice Simulated prediction market position ledger, per-user USDC wallet custody, and payout reserve on Sepolia.
+ * @dev User deposits are credited as USDC balances by the Bloxchain account; bets debit user balances (or pull
+ *      from Bloxchain on legacy flows), winnings credit user balances, and users withdraw directly via `withdraw`.
  */
 contract DoomBloomMarketSim is Ownable, ReentrancyGuard {
     using SafeERC20 for IERC20;
@@ -53,10 +53,13 @@ contract DoomBloomMarketSim is Ownable, ReentrancyGuard {
     address public bloxchainAccount;
     address public warden;
     uint256 public nextPositionId = 1;
+    uint256 public totalUserBalances;
 
     mapping(uint256 => Position) private _positions;
     mapping(address => uint256[]) private _userPositionIds;
     mapping(bytes32 => uint256[]) private _thesisPositionIds;
+    mapping(address => uint256) private _userBalances;
+    mapping(bytes32 => bool) public creditedDeposits;
 
     error ZeroAddress();
     error ZeroAmount();
@@ -66,11 +69,16 @@ contract DoomBloomMarketSim is Ownable, ReentrancyGuard {
     error UnauthorizedCaller(address caller);
     error PositionNotFound(uint256 positionId);
     error PositionAlreadySettled(uint256 positionId);
+    error DepositAlreadyCredited(bytes32 depositId);
+    error InsufficientUserBalance(address user, uint256 available, uint256 required);
+    error InsufficientAvailableReserve(uint256 available, uint256 requested);
 
     event BloxchainAccountUpdated(address indexed previousAccount, address indexed newAccount);
     event WardenUpdated(address indexed previousWarden, address indexed newWarden);
     event ReserveFunded(address indexed funder, uint256 amount);
     event ReserveWithdrawn(address indexed recipient, uint256 amount);
+    event WalletCredited(address indexed user, bytes32 indexed depositId, uint256 amount);
+    event WalletWithdrawn(address indexed user, address indexed recipient, uint256 amount);
     event PositionOpened(
         uint256 indexed positionId,
         bytes32 indexed thesisId,
@@ -131,17 +139,80 @@ contract DoomBloomMarketSim is Ownable, ReentrancyGuard {
     }
 
     /**
-     * @notice Allows the owner to withdraw excess testnet USDC from the simulation reserve.
+     * @notice Allows the owner to withdraw excess protocol reserve USDC without touching user balances.
      */
     function withdrawReserve(address recipient, uint256 amount) external onlyOwner nonReentrant {
         if (recipient == address(0)) revert ZeroAddress();
         if (amount == 0) revert ZeroAmount();
+        uint256 avail = availableReserve();
+        if (amount > avail) revert InsufficientAvailableReserve(avail, amount);
         usdc.safeTransfer(recipient, amount);
         emit ReserveWithdrawn(recipient, amount);
     }
 
     /**
-     * @notice Opens simulated positions funded by `bloxchainAccount` for a given user thesis.
+     * @notice Credits a user's withdrawable USDC balance by pulling settled deposit/swap USDC from `bloxchainAccount`.
+     */
+    function creditUserBalance(
+        address user,
+        bytes32 depositId,
+        uint256 amount
+    ) external nonReentrant {
+        if (msg.sender != bloxchainAccount || bloxchainAccount == address(0)) {
+            revert UnauthorizedCaller(msg.sender);
+        }
+        if (user == address(0)) revert ZeroAddress();
+        if (amount == 0) revert ZeroAmount();
+        if (creditedDeposits[depositId]) revert DepositAlreadyCredited(depositId);
+
+        creditedDeposits[depositId] = true;
+        usdc.safeTransferFrom(bloxchainAccount, address(this), amount);
+        _userBalances[user] += amount;
+        totalUserBalances += amount;
+
+        emit WalletCredited(user, depositId, amount);
+    }
+
+    /**
+     * @notice Allows a user to withdraw any unlocked USDC balance (unused deposits + settled winnings).
+     */
+    function withdraw(uint256 amount) external nonReentrant {
+        if (amount == 0) revert ZeroAmount();
+        uint256 bal = _userBalances[msg.sender];
+        if (bal < amount) revert InsufficientUserBalance(msg.sender, bal, amount);
+
+        _userBalances[msg.sender] = bal - amount;
+        totalUserBalances -= amount;
+        usdc.safeTransfer(msg.sender, amount);
+
+        emit WalletWithdrawn(msg.sender, msg.sender, amount);
+    }
+
+    /**
+     * @notice Opens simulated positions funded directly from `user`'s credited wallet balance.
+     */
+    function openPositionsFromBalance(
+        bytes32 thesisId,
+        address user,
+        BetInput[] calldata bets
+    ) external nonReentrant returns (uint256[] memory positionIds) {
+        if (msg.sender != bloxchainAccount || bloxchainAccount == address(0)) {
+            revert UnauthorizedCaller(msg.sender);
+        }
+        if (user == address(0)) revert ZeroAddress();
+        uint256 totalCollateral = _validateBets(bets);
+
+        uint256 bal = _userBalances[user];
+        if (bal < totalCollateral) revert InsufficientUserBalance(user, bal, totalCollateral);
+
+        _userBalances[user] = bal - totalCollateral;
+        totalUserBalances -= totalCollateral;
+
+        positionIds = _createPositions(thesisId, user, bets);
+    }
+
+    /**
+     * @notice Legacy: Opens simulated positions funded by pulling USDC from `bloxchainAccount`.
      */
     function openPositions(
         bytes32 thesisId,
@@ -152,10 +223,87 @@ contract DoomBloomMarketSim is Ownable, ReentrancyGuard {
             revert UnauthorizedCaller(msg.sender);
         }
         if (user == address(0)) revert ZeroAddress();
+        uint256 totalCollateral = _validateBets(bets);
+
+        usdc.safeTransferFrom(bloxchainAccount, address(this), totalCollateral);
+
+        positionIds = _createPositions(thesisId, user, bets);
+    }
+
+    /**
+     * @notice Settles an open simulated position and credits USDC winnings (capped by protocol reserve) to the user's wallet balance.
+     */
+    function settlePosition(uint256 positionId, bool winningOutcomeIsYes) external nonReentrant {
+        if (
+            msg.sender == address(0) ||
+            (msg.sender != bloxchainAccount && msg.sender != warden)
+        ) {
+            revert UnauthorizedCaller(msg.sender);
+        }
+
+        Position storage pos = _positions[positionId];
+        if (pos.user == address(0)) revert PositionNotFound(positionId);
+        if (pos.status != PositionStatus.OPEN) revert PositionAlreadySettled(positionId);
+
+        bool won = (pos.isYes == winningOutcomeIsYes);
+        uint256 payout;
+
+        if (won) {
+            uint256 available = availableReserve();
+            payout = pos.shares <= available ? pos.shares : available;
+            pos.status = PositionStatus.WON;
+            pos.payoutAmount = payout;
+            if (payout > 0) {
+                _userBalances[pos.user] += payout;
+                totalUserBalances += payout;
+            }
+        } else {
+            pos.status = PositionStatus.LOST;
+            pos.payoutAmount = 0;
+        }
+
+        pos.settledAt = uint64(block.timestamp);
+        emit PositionSettled(positionId, pos.thesisId, pos.user, won, payout);
+    }
+
+    function getPosition(uint256 positionId) external view returns (Position memory) {
+        if (_positions[positionId].user == address(0)) revert PositionNotFound(positionId);
+        return _positions[positionId];
+    }
+
+    function getUserPositions(address user) external view returns (Position[] memory) {
+        return _positionsByIds(_userPositionIds[user]);
+    }
+
+    function getThesisPositions(bytes32 thesisId) external view returns (Position[] memory) {
+        return _positionsByIds(_thesisPositionIds[thesisId]);
+    }
+
+    function userBalanceOf(address user) external view returns (uint256) {
+        return _userBalances[user];
+    }
+
+    function positionCount() external view returns (uint256) {
+        return nextPositionId - 1;
+    }
+
+    function availableReserve() public view returns (uint256) {
+        uint256 held = usdc.balanceOf(address(this));
+        return held > totalUserBalances ? held - totalUserBalances : 0;
+    }
+
+    function reserveBalance() external view returns (uint256) {
+        return availableReserve();
+    }
+
+    function totalUsdcHeld() external view returns (uint256) {
+        return usdc.balanceOf(address(this));
+    }
+
+    function _validateBets(BetInput[] calldata bets) private pure returns (uint256 totalCollateral) {
         uint256 count = bets.length;
         if (count == 0) revert EmptyBets();
 
-        uint256 totalCollateral;
         for (uint256 i = 0; i < count; ++i) {
             BetInput calldata bet = bets[i];
             if (bet.collateralAmount == 0) revert ZeroAmount();
@@ -165,9 +313,14 @@ contract DoomBloomMarketSim is Ownable, ReentrancyGuard {
             if (bytes(bet.question).length == 0) revert EmptyQuestion();
             totalCollateral += bet.collateralAmount;
         }
+    }
 
-        usdc.safeTransferFrom(bloxchainAccount, address(this), totalCollateral);
-
+    function _createPositions(
+        bytes32 thesisId,
+        address user,
+        BetInput[] calldata bets
+    ) private returns (uint256[] memory positionIds) {
+        uint256 count = bets.length;
         positionIds = new uint256[](count);
         uint64 openedAt = uint64(block.timestamp);
 
@@ -207,62 +360,6 @@ contract DoomBloomMarketSim is Ownable, ReentrancyGuard {
                 shares
             );
         }
-    }
-
-    /**
-     * @notice Settles an open simulated position and transfers USDC winnings (capped by available reserve).
-     */
-    function settlePosition(uint256 positionId, bool winningOutcomeIsYes) external nonReentrant {
-        if (
-            msg.sender == address(0) ||
-            (msg.sender != bloxchainAccount && msg.sender != warden)
-        ) {
-            revert UnauthorizedCaller(msg.sender);
-        }
-
-        Position storage pos = _positions[positionId];
-        if (pos.user == address(0)) revert PositionNotFound(positionId);
-        if (pos.status != PositionStatus.OPEN) revert PositionAlreadySettled(positionId);
-
-        bool won = (pos.isYes == winningOutcomeIsYes);
-        uint256 payout;
-
-        if (won) {
-            uint256 available = usdc.balanceOf(address(this));
-            payout = pos.shares <= available ? pos.shares : available;
-            pos.status = PositionStatus.WON;
-            pos.payoutAmount = payout;
-            if (payout > 0) {
-                usdc.safeTransfer(pos.user, payout);
-            }
-        } else {
-            pos.status = PositionStatus.LOST;
-            pos.payoutAmount = 0;
-        }
-
-        pos.settledAt = uint64(block.timestamp);
-        emit PositionSettled(positionId, pos.thesisId, pos.user, won, payout);
-    }
-
-    function getPosition(uint256 positionId) external view returns (Position memory) {
-        if (_positions[positionId].user == address(0)) revert PositionNotFound(positionId);
-        return _positions[positionId];
-    }
-
-    function getUserPositions(address user) external view returns (Position[] memory) {
-        return _positionsByIds(_userPositionIds[user]);
-    }
-
-    function getThesisPositions(bytes32 thesisId) external view returns (Position[] memory) {
-        return _positionsByIds(_thesisPositionIds[thesisId]);
-    }
-
-    function positionCount() external view returns (uint256) {
-        return nextPositionId - 1;
-    }
-
-    function reserveBalance() external view returns (uint256) {
-        return usdc.balanceOf(address(this));
     }
 
     function _positionsByIds(uint256[] storage ids) private view returns (Position[] memory result) {

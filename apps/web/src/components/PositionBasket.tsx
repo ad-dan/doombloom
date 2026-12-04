@@ -282,15 +282,21 @@ export function PositionBasket({
             <div className="nb-card-sm bg-white p-3.5 text-xs">
               <div className="font-bold uppercase text-[var(--ink-muted)]">On-Chain Proofs</div>
               <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono">
-                <a
-                  href={etherscanTxUrl(effectiveThesis.deposit_tx_hash)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 border border-[#111111] bg-[var(--surface-muted)] px-1.5 py-0.5 font-bold underline"
-                >
-                  Deposit
-                  <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-                </a>
+                {effectiveThesis.deposit_tx_hash ? (
+                  <a
+                    href={etherscanTxUrl(effectiveThesis.deposit_tx_hash)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-0.5 border border-[#111111] bg-[var(--surface-muted)] px-1.5 py-0.5 font-bold underline"
+                  >
+                    Deposit
+                    <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center border border-[#111111] bg-[var(--surface-muted)] px-1.5 py-0.5 font-bold">
+                    Wallet USD
+                  </span>
+                )}
                 {effectiveThesis.swap_tx_hash && (
                   <a
                     href={etherscanTxUrl(effectiveThesis.swap_tx_hash)}
@@ -327,7 +333,9 @@ export function PositionBasket({
               <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 Position settled →{' '}
-                {settleBanner.won ? `WON ${formatUsd(settleBanner.payoutUsdc)}` : 'LOST ($0.00)'}
+                {settleBanner.won
+                  ? `WON ${formatUsd(settleBanner.payoutUsdc)} (credited to Wallet)`
+                  : 'LOST ($0.00)'}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
@@ -533,6 +541,7 @@ export function PositionBasket({
                         ) : (
                           <span className="font-mono text-xs font-bold text-[var(--ink-muted)]">
                             Payout: {formatUsd(Number(pos.payout_usdc || 0))}
+                            {pos.status === 'WON' ? ' → Wallet' : ''}
                           </span>
                         )}
                       </td>
