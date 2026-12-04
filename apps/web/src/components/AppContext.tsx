@@ -86,6 +86,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const { address, isConnected } = useConnection();
   const { mutateAsync: signMessageAsync } = useSignMessage();
   const siweInFlightRef = useRef<Promise<string> | null>(null);
+  const addressRef = useRef<string | undefined>(address);
+  addressRef.current = address;
 
   const [adminMode, setAdminModeState] = useState(false);
   const [theses, setTheses] = useState<ThesisRecord[]>([]);
@@ -241,7 +243,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const refreshSnapshot = useCallback(async () => {
     try {
-      const snap = await fetchDashboardSnapshot();
+      const snap = await fetchDashboardSnapshot(addressRef.current);
       setTheses(snap.theses);
       setPositions(snap.positions);
       setLogs(snap.logs);
@@ -293,7 +295,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refreshSnapshot();
     void refreshHealth();
     void refreshTopics(false);
 
@@ -346,7 +347,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       unsubscribe();
       clearInterval(healthTimer);
     };
-  }, [refreshHealth, refreshSnapshot, refreshTopics, refreshWallet]);
+  }, [refreshHealth, refreshTopics, refreshWallet]);
 
   useEffect(() => {
     const checkRefreshIfStale = () => {
@@ -384,12 +385,17 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [selectedThesisId, theses]);
 
   useEffect(() => {
-    if (
-      !activeThesis ||
-      (activeThesis.status !== 'queued' &&
-        activeThesis.status !== 'analyzing' &&
-        activeThesis.status !== 'swapping')
-    ) {
+    void refreshSnapshot();
+  }, [address, refreshSnapshot]);
+
+  useEffect(() => {
+    const now = Date.now();
+    const hasInFlight = theses.some(
+      (t) =>
+        (t.status === 'queued' || t.status === 'analyzing' || t.status === 'swapping') &&
+        now - Date.parse(t.created_at) < 10 * 60_000,
+    );
+    if (!hasInFlight) {
       return;
     }
 
@@ -397,7 +403,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       void refreshSnapshot();
     }, 3_500);
     return () => clearInterval(timer);
-  }, [activeThesis, refreshSnapshot]);
+  }, [refreshSnapshot, theses]);
 
   const topics = useMemo(
     () => (topicsFeed?.topics.length ? topicsFeed.topics : [...FALLBACK_TOPICS]),

@@ -21,6 +21,7 @@ const ALLOWED_POST_PATTERNS = [
   /^api\/topics\/refresh$/,
   /^api\/theses$/,
   /^api\/theses\/[0-9a-fA-F-]+\/refresh$/,
+  /^api\/theses\/[0-9a-fA-F-]+\/close$/,
   /^api\/positions\/[0-9a-fA-F-]+\/settle$/,
   /^api\/demo\/rogue-test$/,
   /^a2a\/(scout|critic|trader|warden)$/,

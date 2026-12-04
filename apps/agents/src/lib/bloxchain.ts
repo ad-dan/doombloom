@@ -117,6 +117,12 @@ export const DOOMBLOOM_GUARDED_SPECS: readonly GuardedFunctionSpec[] = [
     operationName: 'DOOMBLOOM_SETTLE_POSITION',
     targets: [SEPOLIA_ADDRESSES.contracts.marketSim],
   },
+  {
+    signature: 'closePositions(uint256[],uint256[])',
+    selector: toFunctionSelector('closePositions(uint256[],uint256[])'),
+    operationName: 'DOOMBLOOM_CLOSE_POSITIONS',
+    targets: [SEPOLIA_ADDRESSES.contracts.marketSim],
+  },
 ];
 
 export const GUARDED_SUPPORTED_ACTIONS: TxAction[] = [

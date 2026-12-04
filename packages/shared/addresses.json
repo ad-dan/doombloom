@@ -3,7 +3,7 @@
   "network": "sepolia",
   "contracts": {
     "depositGateway": "0x1a3f409a83aD89491BB0825Dcd4B61496363DDBe",
-    "marketSim": "0x16EF3B86f9001698A88BFF7CDB16c0528946a8Dd",
+    "marketSim": "0x3578AEEA92C469C87F5Fd864e3130d0548dEe901",
     "bloxchainAccount": "0xb5744D57471b132Cbbce8E6969eD1673C2eF95B6"
   },
   "tokens": {
@@ -45,7 +45,8 @@
   },
   "deployTxs": {
     "depositGateway": "0x8c8c64f236f78c8621758195d0a174697ba4396fb76846b55af9802228ba87b2",
-    "marketSim": "0x3a6dbbea07c24d329a392e5789ec276b2bab1766983c2a7bb0a57759efcf4b82",
+    "marketSim": "0xd10e3793689a4818b66937dc524b30aeadbf2ee8de255ea69c4d90c8cd0919ee",
+    "previousMarketSim": "0x3a6dbbea07c24d329a392e5789ec276b2bab1766983c2a7bb0a57759efcf4b82",
     "legacyDepositGateway": "0x317dbf092a8132d7225998c9c3ca8b6da92affd9b1e2bdf4aea5d6c496c6928d",
     "legacyMarketSim": "0x4a2d4383ef5ae66f369eeaf78d675d7ac4266cf7d4d4c9034db7c6629e9853e0",
     "reserveSwap": "0x0f20c063f858983f4e9d6f54126a74c24b152efe67fbee44454db10c6229364c",

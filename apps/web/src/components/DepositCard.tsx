@@ -203,9 +203,9 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
       case 'authenticating':
         return 'Verifying wallet session…';
       case 'submitting':
-        return 'Reserving funds & building basket…';
+        return 'Reserving funds & opening position…';
       case 'done':
-        return 'Order submitted! Agents are building your market basket.';
+        return 'Submitted! Opening your position now.';
       default:
         return null;
     }
@@ -218,7 +218,7 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b-3 border-[#111111] pb-4">
         <div>
           <h2 id="composer-heading" className="text-2xl font-bold tracking-tight">
-            Create Conviction Basket
+            Open a Position
           </h2>
           <p className="mt-1 text-sm text-[var(--ink-muted)]">
             Choose a subject, pick bullish or bearish, and enter your dollar amount.

@@ -398,4 +398,72 @@ contract DoomBloomTest is Test {
         sim.withdrawReserve(owner, 10e6);
         assertEq(sim.reserveBalance(), 0);
     }
+
+    function testClosePositionsEarlyCreditsUserBalanceAndCapsAtSharesAndReserve() public {
+        vm.startPrank(owner);
+        usdc.approve(address(sim), 100e6);
+        sim.fundReserve(100e6);
+        vm.stopPrank();
+
+        bytes32 depositId = keccak256("dep-close");
+        vm.startPrank(bloxchain);
+        usdc.approve(address(sim), 40e6);
+        sim.creditUserBalance(user, depositId, 40e6);
+        vm.stopPrank();
+
+        DoomBloomMarketSim.BetInput[] memory bets = new DoomBloomMarketSim.BetInput[](2);
+        bets[0] = DoomBloomMarketSim.BetInput({
+            conditionId: keccak256("cond-close-1"),
+            question: "Market A?",
+            isYes: true,
+            entryPriceBps: 5000, // 10 USDC -> 20 shares
+            collateralAmount: 10e6
+        });
+        bets[1] = DoomBloomMarketSim.BetInput({
+            conditionId: keccak256("cond-close-2"),
+            question: "Market B?",
+            isYes: false,
+            entryPriceBps: 5000, // 15 USDC -> 30 shares
+            collateralAmount: 15e6
+        });
+
+        vm.prank(bloxchain);
+        uint256[] memory ids = sim.openPositionsFromBalance(keccak256("thesis-close"), user, bets);
+        assertEq(sim.userBalanceOf(user), 15e6);
+        assertEq(sim.availableReserve(), 125e6);
+
+        uint256[] memory closePayouts = new uint256[](2);
+        closePayouts[0] = 25e6; // exceeds 20 shares -> capped to 20e6
+        closePayouts[1] = 11e6; // loss/gain mark-to-market -> 11e6
+
+        vm.prank(attacker);
+        vm.expectRevert(
+            abi.encodeWithSelector(DoomBloomMarketSim.UnauthorizedCaller.selector, attacker)
+        );
+        sim.closePositions(ids, closePayouts);
+
+        vm.prank(warden);
+        sim.closePositions(ids, closePayouts);
+
+        DoomBloomMarketSim.Position memory p1 = sim.getPosition(ids[0]);
+        DoomBloomMarketSim.Position memory p2 = sim.getPosition(ids[1]);
+        assertEq(uint8(p1.status), uint8(DoomBloomMarketSim.PositionStatus.CLOSED));
+        assertEq(uint8(p2.status), uint8(DoomBloomMarketSim.PositionStatus.CLOSED));
+        assertEq(p1.payoutAmount, 20e6);
+        assertEq(p2.payoutAmount, 11e6);
+        assertEq(sim.userBalanceOf(user), 46e6); // 15 + 20 + 11
+        assertEq(sim.availableReserve(), 94e6); // 125 - 31
+
+        vm.prank(warden);
+        vm.expectRevert(
+            abi.encodeWithSelector(DoomBloomMarketSim.PositionAlreadySettled.selector, ids[0])
+        );
+        sim.closePositions(ids, closePayouts);
+
+        uint256 userUsdcBefore = usdc.balanceOf(user);
+        vm.prank(user);
+        sim.withdraw(46e6);
+        assertEq(usdc.balanceOf(user), userUsdcBefore + 46e6);
+        assertEq(sim.userBalanceOf(user), 0);
+    }
 }

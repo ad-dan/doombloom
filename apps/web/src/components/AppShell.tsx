@@ -31,6 +31,7 @@ import {
 import { sepolia } from 'wagmi/chains';
 import { useAppState } from '@/components/AppContext';
 import { etherscanAddressUrl, formatUsd, truncateHex } from '@/lib/format';
+import { isActiveConvictionLifecycle, summarizeConviction } from '@/lib/positions';
 
 interface NavItem {
   href: string;
@@ -47,6 +48,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const {
     adminMode,
     toggleAdminMode,
+    theses,
     positions,
     health,
     snapshotError,
@@ -69,10 +71,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     query: { enabled: Boolean(address) },
   });
 
-  const openPositionsCount = useMemo(
-    () => positions.filter((p) => p.status === 'OPEN').length,
-    [positions],
-  );
+  const openPositionsCount = useMemo(() => {
+    if (!isConnected || !address) return 0;
+    const normalized = address.toLowerCase();
+    return theses
+      .filter((t) => t.user_address.toLowerCase() === normalized)
+      .filter((t) => isActiveConvictionLifecycle(summarizeConviction(t, positions).lifecycle))
+      .length;
+  }, [address, isConnected, positions, theses]);
 
   const userNav: NavItem[] = [
     {
@@ -81,16 +87,16 @@ export function AppShell({ children }: { children: ReactNode }) {
       description: 'Back a topic in $',
     },
     {
+      href: '/positions',
+      label: 'Positions',
+      description: 'Your topics & P&L',
+      badge: openPositionsCount > 0 ? String(openPositionsCount) : undefined,
+    },
+    {
       href: '/wallet',
       label: 'Wallet',
       description: 'Deposit, limits & withdraw',
       badge: isConnected && walletSummary ? formatUsd(walletSummary.availableUsd) : undefined,
-    },
-    {
-      href: '/portfolio',
-      label: 'Portfolio',
-      description: 'Holdings & P&L',
-      badge: openPositionsCount > 0 ? String(openPositionsCount) : undefined,
     },
   ];
 
@@ -150,7 +156,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         return <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case '/wallet':
         return <Wallet className="h-4 w-4 shrink-0" aria-hidden="true" />;
-      case '/portfolio':
+      case '/positions':
         return <Briefcase className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case '/agents':
         return <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />;
@@ -481,7 +487,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <footer className="border-t-2 border-[#111111]/20 px-4 py-4 text-xs font-medium text-[var(--ink-muted)] sm:px-6">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
-            <span>DoomOrBloom · Prediction Baskets on Ethereum Sepolia</span>
+            <span>DoomOrBloom · Conviction Markets on Ethereum Sepolia</span>
             {adminMode && (
               <span className="font-mono">
                 ENSv2: {SEPOLIA_ADDRESSES.ensv2.domain} · Bloxchain + Uniswap + Polymarket Gamma

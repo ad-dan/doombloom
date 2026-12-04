@@ -12,7 +12,11 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { erc20Abi, formatEther, formatUnits, getAddress, type Address, type Hex } from 'viem';
 import { z } from 'zod';
-import { WardenService, type DepositThesisPayload } from './agents/warden.js';
+import {
+  ClosePositionError,
+  WardenService,
+  type DepositThesisPayload,
+} from './agents/warden.js';
 import {
   SessionAuthError,
   issueSiweNonce,
@@ -399,6 +403,29 @@ app.post('/api/theses/:id/refresh', async (c) => {
     const positions = await getPositionsByThesisId(thesisId);
     return c.json({ updated, thesis, positions });
   } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.post('/api/theses/:id/close', async (c) => {
+  try {
+    const thesisId = c.req.param('id');
+    const authedUser = requireSessionAddress(c);
+    const result = await warden.closeThesisPositions({
+      thesisId,
+      userAddress: authedUser,
+    });
+    return c.json(result);
+  } catch (err) {
+    if (err instanceof SessionAuthError) {
+      return c.json({ error: err.message }, err.status);
+    }
+    if (err instanceof ClosePositionError) {
+      return c.json({ error: err.message }, err.status);
+    }
     return c.json(
       { error: err instanceof Error ? err.message : String(err) },
       500,

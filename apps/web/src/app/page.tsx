@@ -1,14 +1,19 @@
 'use client';
 
+import { useMemo } from 'react';
+import { useConnection } from 'wagmi';
 import { ActiveTradeTracker } from '@/components/ActiveTradeTracker';
 import { useAppState } from '@/components/AppContext';
 import { DepositCard, type SubmittedDepositNotice } from '@/components/DepositCard';
 import { fetchDashboardSnapshot } from '@/lib/supabase';
 
 export default function InvestPage() {
+  const { address, isConnected } = useConnection();
   const {
     adminMode,
+    theses,
     activeThesis,
+    selectedThesisId,
     positions,
     logs,
     setSelectedThesisId,
@@ -16,12 +21,26 @@ export default function InvestPage() {
     refreshHealth,
   } = useAppState();
 
+  const trackerThesis = useMemo(() => {
+    if (isConnected && address) {
+      const normalized = address.toLowerCase();
+      const userTheses = theses.filter(
+        (t) => t.user_address.toLowerCase() === normalized,
+      );
+      if (userTheses.length > 0) {
+        return userTheses.find((t) => t.id === selectedThesisId) ?? userTheses[0];
+      }
+      return adminMode ? activeThesis : null;
+    }
+    return adminMode ? activeThesis : null;
+  }, [activeThesis, address, adminMode, isConnected, selectedThesisId, theses]);
+
   const handleThesisSubmitted = async (notice: SubmittedDepositNotice) => {
     await refreshSnapshot();
     if (notice.thesisId) {
       setSelectedThesisId(notice.thesisId);
     } else if (notice.onchainThesisId) {
-      const snap = await fetchDashboardSnapshot();
+      const snap = await fetchDashboardSnapshot(address);
       const matched = snap.theses.find(
         (t) => t.onchain_thesis_id.toLowerCase() === notice.onchainThesisId?.toLowerCase(),
       );
@@ -37,8 +56,7 @@ export default function InvestPage() {
           Back your conviction in one click.
         </h1>
         <p className="max-w-2xl text-sm font-medium text-[var(--ink-muted)] sm:text-base">
-          Pick a topic and direction. Our automated system finds liquid prediction markets, checks
-          risk framing, and builds a diversified basket for you.
+          Pick a topic, choose Doom or Bloom, and enter a dollar amount to open a position.
         </p>
       </div>
 
@@ -48,7 +66,7 @@ export default function InvestPage() {
         </div>
         <div className="lg:col-span-5">
           <ActiveTradeTracker
-            activeThesis={activeThesis}
+            activeThesis={trackerThesis}
             positions={positions}
             logs={logs}
             adminMode={adminMode}

@@ -619,6 +619,24 @@ export const doomBloomMarketSimAbi = [
   },
   {
     "type": "function",
+    "name": "closePositions",
+    "inputs": [
+      {
+        "name": "positionIds",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
+      },
+      {
+        "name": "payoutAmounts",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "creditUserBalance",
     "inputs": [
       {
@@ -1300,6 +1318,37 @@ export const doomBloomMarketSimAbi = [
   },
   {
     "type": "event",
+    "name": "PositionClosed",
+    "inputs": [
+      {
+        "name": "positionId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "thesisId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "user",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "payoutAmount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "PositionOpened",
     "inputs": [
       {
@@ -1565,6 +1614,11 @@ export const doomBloomMarketSimAbi = [
         "internalType": "uint16"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "LengthMismatch",
+    "inputs": []
   },
   {
     "type": "error",

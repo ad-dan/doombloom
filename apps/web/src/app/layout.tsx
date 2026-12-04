@@ -18,9 +18,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'DoomOrBloom | Conviction Prediction Baskets',
+  title: 'DoomOrBloom | Conviction Markets',
   description:
-    'Back a macro conviction with Doom or Bloom. Automated Polymarket prediction baskets on Ethereum Sepolia.',
+    'Back a topic with Doom or Bloom and track your positions and P&L in one place.',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

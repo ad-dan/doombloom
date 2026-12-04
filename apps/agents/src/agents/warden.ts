@@ -111,6 +111,16 @@ export interface WalletDepositPayload {
   depositTxHash: Hex;
 }
 
+export class ClosePositionError extends Error {
+  readonly status: 400 | 403 | 404 | 409;
+
+  constructor(message: string, status: 400 | 403 | 404 | 409 = 400) {
+    super(message);
+    this.name = 'ClosePositionError';
+    this.status = status;
+  }
+}
+
 export interface PlaceWalletBetInput {
   userAddress: Address;
   topic: string;
@@ -1160,6 +1170,271 @@ export class WardenService {
       reputationTxHash,
       won,
       payoutUsdc,
+    };
+  }
+
+  /**
+   * Closes all open legs of a user's conviction at live Polymarket mark-to-market prices
+   * via `DoomBloomMarketSim.closePositions` and credits proceeds to their Wallet balance.
+   */
+  async closeThesisPositions(params: {
+    thesisId: string;
+    userAddress: Address;
+  }): Promise<{
+    thesis: ThesisRecord;
+    positions: PositionRecord[];
+    closeTxHash: Hex;
+    totalPayoutUsd: number;
+  }> {
+    const thesis = await getThesisById(params.thesisId);
+    if (!thesis) {
+      throw new ClosePositionError(`Position not found: ${params.thesisId}`, 404);
+    }
+
+    const owner = getAddress(thesis.user_address);
+    const requester = getAddress(params.userAddress);
+    if (owner.toLowerCase() !== requester.toLowerCase()) {
+      throw new ClosePositionError('You can only close your own positions.', 403);
+    }
+
+    if (
+      thesis.status === 'queued' ||
+      thesis.status === 'analyzing' ||
+      thesis.status === 'swapping'
+    ) {
+      throw new ClosePositionError(
+        'Position is still opening. Wait a few seconds until it is live.',
+        409,
+      );
+    }
+    if (thesis.status === 'failed') {
+      throw new ClosePositionError(
+        'This order failed and was already refunded to your Wallet.',
+        400,
+      );
+    }
+
+    const initialLegs = await getPositionsByThesisId(thesis.id);
+    const initialOpenLegs = initialLegs.filter((p) => p.status === 'OPEN');
+    if (initialOpenLegs.length === 0) {
+      if (thesis.status !== 'settled' && initialLegs.length > 0) {
+        await updateThesis(thesis.id, { status: 'settled' });
+      }
+      throw new ClosePositionError('Position is already closed or settled.', 400);
+    }
+
+    // Fetch live mark-to-market prices before acquiring the on-chain execution lock
+    const quoteCache = new Map<string, Awaited<ReturnType<typeof fetchLiveMarketQuote>>>();
+    const exitPriceByLegId = new Map<string, number>();
+
+    for (const leg of initialOpenLegs) {
+      const cacheKey = leg.market_slug || leg.condition_id;
+      if (!quoteCache.has(cacheKey)) {
+        const quote = await fetchLiveMarketQuote({
+          marketSlug: leg.market_slug,
+          conditionId: leg.condition_id,
+        }).catch(() => null);
+        quoteCache.set(cacheKey, quote);
+      }
+
+      const quote = quoteCache.get(cacheKey);
+      const livePrice = quote ? (leg.side === 'YES' ? quote.yesPrice : quote.noPrice) : NaN;
+      const fallbackPrice = Number(leg.current_price || 0);
+      const exitPrice =
+        Number.isFinite(livePrice) && livePrice >= 0
+          ? Math.min(1, Math.max(0, livePrice))
+          : Math.min(1, Math.max(0, fallbackPrice));
+      exitPriceByLegId.set(leg.id, exitPrice);
+    }
+
+    const marketSimAddress = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim);
+
+    const { closeTxHash, closedLegs, payoutByPositionId } = await this.withExecutionLock(
+      async () => {
+        const latestLegs = await getPositionsByThesisId(thesis.id);
+        const openLegs = latestLegs.filter((p) => p.status === 'OPEN');
+        if (openLegs.length === 0) {
+          throw new ClosePositionError('Position is already closed or settled.', 400);
+        }
+
+        const onchainCount = (await this.publicClient.readContract({
+          address: marketSimAddress,
+          abi: doomBloomMarketSimAbi,
+          functionName: 'positionCount',
+        })) as bigint;
+
+        const positionIds: bigint[] = [];
+        const payoutAmounts: bigint[] = [];
+        const verifiedLegs: PositionRecord[] = [];
+
+        for (const leg of openLegs) {
+          if (leg.onchain_position_id === null || leg.onchain_position_id === undefined) {
+            throw new ClosePositionError(
+              'This position does not have an on-chain ID and cannot be closed yet.',
+              400,
+            );
+          }
+
+          const posId = BigInt(leg.onchain_position_id);
+          if (posId <= 0n || posId > onchainCount) {
+            throw new ClosePositionError(
+              'This position was opened on a previous simulation contract and cannot be closed on the current contract.',
+              400,
+            );
+          }
+
+          const onchainPos = (await this.publicClient.readContract({
+            address: marketSimAddress,
+            abi: doomBloomMarketSimAbi,
+            functionName: 'getPosition',
+            args: [posId],
+          })) as {
+            user: Address;
+            shares: bigint;
+            status: number;
+          };
+
+          if (onchainPos.user.toLowerCase() !== owner.toLowerCase()) {
+            throw new ClosePositionError(
+              'This position belongs to a previous simulation contract and cannot be closed on the current contract.',
+              400,
+            );
+          }
+          if (Number(onchainPos.status) !== 0) {
+            continue;
+          }
+
+          const exitPrice = exitPriceByLegId.get(leg.id) ?? Number(leg.current_price || 0);
+          const rawPayout = BigInt(
+            Math.max(0, Math.round(Number(leg.shares || 0) * exitPrice * 1_000_000)),
+          );
+          const cappedPayout = rawPayout <= onchainPos.shares ? rawPayout : onchainPos.shares;
+
+          positionIds.push(posId);
+          payoutAmounts.push(cappedPayout);
+          verifiedLegs.push(leg);
+        }
+
+        if (positionIds.length === 0) {
+          throw new ClosePositionError('All underlying positions are already settled on-chain.', 400);
+        }
+
+        const hash = await this.wardenWallet.writeContract({
+          account: privateKeyToAccount(this.wardenPk),
+          chain: this.wardenWallet.chain,
+          address: marketSimAddress,
+          abi: doomBloomMarketSimAbi,
+          functionName: 'closePositions',
+          args: [positionIds, payoutAmounts],
+        });
+        const receipt = await this.publicClient.waitForTransactionReceipt({ hash });
+        if (receipt.status !== 'success') {
+          throw new Error(`DoomBloomMarketSim.closePositions reverted: ${hash}`);
+        }
+
+        const emittedPayouts = new Map<string, bigint>();
+        for (const log of receipt.logs) {
+          if (log.address.toLowerCase() !== marketSimAddress.toLowerCase()) continue;
+          try {
+            const decoded = decodeEventLog({
+              abi: doomBloomMarketSimAbi,
+              data: log.data,
+              topics: log.topics,
+            });
+            if (decoded.eventName === 'PositionClosed') {
+              emittedPayouts.set(
+                decoded.args.positionId.toString(),
+                decoded.args.payoutAmount,
+              );
+            }
+          } catch {
+            // skip unrelated logs
+          }
+        }
+
+        for (let i = 0; i < positionIds.length; i++) {
+          const key = positionIds[i].toString();
+          if (!emittedPayouts.has(key)) {
+            emittedPayouts.set(key, payoutAmounts[i]);
+          }
+        }
+
+        return {
+          closeTxHash: hash,
+          closedLegs: verifiedLegs,
+          payoutByPositionId: emittedPayouts,
+        };
+      },
+    );
+
+    let totalPayoutRaw = 0n;
+    const updatedLegs: PositionRecord[] = [];
+
+    for (const leg of closedLegs) {
+      const posKey = String(leg.onchain_position_id);
+      const legPayoutRaw = payoutByPositionId.get(posKey) ?? 0n;
+      totalPayoutRaw += legPayoutRaw;
+      const legPayoutUsd = Number(formatUnits(legPayoutRaw, 6));
+      const legExitPrice = exitPriceByLegId.get(leg.id) ?? Number(leg.current_price || 0);
+
+      const updated = await markPositionSettled({
+        positionId: leg.id,
+        status: 'CLOSED',
+        payoutUsdc: legPayoutUsd,
+        settlementTxHash: closeTxHash,
+        currentPrice: legExitPrice,
+      });
+      updatedLegs.push(updated);
+    }
+
+    const totalPayoutUsd = Number(formatUnits(totalPayoutRaw, 6));
+
+    if (totalPayoutRaw > 0n) {
+      await creditWalletBalance({
+        userAddress: owner,
+        amountRaw: totalPayoutRaw,
+      });
+      await insertWalletTransaction({
+        user_address: owner,
+        type: 'winnings_credit',
+        token_address: getAddress(SEPOLIA_ADDRESSES.tokens.usdc),
+        token_symbol: 'USDC',
+        token_amount_raw: totalPayoutRaw.toString(),
+        usdc_amount_raw: Number(totalPayoutRaw),
+        usd_amount: totalPayoutUsd,
+        tx_hash: closeTxHash,
+        reference_id: thesis.id,
+        status: 'completed',
+        metadata: {
+          action: 'close_position',
+          topic: thesis.topic,
+          stance: thesis.stance,
+          closedLegs: closedLegs.length,
+        },
+      }).catch(() => undefined);
+    }
+
+    await updateThesis(thesis.id, { status: 'settled' });
+    const updatedThesis = (await getThesisById(thesis.id)) ?? { ...thesis, status: 'settled' };
+
+    await appendAgentLog({
+      thesisId: thesis.id,
+      agentRole: 'warden',
+      eventType: 'settlement',
+      message: `Boomer closed ${thesis.topic} (${thesis.stance.toUpperCase()}) at market → $${totalPayoutUsd.toFixed(2)} USDC credited to Wallet.`,
+      txHash: closeTxHash,
+      metadata: {
+        action: 'close_position',
+        closedLegs: closedLegs.length,
+        totalPayoutUsdc: totalPayoutUsd,
+      },
+    });
+
+    return {
+      thesis: updatedThesis,
+      positions: updatedLegs,
+      closeTxHash,
+      totalPayoutUsd,
     };
   }
 

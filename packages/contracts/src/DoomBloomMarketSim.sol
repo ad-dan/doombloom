@@ -22,7 +22,8 @@ contract DoomBloomMarketSim is Ownable, ReentrancyGuard {
     enum PositionStatus {
         OPEN,
         WON,
-        LOST
+        LOST,
+        CLOSED
     }
 
     struct BetInput {
@@ -64,6 +65,7 @@ contract DoomBloomMarketSim is Ownable, ReentrancyGuard {
     error ZeroAddress();
     error ZeroAmount();
     error EmptyBets();
+    error LengthMismatch();
     error EmptyQuestion();
     error InvalidPriceBps(uint16 priceBps);
     error UnauthorizedCaller(address caller);
@@ -94,6 +96,12 @@ contract DoomBloomMarketSim is Ownable, ReentrancyGuard {
         bytes32 indexed thesisId,
         address indexed user,
         bool won,
+        uint256 payoutAmount
+    );
+    event PositionClosed(
+        uint256 indexed positionId,
+        bytes32 indexed thesisId,
+        address indexed user,
         uint256 payoutAmount
     );
 
@@ -264,6 +272,52 @@ contract DoomBloomMarketSim is Ownable, ReentrancyGuard {
 
         pos.settledAt = uint64(block.timestamp);
         emit PositionSettled(positionId, pos.thesisId, pos.user, won, payout);
+    }
+
+    /**
+     * @notice Closes open positions early at mark-to-market USDC value and credits proceeds to the users' wallet balances.
+     * @dev Each payout is capped by `pos.shares` (max $1/share settlement value) and `availableReserve()`.
+     */
+    function closePositions(
+        uint256[] calldata positionIds,
+        uint256[] calldata payoutAmounts
+    ) external nonReentrant {
+        if (
+            msg.sender == address(0) ||
+            (msg.sender != bloxchainAccount && msg.sender != warden)
+        ) {
+            revert UnauthorizedCaller(msg.sender);
+        }
+
+        uint256 count = positionIds.length;
+        if (count == 0) revert EmptyBets();
+        if (count != payoutAmounts.length) revert LengthMismatch();
+
+        uint64 closedAt = uint64(block.timestamp);
+        uint256 available = availableReserve();
+
+        for (uint256 i = 0; i < count; ++i) {
+            uint256 positionId = positionIds[i];
+            Position storage pos = _positions[positionId];
+            if (pos.user == address(0)) revert PositionNotFound(positionId);
+            if (pos.status != PositionStatus.OPEN) revert PositionAlreadySettled(positionId);
+
+            uint256 requested = payoutAmounts[i];
+            uint256 maxForPos = pos.shares <= available ? pos.shares : available;
+            uint256 payout = requested <= maxForPos ? requested : maxForPos;
+
+            pos.status = PositionStatus.CLOSED;
+            pos.payoutAmount = payout;
+            pos.settledAt = closedAt;
+
+            if (payout > 0) {
+                available -= payout;
+                _userBalances[pos.user] += payout;
+                totalUserBalances += payout;
+            }
+
+            emit PositionClosed(positionId, pos.thesisId, pos.user, payout);
+        }
     }
 
     function getPosition(uint256 positionId) external view returns (Position memory) {

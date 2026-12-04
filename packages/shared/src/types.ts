@@ -3,7 +3,7 @@ import type { AgentRole } from './ens.js';
 export type ThesisStance = 'doom' | 'bloom';
 export type ThesisStatus = 'queued' | 'analyzing' | 'swapping' | 'active' | 'settled' | 'failed';
 export type PositionSide = 'YES' | 'NO';
-export type PositionStatus = 'OPEN' | 'WON' | 'LOST';
+export type PositionStatus = 'OPEN' | 'WON' | 'LOST' | 'CLOSED';
 
 export type AgentEventType =
   | 'gamma_scan'

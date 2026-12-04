@@ -30,27 +30,68 @@ export interface DashboardSnapshot {
   x402Receipts: X402ReceiptRecord[];
 }
 
-export async function fetchDashboardSnapshot(): Promise<DashboardSnapshot> {
+export async function fetchDashboardSnapshot(userAddress?: string): Promise<DashboardSnapshot> {
   const sb = getSupabaseBrowserClient();
   if (!sb) {
     return { theses: [], positions: [], logs: [], x402Receipts: [] };
   }
 
-  const [thesesRes, positionsRes, logsRes, receiptsRes] = await Promise.all([
+  const normalizedUser = userAddress?.trim().toLowerCase() || null;
+
+  const [thesesRes, positionsRes, logsRes, receiptsRes, userThesesRes] = await Promise.all([
     sb.from('theses').select('*').order('created_at', { ascending: false }).limit(25),
     sb.from('positions').select('*').order('updated_at', { ascending: false }).limit(100),
     sb.from('agent_logs').select('*').order('created_at', { ascending: false }).limit(120),
     sb.from('x402_receipts').select('*').order('created_at', { ascending: false }).limit(20),
+    normalizedUser
+      ? sb
+          .from('theses')
+          .select('*')
+          .eq('user_address', normalizedUser)
+          .order('created_at', { ascending: false })
+          .limit(100)
+      : Promise.resolve({ data: null, error: null }),
   ]);
 
   if (thesesRes.error) throw new Error(thesesRes.error.message);
   if (positionsRes.error) throw new Error(positionsRes.error.message);
   if (logsRes.error) throw new Error(logsRes.error.message);
   if (receiptsRes.error) throw new Error(receiptsRes.error.message);
+  if (userThesesRes.error) throw new Error(userThesesRes.error.message);
+
+  const thesisMap = new Map<string, ThesisRecord>();
+  for (const row of (thesesRes.data ?? []) as ThesisRecord[]) {
+    thesisMap.set(row.id, row);
+  }
+  const userTheses = (userThesesRes.data ?? []) as ThesisRecord[];
+  for (const row of userTheses) {
+    thesisMap.set(row.id, row);
+  }
+
+  const positionMap = new Map<string, PositionRecord>();
+  for (const row of (positionsRes.data ?? []) as PositionRecord[]) {
+    positionMap.set(row.id, row);
+  }
+
+  if (userTheses.length > 0) {
+    const userThesisIds = userTheses.map((t) => t.id);
+    const userPosRes = await sb.from('positions').select('*').in('thesis_id', userThesisIds);
+    if (userPosRes.error) throw new Error(userPosRes.error.message);
+    for (const row of (userPosRes.data ?? []) as PositionRecord[]) {
+      positionMap.set(row.id, row);
+    }
+  }
+
+  const mergedTheses = Array.from(thesisMap.values()).sort(
+    (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+  );
+  const mergedPositions = Array.from(positionMap.values()).sort(
+    (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
+  );
 
   return {
-    theses: (thesesRes.data ?? []) as ThesisRecord[],
-    positions: (positionsRes.data ?? []) as PositionRecord[],
+    theses: mergedTheses,
+    positions: mergedPositions,
     logs: (logsRes.data ?? []) as AgentLogRecord[],
     x402Receipts: (receiptsRes.data ?? []) as X402ReceiptRecord[],
   };

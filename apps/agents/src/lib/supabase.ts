@@ -155,7 +155,7 @@ export async function updatePositionPrice(positionId: string, currentPrice: numb
 
 export async function markPositionSettled(params: {
   positionId: string;
-  status: 'WON' | 'LOST';
+  status: 'WON' | 'LOST' | 'CLOSED';
   payoutUsdc: number;
   settlementTxHash: string;
   currentPrice: number;
