@@ -34,7 +34,7 @@ export interface RunCriticInput {
 }
 
 /**
- * Doomoor (`critic`): read-only adversarial auditor sitting between `scout` and `trader`.
+ * Doomer (`critic`): read-only adversarial auditor sitting between `scout` and `trader`.
  * Checks polarity / double-negative framing, liquidity, price bounds, and event correlation.
  */
 export async function runCritic(input: RunCriticInput): Promise<CriticAuditResult> {
@@ -91,8 +91,8 @@ export async function runCritic(input: RunCriticInput): Promise<CriticAuditResul
       const llmAudit = await callStructuredJson({
         model: llmModel,
         reasoningEffort,
-        systemPrompt: `You are Doomoor (critic), an adversarial risk & polarity auditor for prediction-market baskets.
-Your job is to audit Seekoor's proposed YES/NO picks BEFORE any on-chain transaction is signed.
+        systemPrompt: `You are Doomer (critic), an adversarial risk & polarity auditor for prediction-market baskets.
+Your job is to audit Bloomer's proposed YES/NO picks BEFORE any on-chain transaction is signed.
 Return one decision per pick (copying each "conditionId" verbatim):
 - Check for inverse-phrasing / double-negative mistakes against topic + stance ("doom" = bad/adverse/bearish for topic, "bloom" = good/favorable/bullish for topic).
 - Use "FLIP" if the market is relevant but the YES/NO side is backwards!
@@ -131,7 +131,7 @@ Return a JSON object: { "summary": string, "decisions": [ { "conditionId": strin
         if (decision.action === 'DROP') {
           rejectedIds.add(pick.conditionId);
           adjustedAny = true;
-          ruleNotes.push(`Doomoor dropped "${pick.question}": ${decision.reason}`);
+          ruleNotes.push(`Doomer dropped "${pick.question}": ${decision.reason}`);
           continue;
         }
         if (decision.action === 'FLIP') {
@@ -139,7 +139,7 @@ Return a JSON object: { "summary": string, "decisions": [ { "conditionId": strin
           const flippedSide = pick.side === 'YES' ? 'NO' : 'YES';
           const flippedPrice = flippedSide === 'YES' ? m.yesPrice : m.noPrice;
           adjustedAny = true;
-          ruleNotes.push(`Doomoor flipped "${pick.question}" ${pick.side} -> ${flippedSide}: ${decision.reason}`);
+          ruleNotes.push(`Doomer flipped "${pick.question}" ${pick.side} -> ${flippedSide}: ${decision.reason}`);
           postLlm.push({
             ...pick,
             side: flippedSide,
@@ -165,7 +165,7 @@ Return a JSON object: { "summary": string, "decisions": [ { "conditionId": strin
       approvedPicks = postLlm;
       summary = llmAudit.summary.trim();
     } catch (err) {
-      console.warn('Doomoor LLM audit failed, retaining rule-checked picks:', err);
+      console.warn('Doomer LLM audit failed, retaining rule-checked picks:', err);
       summary = 'Rule-based liquidity, bounds, and correlation audit completed (LLM auditor unavailable).';
     }
   } else {
@@ -191,7 +191,7 @@ Return a JSON object: { "summary": string, "decisions": [ { "conditionId": strin
     thesisId: input.thesisId,
     agentRole: 'critic',
     eventType: 'critic_audit',
-    message: `Doomoor verdict: ${verdict} (${approvedPicks.length} approved, ${rejectedConditionIds.length} rejected). ${summary}`,
+    message: `Doomer verdict: ${verdict} (${approvedPicks.length} approved, ${rejectedConditionIds.length} rejected). ${summary}`,
     metadata: {
       verdict,
       llmModel,

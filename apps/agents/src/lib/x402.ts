@@ -77,7 +77,7 @@ export function buildX402Challenge(params: {
     payTo: getAddress(params.payTo),
     maxAmountRequired: amountRaw.toString(),
     resource: params.resource,
-    description: `Pay ${formatUnits(amountRaw, 6)} Sepolia USDC for Seekoor + Doomoor audited Polymarket thesis on "${params.topic}" (${params.stance.toUpperCase()}).`,
+    description: `Pay ${formatUnits(amountRaw, 6)} Sepolia USDC for Bloomer + Doomer audited Polymarket thesis on "${params.topic}" (${params.stance.toUpperCase()}).`,
   };
 }
 

@@ -210,13 +210,13 @@ export function buildAgentCardJson(params: {
 }) {
   const descriptions: Record<AgentRole, string> = {
     scout:
-      'Seekoor scans live Polymarket Gamma markets and maps Doom or Bloom user conviction into weighted YES/NO baskets.',
+      'Bloomer scans live Polymarket Gamma markets and maps Doom or Bloom user conviction into weighted YES/NO baskets.',
     critic:
-      'Doomoor adversarially audits Seekoor picks for double-negative framing errors, thin liquidity, and correlated duplicates.',
+      'Doomer adversarially audits Bloomer picks for double-negative framing errors, thin liquidity, and correlated duplicates.',
     trader:
-      'Tradoor executes Sepolia Uniswap swaps (x-permit2-disabled) and signs Bloxchain MetaTransaction payloads.',
+      'Zoomer executes Sepolia Uniswap swaps (x-permit2-disabled) and signs Bloxchain MetaTransaction payloads.',
     warden:
-      'Watchoor broadcasts approved meta-transactions via BROADCASTER_ROLE, tracks live P&L, settles positions, and posts ERC-8004 feedback.',
+      'Boomer broadcasts approved meta-transactions via BROADCASTER_ROLE, tracks live P&L, settles positions, and posts ERC-8004 feedback.',
   };
 
   const services: Array<{ name: string; endpoint: string; version?: string }> = [

@@ -19,10 +19,10 @@ flowchart TB
     User -->|"Deposit via DepositGateway"| Blox["Shared Bloxchain Governed Account\n(SecureOwnable + RuntimeRBAC + GuardController)"]
 
     subgraph Railway["Railway: Always-On TypeScript Agent Service"]
-        Scout["Seekoor (seekoor.doombloom.eth)\nPolymarket Gamma + LLM Mapper"]
-        Critic["Doomoor (doomoor.doombloom.eth)\nAdversarial Risk & Polarity Auditor"]
-        Trader["Tradoor (tradoor.doombloom.eth)\nUniswap + MetaTx Signer"]
-        Warden["Watchoor (watchoor.doombloom.eth)\nBroadcaster + Mark-to-Market + ERC-8004"]
+        Scout["Bloomer (bloomer.doombloom.eth)\nPolymarket Gamma + LLM Mapper"]
+        Critic["Doomer (doomer.doombloom.eth)\nAdversarial Risk & Polarity Auditor"]
+        Trader["Zoomer (zoomer.doombloom.eth)\nUniswap + MetaTx Signer"]
+        Warden["Boomer (boomer.doombloom.eth)\nBroadcaster + Mark-to-Market + ERC-8004"]
         X402["GET /api/x402/thesis\nHTTP 402 Paywall"]
     end
 
@@ -91,10 +91,10 @@ For a solo build, deploying **one shared Bloxchain Governed Account** via `Basic
 | Actor | Wallet / Key | Bloxchain Role | On-Chain Authority |
 | :--- | :--- | :--- | :--- |
 | **Protocol Admin (Solo Builder)** | Admin EOA | `SecureOwnable` **Owner** + **Recovery** | Deploys account, configures `RuntimeRBAC` + `GuardController` whitelists, can pause/recover or update policies. Never exposed on Railway runtime. |
-| **Scout Agent (`Seekoor`)** | Read-only (no private key needed) | **None** | Zero on-chain permissions. Reads Polymarket Gamma API and proposes candidate market baskets off-chain. |
-| **Critic Agent (`Doomoor`)** | Read-only (no private key needed) | **None** | Zero on-chain permissions. Adversarial risk & polarity auditor that validates `scout`'s picks before `trader` executes. |
-| **Trader Agent (`Tradoor`)** | `TRADER_PRIVATE_KEY` (Railway) | `RuntimeRBAC` **Execution Signer** | Authorized to prepare & sign EIP-712 meta-transactions via `MetaTransactionSigner` targeting **only** whitelisted selectors on `WETH`, `USDC`, Uniswap proxy/Universal Router, and `DoomBloomMarketSim`. |
-| **Warden Agent (`Watchoor`)** | `WARDEN_PRIVATE_KEY` (Railway) | `SecureOwnable` **`BROADCASTER_ROLE`** + Settlement Signer | Submits `trader`'s signed meta-transactions on-chain (paying Sepolia gas for instant auto-execution) and triggers simulated settlements + ERC-8004 reputation updates. |
+| **Scout Agent (`Bloomer`)** | Read-only (no private key needed) | **None** | Zero on-chain permissions. Reads Polymarket Gamma API and proposes candidate market baskets off-chain. |
+| **Critic Agent (`Doomer`)** | Read-only (no private key needed) | **None** | Zero on-chain permissions. Adversarial risk & polarity auditor that validates `scout`'s picks before `trader` executes. |
+| **Trader Agent (`Zoomer`)** | `TRADER_PRIVATE_KEY` (Railway) | `RuntimeRBAC` **Execution Signer** | Authorized to prepare & sign EIP-712 meta-transactions via `MetaTransactionSigner` targeting **only** whitelisted selectors on `WETH`, `USDC`, Uniswap proxy/Universal Router, and `DoomBloomMarketSim`. |
+| **Warden Agent (`Boomer`)** | `WARDEN_PRIVATE_KEY` (Railway) | `SecureOwnable` **`BROADCASTER_ROLE`** + Settlement Signer | Submits `trader`'s signed meta-transactions on-chain (paying Sepolia gas for instant auto-execution) and triggers simulated settlements + ERC-8004 reputation updates. |
 
 ### 4.3 How Auto-Execute Works with Bloxchain
 In Bloxchain's `EngineBlox` state machine:
@@ -146,10 +146,10 @@ All custom contracts are written in Solidity with Foundry and deployed on Sepoli
 
 | Agent | Role Key | ENSv2 Subname (Sepolia) | Core Logic | Execution Scope |
 | :--- | :--- | :--- | :--- | :--- |
-| **Seekoor** | `scout` | `seekoor.doombloom.eth` | Queries Polymarket Gamma API (`GET /public-search?q=<topic>`, `GET /markets?active=true&closed=false`), filters by `liquidity` & `volume24hr`, uses structured LLM output to map **Doom/Bloom → YES/NO** + inverse-question check + allocation weights. Also serves the `x402` paywalled endpoint. | Read-only (no private key). |
-| **Doomoor** | `critic` | `doomoor.doombloom.eth` | Adversarial **Risk & Polarity Auditor** sitting between `scout` and `trader`: independently verifies each market's framing against the user's Doom/Bloom thesis (catching double negatives or inverse wording errors), flags stale/low-liquidity or overly correlated picks, adjusts/drops weak legs, and emits a `critic_audit` verdict (`APPROVED` / `ADJUSTED` / `REJECTED`) before execution. | Read-only (no private key). |
-| **Tradoor** | `trader` | `tradoor.doombloom.eth` | Converts deposit token (`WETH` → Sepolia `USDC`) via Uniswap Trading API (`x-permit2-disabled: true`, `X-Agent-Info`), encodes `DoomBloomMarketSim.openPositions` using `critic`-approved weights, and signs the Bloxchain `MetaTransactionSigner` payload. | `RuntimeRBAC` execution signer. |
-| **Watchoor** | `warden` | `watchoor.doombloom.eth` | Holds Bloxchain `BROADCASTER_ROLE` to broadcast `trader`'s meta-tx immediately, polls Gamma API every 60s for live mark-to-market `outcomePrices` & P&L, triggers simulated settlement (`settlePosition`), and posts outcome feedback to **ERC-8004 Reputation Registry**. | `BROADCASTER_ROLE` + settlement + ERC-8004 reputation. |
+| **Bloomer** | `scout` | `bloomer.doombloom.eth` | Queries Polymarket Gamma API (`GET /public-search?q=<topic>`, `GET /markets?active=true&closed=false`), filters by `liquidity` & `volume24hr`, uses structured LLM output to map **Doom/Bloom → YES/NO** + inverse-question check + allocation weights. Also serves the `x402` paywalled endpoint. | Read-only (no private key). |
+| **Doomer** | `critic` | `doomer.doombloom.eth` | Adversarial **Risk & Polarity Auditor** sitting between `scout` and `trader`: independently verifies each market's framing against the user's Doom/Bloom thesis (catching double negatives or inverse wording errors), flags stale/low-liquidity or overly correlated picks, adjusts/drops weak legs, and emits a `critic_audit` verdict (`APPROVED` / `ADJUSTED` / `REJECTED`) before execution. | Read-only (no private key). |
+| **Zoomer** | `trader` | `zoomer.doombloom.eth` | Converts deposit token (`WETH` → Sepolia `USDC`) via Uniswap Trading API (`x-permit2-disabled: true`, `X-Agent-Info`), encodes `DoomBloomMarketSim.openPositions` using `critic`-approved weights, and signs the Bloxchain `MetaTransactionSigner` payload. | `RuntimeRBAC` execution signer. |
+| **Boomer** | `warden` | `boomer.doombloom.eth` | Holds Bloxchain `BROADCASTER_ROLE` to broadcast `trader`'s meta-tx immediately, polls Gamma API every 60s for live mark-to-market `outcomePrices` & P&L, triggers simulated settlement (`settlePosition`), and posts outcome feedback to **ERC-8004 Reputation Registry**. | `BROADCASTER_ROLE` + settlement + ERC-8004 reputation. |
 
 ### 6.2 Semantic Polarity Mapping & Adversarial Audit (`scout` → `critic`)
 1. **`scout` Proposal:** Given `topic` (e.g., `"Trump"`), `stance` (`"doom"` | `"bloom"`), market `question`, `description`, `outcomes`, and parsed `outcomePrices`, `scout` outputs 3–5 liquid markets with directional `YES`/`NO` side, rationale, and normalized weights (`sum(weights) == 10_000 bps`).
@@ -160,14 +160,14 @@ All custom contracts are written in Solidity with Foundry and deployed on Sepoli
 
 ### 6.3 ENSv2 + ERC-8004 + ENSIP-25 / ENSIP-26 Setup
 1. Base domain `doombloom.eth` registered on **Sepolia ENSv2** (`ETHRegistrar`).
-2. Deploy a subregistry via ENSv2 `VerifiableFactory` (`0xDa70306C98E97eCe36F997a21368e53298572991`) + `UserRegistryImpl` (`0x0822d199699f0a9D378617817a1439663234a126`) and register `seekoor`, `doomoor`, `tradoor`, and `watchoor` subnames (`scout`, `critic`, `trader`, `warden` roles) with delegated EAC text-record rights.
+2. Deploy a subregistry via ENSv2 `VerifiableFactory` (`0xDa70306C98E97eCe36F997a21368e53298572991`) + `UserRegistryImpl` (`0x0822d199699f0a9D378617817a1439663234a126`) and register `bloomer`, `doomer`, `zoomer`, and `boomer` subnames (`scout`, `critic`, `trader`, `warden` roles) with delegated EAC text-record rights.
 3. Mint **4** agent IDs on the **ERC-8004 Identity Registry** (`0x8004A818BFB912233c491871b3d84c89A494BD9e`) pointing `agentURI` to hosted JSON profiles on Railway (`/agents/{scout|critic|trader|warden}.json`, declaring `eip155:11155111:0x8004A818...`).
 4. Set text records on each of the 4 ENSv2 subnames (resolved live in UI via `UniversalResolverV2` `0x24e1d8e068620b647ca097f961a61055f4f42d72` + `@ensdomains/ensjs` `addEnsContracts(sepolia)`):
    - **ENSIP-25:** `agent-registration[0x8004A818BFB912233c491871b3d84c89A494BD9e][<agentId>] = "1"`
    - **ENSIP-26:**
      - `agent-endpoint[a2a]` = `https://<railway-host>/a2a/<role>`
      - `agent-endpoint[mcp]` = `https://<railway-host>/mcp/<role>` (optional lightweight JSON-RPC tool manifest)
-     - `agent-endpoint[x402]` = `https://<railway-host>/api/x402/thesis` (on `seekoor`)
+     - `agent-endpoint[x402]` = `https://<railway-host>/api/x402/thesis` (on `bloomer`)
      - `agent-context` = `https://<railway-host>/agents/<role>.json`
 
 ---
@@ -192,7 +192,7 @@ sequenceDiagram
     API->>DB: Check txHash not previously spent
     API->>Sepolia: Verify Transfer event to BloxchainAccount >= 100000
     API->>DB: Insert txHash into x402_receipts
-    API-->>Caller: 200 OK (thesis, markets[], rationale, seekoor.doombloom.eth)
+    API-->>Caller: 200 OK (thesis, markets[], rationale, bloomer.doombloom.eth)
 ```
 
 - **Why Sepolia-native `x402`:** Avoids Base Sepolia/Hedera facilitator cross-chain mismatches while still proving machine-to-machine HTTP `402` payment verification with fees landing directly inside the **Shared Bloxchain Governed Account**.

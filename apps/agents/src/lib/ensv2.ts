@@ -105,7 +105,7 @@ export async function resolveAgentEnsIdentity(
 }
 
 /**
- * Resolves all 4 DoomOrBloom agent identities (`seekoor`, `doomoor`, `tradoor`, `watchoor`).
+ * Resolves all 4 DoomOrBloom agent identities (`bloomer`, `doomer`, `zoomer`, `boomer`).
  */
 export async function resolveAllAgentEnsIdentities(
   publicClient: ReturnType<typeof createEnsPublicClient>,

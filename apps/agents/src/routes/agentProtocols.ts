@@ -182,7 +182,7 @@ export function registerAgentProtocolRoutes(app: Hono, warden: WardenService): v
           thesisId: null,
           agentRole: 'scout',
           eventType: 'x402_paid',
-          message: `Seekoor verified x402 payment (${formatUnits(
+          message: `Bloomer verified x402 payment (${formatUnits(
             verified.amountRaw,
             6,
           )} USDC) from ${verified.payer} for "${topic}" (${stance.toUpperCase()}).`,

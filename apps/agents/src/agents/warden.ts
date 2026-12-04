@@ -63,7 +63,7 @@ export interface DepositThesisPayload {
 }
 
 /**
- * Watchoor (`warden`):
+ * Boomer (`warden`):
  * - Broadcasts `trader`'s signed meta-txs via Bloxchain `BROADCASTER_ROLE`
  * - Watches `ThesisDeposited` events on Sepolia (plus `POST /api/theses` trigger)
  * - Runs 60s mark-to-market ticker against Polymarket Gamma API
@@ -229,7 +229,7 @@ export class WardenService {
 
       if (criticResult.verdict === 'REJECTED' || criticResult.approvedPicks.length === 0) {
         await updateThesis(thesis.id, { status: 'failed' });
-        throw new Error(`Doomoor (critic) rejected all candidate markets: ${criticResult.summary}`);
+        throw new Error(`Doomer (critic) rejected all candidate markets: ${criticResult.summary}`);
       }
 
       await updateThesis(thesis.id, { status: 'swapping' });
@@ -460,7 +460,7 @@ export class WardenService {
       await updateThesis(pos.thesis_id, { status: 'settled' });
     }
 
-    // Submit ERC-8004 Reputation Registry feedback for Seekoor (`scout`)
+    // Submit ERC-8004 Reputation Registry feedback for Bloomer (`scout`)
     let reputationTxHash: Hex | null = null;
     const scoutAgentId = SEPOLIA_ADDRESSES.erc8004.agentIds.scout;
     if (scoutAgentId) {
@@ -486,7 +486,7 @@ export class WardenService {
       thesisId: pos.thesis_id,
       agentRole: 'warden',
       eventType: 'settlement',
-      message: `Watchoor settled position #${pos.onchain_position_id} (${pos.side}) → ${
+      message: `Boomer settled position #${pos.onchain_position_id} (${pos.side}) → ${
         won ? `WON $${payoutUsdc.toFixed(2)} USDC` : 'LOST'
       }${reputationTxHash ? ` + posted ERC-8004 reputation` : ''}.`,
       txHash: settlementTxHash,

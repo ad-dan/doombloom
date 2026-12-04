@@ -82,7 +82,7 @@ function splitCollateralByBps(totalRaw: bigint, picks: ScoutMarketPick[]): bigin
 }
 
 /**
- * Tradoor (`trader`): converts deposit token via Uniswap Trading API (if WETH),
+ * Zoomer (`trader`): converts deposit token via Uniswap Trading API (if WETH),
  * encodes `DoomBloomMarketSim.openPositions`, and signs Bloxchain `MetaTransactionSigner` payloads.
  */
 export async function executeTraderPipeline(
@@ -124,7 +124,7 @@ export async function executeTraderPipeline(
       thesisId: input.thesisDbId,
       agentRole: 'trader',
       eventType: 'uniswap_swap',
-      message: `Tradoor quoted Uniswap ${quote.routing} route (${formatUnits(
+      message: `Zoomer quoted Uniswap ${quote.routing} route (${formatUnits(
         input.depositAmountRaw,
         18,
       )} WETH → ~${formatUnits(quote.expectedOutRaw, 6)} USDC) via ${quote.target}.`,
@@ -197,7 +197,7 @@ export async function executeTraderPipeline(
     );
     const swapExec = await input.broadcastMetaTx({
       eventType: 'uniswap_swap',
-      message: `Tradoor executed Bloxchain-guarded Uniswap swap (WETH → Sepolia USDC).`,
+      message: `Zoomer executed Bloxchain-guarded Uniswap swap (WETH → Sepolia USDC).`,
       signedMetaTx: signedSwap,
       metadata: { swapTarget: quote.target, routing: quote.routing },
     });
@@ -304,7 +304,7 @@ export async function executeTraderPipeline(
 
   const openExec = await input.broadcastMetaTx({
     eventType: 'bloxchain_allowed',
-    message: `Tradoor & Watchoor opened ${bets.length} simulated positions (${formatUnits(
+    message: `Zoomer & Boomer opened ${bets.length} simulated positions (${formatUnits(
       usdcToAllocate,
       6,
     )} USDC) via Bloxchain GuardController.`,

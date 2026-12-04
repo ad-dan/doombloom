@@ -7,19 +7,19 @@ export const AGENT_ROLES = ['scout', 'critic', 'trader', 'warden'] as const;
 export type AgentRole = (typeof AGENT_ROLES)[number];
 
 export const AGENT_ENS_LABELS = {
-  scout: 'seekoor',
-  critic: 'doomoor',
-  trader: 'tradoor',
-  warden: 'watchoor',
+  scout: 'bloomer',
+  critic: 'doomer',
+  trader: 'zoomer',
+  warden: 'boomer',
 } as const satisfies Record<AgentRole, string>;
 
 export type AgentEnsLabel = (typeof AGENT_ENS_LABELS)[AgentRole];
 
 export const AGENT_DISPLAY_NAMES: Record<AgentRole, string> = {
-  scout: 'Seekoor',
-  critic: 'Doomoor',
-  trader: 'Tradoor',
-  warden: 'Watchoor',
+  scout: 'Bloomer',
+  critic: 'Doomer',
+  trader: 'Zoomer',
+  warden: 'Boomer',
 };
 
 export const SEPOLIA_ADDRESSES = rawAddresses as {

@@ -62,7 +62,15 @@
     "ensSetRecords_tradoor": "0xc275f2f62a8ff508519ab8aad4a0a3013c69d827b91d5562766634d1e779de28",
     "erc8004Mint_warden": "0xb6cf0122f596bd064caf69e7d6278b860d824d5808eff045c88ce3b8efe443da",
     "ensCreate_watchoor": "0x5c0126ce0176e21a389534eee8b786384b1db4c008fb84136576d3462266cae1",
-    "ensSetRecords_watchoor": "0x6635682cb73f195123b4bb21d80611b5ffca977abfdf6ff658aaaa83a1bd5817"
+    "ensSetRecords_watchoor": "0x6635682cb73f195123b4bb21d80611b5ffca977abfdf6ff658aaaa83a1bd5817",
+    "ensCreate_bloomer": "0x87f5c9077f7027f286c1c985c8d6159f4c4d1c4ef6c8d4f3953aadb7fc994409",
+    "ensSetRecords_bloomer": "0x3db157f0cc5d27640a23d76e3b924af6b1595cfbdc814a3b8dd37c6646a97cb9",
+    "ensCreate_doomer": "0x3f15c0fb796e3219743874942dece86c682ffb6a73c305480e2e8fa9718ccc35",
+    "ensSetRecords_doomer": "0x522466c21c52d32dfc289129a15120b373568628079e090f23fc5b102f557d69",
+    "ensCreate_zoomer": "0x03ce4ec3c216925bc08dcfa54f1828b7cd45475e96cc1ffb93fa78c3a32d7f92",
+    "ensSetRecords_zoomer": "0x6c494f043529da66c8c78743d574e73518995dcf9afa3e0627dabe222d69fc11",
+    "ensCreate_boomer": "0xcffa3821b303e39a7c888c0a9ca723619aaf354be4096545298163124af13dee",
+    "ensSetRecords_boomer": "0xf677367ccce174ebf3ead3451207fdf60772891c942f7cfe19f0575d3755225e"
   },
   "verificationTxs": {
     "thesisId": "0x125df2daeda75f2b2efd5e6c083f72ef73a83173402af0791f3a7d2f6dc60069",

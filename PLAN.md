@@ -54,10 +54,10 @@
 ### Phase 3: ENSv2 Subnames + ERC-8004 Registration (~2.5 hrs)
 - [x] Deploy ENSv2 subregistry under `doombloom.eth` via `VerifiableFactory` (`0xDa70306C98E97eCe36F997a21368e53298572991`) + `UserRegistryImpl` (`0x0822d199699f0a9D378617817a1439663234a126`).
 - [x] Register **4** subnames:
-  - `seekoor.doombloom.eth` (`scout`)
-  - `doomoor.doombloom.eth` (`critic`)
-  - `tradoor.doombloom.eth` (`trader`)
-  - `watchoor.doombloom.eth` (`warden`)
+  - `bloomer.doombloom.eth` (`scout`)
+  - `doomer.doombloom.eth` (`critic`)
+  - `zoomer.doombloom.eth` (`trader`)
+  - `boomer.doombloom.eth` (`warden`)
 - [x] Mint **4** `agentId` entries in the **ERC-8004 Identity Registry** (`0x8004A818BFB912233c491871b3d84c89A494BD9e`) pointing `agentURI` to `https://<railway-app>/agents/{role}.json`.
 - [x] Set **ENSIP-25** (`agent-registration[0x8004A818...][<agentId>]=1`) and **ENSIP-26** (`agent-endpoint[a2a]`, `agent-endpoint[mcp]`, `agent-endpoint[x402]`, `agent-context`) records on each of the 4 subnames.
 - [x] Verify live resolution using `@ensdomains/ensjs` (`addEnsContracts(sepolia)`) via `UniversalResolverV2` (`0x24e1d8e068620b647ca097f961a61055f4f42d72`).
@@ -100,7 +100,7 @@
   2. **Live Agent Brain Feed (Supabase Realtime):** Shows `scout` Polymarket picks, `critic` adversarial audit verdict (`APPROVED` / `ADJUSTED` / `REJECTED`), `trader` Uniswap route, and `warden` Bloxchain execution tx links as they happen.
   3. **Simulated Portfolio & P&L Table:** Live mark-to-market Polymarket odds vs. entry price, unrealized P&L, and **"Fast-Forward Settle"** button (triggers on-chain `DoomBloomMarketSim` settlement + ERC-8004 reputation score).
   4. **Governance & Security Panel (Bloxchain):** Displays Shared Bloxchain Account address, `GuardController` whitelisted targets, live **Allowed Tx Log**, and **"Trigger Rogue Agent Action (Test GuardController Reject)"** button displaying the on-chain reverted tx proof.
-  5. **ENSv2 Identity & `x402` Explorer:** Live client-side ENSv2 resolution (`UniversalResolverV2`) of `seekoor/doomoor/tradoor/watchoor.doombloom.eth` showing ENSIP-25/26 records + **1-click "Pay 0.1 USDC via x402"** interactive demo panel.
+  5. **ENSv2 Identity & `x402` Explorer:** Live client-side ENSv2 resolution (`UniversalResolverV2`) of `bloomer/doomer/zoomer/boomer.doombloom.eth` showing ENSIP-25/26 records + **1-click "Pay 0.1 USDC via x402"** interactive demo panel.
 - [ ] Deploy to **Vercel**, set environment variables, and run full live end-to-end QA on Sepolia.
 
 ### Phase 7: Docs, Demo Video & Sponsor Submission (~3.5 hrs before Dec 6 17:00 UTC)
@@ -112,7 +112,7 @@
 - [ ] Write **`FEEDBACK.md`** detailing developer experience with Uniswap Trading API (`x-permit2-disabled`, `X-Agent-Info`, Sepolia liquidity) and Bloxchain SDK (`GuardController`, `MetaTransactionSigner`).
 - [ ] Record **2–4 minute Demo Video** clearly demonstrating:
   1. Topic + Doom/Bloom deposit on Vercel.
-  2. Live ENSv2 + ERC-8004 resolution (`seekoor` / `doomoor` / `tradoor` / `watchoor.doombloom.eth`).
+  2. Live ENSv2 + ERC-8004 resolution (`bloomer` / `doomer` / `zoomer` / `boomer.doombloom.eth`).
   3. Polymarket Gamma analysis (`scout`) → adversarial audit (`critic`) → Uniswap Sepolia swap (`trader`) → Bloxchain **allowed** auto-execution (`warden`).
   4. **"Rogue Action" rejected on-chain** by Bloxchain `GuardController` (showing Etherscan revert).
   5. Live `x402` 402 → Sepolia USDC payment → 200 thesis response + simulated settlement.
@@ -124,7 +124,7 @@
 
 | Sponsor Track | Prize Pool | Mandatory Requirements | Covered By |
 | :--- | :--- | :--- | :--- |
-| **ENSv2** | $5,000 | Live Sepolia ENSv2 resolution (no hardcoded mocks), real value for agent discovery, live Vercel URL | `seekoor/doomoor/tradoor/watchoor.doombloom.eth` via `UserRegistryImpl` + `UniversalResolverV2` + ENSIP-25/26 + ERC-8004 |
+| **ENSv2** | $5,000 | Live Sepolia ENSv2 resolution (no hardcoded mocks), real value for agent discovery, live Vercel URL | `bloomer/doomer/zoomer/boomer.doombloom.eth` via `UserRegistryImpl` + `UniversalResolverV2` + ENSIP-25/26 + ERC-8004 |
 | **Uniswap Foundation** | $5,000 | Public GitHub repo, `README.md` pointers to contracts & API lines, `FEEDBACK.md`, Uniswap Feedback Form | `trader.ts` Trading API (`x-permit2-disabled: true`, `X-Agent-Info`) + Sepolia `WETH`/`USDC` liquidity + `README.md` + `FEEDBACK.md` |
 | **Bloxchain (ParticleCS)** | $1,750 | Latest `@bloxchain/contracts` & `@bloxchain/sdk` using official Sepolia addresses, >=1 governed Account, public repo + explorer links, **2–4 min video with allowed & rejected action**, Bloxchain Feedback Form | Shared Bloxchain Account via `BasicFactory`, `RuntimeRBAC` + `GuardController` whitelists, `MetaTransactionSigner` auto-execute, Rogue Action UI demo |
 

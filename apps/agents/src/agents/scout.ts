@@ -108,7 +108,7 @@ export interface RunScoutOutput {
 }
 
 /**
- * Seekoor (`scout`): scans Polymarket Gamma API for `topic`, filters liquid binary markets,
+ * Bloomer (`scout`): scans Polymarket Gamma API for `topic`, filters liquid binary markets,
  * and maps user Doom/Bloom conviction to 4–6 weighted YES/NO legs.
  */
 export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
@@ -123,10 +123,10 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
     eventType: 'gamma_scan',
     message:
       markets.length > 0
-        ? `Seekoor scanned Polymarket Gamma API for "${input.topic}" and found ${markets.length} active liquid markets${
+        ? `Bloomer scanned Polymarket Gamma API for "${input.topic}" and found ${markets.length} active liquid markets${
             usedFallback ? ' (including broad active fallback)' : ''
           }.`
-        : `Seekoor found 0 active liquid Polymarket markets for "${input.topic}".`,
+        : `Bloomer found 0 active liquid Polymarket markets for "${input.topic}".`,
     metadata: {
       topic: input.topic,
       stance: input.stance,
@@ -161,7 +161,7 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
     const llmResult = await callStructuredJson({
       model: llmModel,
       reasoningEffort,
-      systemPrompt: `You are Seekoor (scout), an expert prediction-market strategist.
+      systemPrompt: `You are Bloomer (scout), an expert prediction-market strategist.
 Given a user's topic and stance ("doom" = bearish / negative / adverse / failure outcomes for the topic; "bloom" = bullish / positive / success / growth outcomes for the topic), select 4 to 6 distinct liquid markets from the provided candidates that genuinely express directional exposure to the thesis (fewer only if fewer than 4 thesis-relevant candidates exist).
 Prefer distinct eventSlug values (at most one market per eventSlug when distinct events are available) so the basket stays diversified.
 Pay careful attention to inverse phrasing! For example, under stance="doom" for topic="Trump", "Will Pete Hegseth leave the Trump administration?" is a negative event so side="YES"; "Will Trump pass tax cuts?" is a positive event so side="NO".
@@ -205,7 +205,7 @@ Return a JSON object: { "picks": [ { "conditionId": string, "side": "YES" | "NO"
     });
   } catch (err) {
     usedFallbackLlm = true;
-    console.warn('Seekoor LLM mapping failed, using deterministic polarity fallback:', err);
+    console.warn('Bloomer LLM mapping failed, using deterministic polarity fallback:', err);
     picks = heuristicFallbackPicks(markets, input.topic, input.stance);
   }
 
@@ -213,7 +213,7 @@ Return a JSON object: { "picks": [ { "conditionId": string, "side": "YES" | "NO"
     thesisId: input.thesisId,
     agentRole: 'scout',
     eventType: 'llm_mapping',
-    message: `Seekoor mapped "${input.topic}" (${input.stance.toUpperCase()}) into ${picks.length} Polymarket positions${
+    message: `Bloomer mapped "${input.topic}" (${input.stance.toUpperCase()}) into ${picks.length} Polymarket positions${
       usedFallbackLlm ? ' (deterministic fallback)' : ''
     }.`,
     metadata: {

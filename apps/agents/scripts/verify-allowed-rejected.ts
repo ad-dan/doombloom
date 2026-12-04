@@ -9,6 +9,7 @@ import {
 } from '@bloxchain/sdk';
 import {
   SEPOLIA_ADDRESSES,
+  agentSubname,
   doomBloomDepositGatewayAbi,
   doomBloomMarketSimAbi,
 } from '@doomorbloom/shared';
@@ -160,7 +161,7 @@ async function main() {
         'x-api-key': uniswapKey,
         'x-permit2-disabled': 'true',
         'X-Agent-Info': JSON.stringify({
-          agent_id: 'tradoor.doombloom.eth',
+          agent_id: agentSubname('trader'),
           decision_origin: 'autonomous',
         }),
       },

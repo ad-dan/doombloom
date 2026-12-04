@@ -76,13 +76,13 @@ function getAgentEthAddress(role: AgentRole, bloxchainAccount: Address | null): 
 function getAgentDescription(role: AgentRole): string {
   switch (role) {
     case 'scout':
-      return 'Seekoor — Polymarket Gamma scanner & Doom/Bloom conviction mapper (x402 enabled)';
+      return 'Bloomer — Polymarket Gamma scanner & Doom/Bloom conviction mapper (x402 enabled)';
     case 'critic':
-      return 'Doomoor — Adversarial risk, liquidity, and polarity auditor';
+      return 'Doomer — Adversarial risk, liquidity, and polarity auditor';
     case 'trader':
-      return 'Tradoor — Sepolia Uniswap Trading API & Bloxchain MetaTransaction signer';
+      return 'Zoomer — Sepolia Uniswap Trading API & Bloxchain MetaTransaction signer';
     case 'warden':
-      return 'Watchoor — Bloxchain BROADCASTER_ROLE executor, P&L tracker & ERC-8004 oracle';
+      return 'Boomer — Bloxchain BROADCASTER_ROLE executor, P&L tracker & ERC-8004 oracle';
   }
 }
 
