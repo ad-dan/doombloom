@@ -10,8 +10,8 @@
 ## Monorepo Layout
 
 - `apps/web` — Next.js App Router dashboard (`wagmi`, `viem`, Supabase Realtime, ENSv2 live resolution)
-- `apps/agents` — Always-on TypeScript agent runtime (`scout`, `trader`, `warden`, `x402` endpoint)
-- `packages/contracts` — Foundry smart contracts (`MockUSDC`, `DoomBloomDepositGateway`, `DoomBloomMarketSim`, `SepoliaPoolAdapter`)
+- `apps/agents` — Always-on TypeScript agent runtime (`scout` / `seekoor`, `critic` / `doomoor`, `trader` / `tradoor`, `warden` / `watchoor`, `x402` endpoint)
+- `packages/contracts` — Foundry smart contracts (`DoomBloomDepositGateway`, `DoomBloomMarketSim`)
 - `packages/shared` — Shared ABIs, Sepolia `addresses.json`, TypeScript DTOs, and ENSv2 names
 
 ## Sponsor Integrations

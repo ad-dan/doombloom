@@ -1,1 +1,1 @@
-// TODO: Trader agent — Uniswap quote/swap builder and Bloxchain MetaTransactionSigner payload signer
+// TODO: Tradoor (trader / tradoor.doombloom.eth) — Uniswap quote/swap builder and Bloxchain MetaTransactionSigner payload signer

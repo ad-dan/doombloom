@@ -31,6 +31,7 @@
     "validationRegistry": "0x8004Cb1BF31DAf7788923b405b754f57acEB4272",
     "agentIds": {
       "scout": null,
+      "critic": null,
       "trader": null,
       "warden": null
     }

@@ -8,11 +8,14 @@ export type PositionStatus = 'OPEN' | 'WON' | 'LOST';
 export type AgentEventType =
   | 'gamma_scan'
   | 'llm_mapping'
+  | 'critic_audit'
   | 'uniswap_swap'
   | 'bloxchain_allowed'
   | 'bloxchain_rejected'
   | 'settlement'
   | 'x402_paid';
+
+export type CriticVerdict = 'APPROVED' | 'ADJUSTED' | 'REJECTED';
 
 export interface ThesisRecord {
   id: string;
@@ -69,6 +72,13 @@ export interface ScoutMarketPick {
   rationale: string;
   liquidity: number;
   volume24hr: number;
+}
+
+export interface CriticAuditResult {
+  verdict: CriticVerdict;
+  summary: string;
+  approvedPicks: ScoutMarketPick[];
+  rejectedConditionIds: string[];
 }
 
 export interface X402Challenge {
