@@ -96,3 +96,36 @@ export interface X402PaymentHeader {
   chainId: number;
   payer: `0x${string}`;
 }
+
+export interface X402ReceiptRecord {
+  tx_hash: string;
+  payer_address: string;
+  amount_raw: string;
+  topic: string;
+  stance: ThesisStance;
+  created_at: string;
+}
+
+export interface X402ThesisResponse {
+  ok: true;
+  topic: string;
+  stance: ThesisStance;
+  agent: {
+    scout: string;
+    critic: string;
+  };
+  payment: {
+    txHash: `0x${string}`;
+    payer: `0x${string}`;
+    payTo: `0x${string}`;
+    asset: `0x${string}`;
+    amountRaw: string;
+    amountUsdc: string;
+    network: 'eip155:11155111';
+  };
+  audit: CriticAuditResult;
+  markets: ScoutMarketPick[];
+  candidateCount: number;
+  usedFallbackMarkets: boolean;
+  usedFallbackLlm: boolean;
+}

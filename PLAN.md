@@ -22,7 +22,7 @@
 ### Phase 0: Workspace, Keys & Testnet Prep (~1.5 hrs)
 - [x] **Scaffold monorepo** (`pnpm-workspace.yaml`, `apps/web`, `apps/agents`, `packages/contracts`, `packages/shared`).
 - [x] **Create & fund Sepolia EOA wallets** (`deployer`, `trader`, `warden`, `backup` recorded in `packages/shared/addresses.json`).
-- [ ] **Provision free cloud accounts & keys:**
+- [x] **Provision free cloud accounts & keys:**
   - Create **Supabase** project, run SQL schema from `ARCHITECTURE.md` (`theses`, `positions`, `agent_logs`, `x402_receipts`), and enable **Realtime** on `theses`, `positions`, `agent_logs`.
   - Confirm **Uniswap Developer API Key** (`developers.uniswap.org`) and **Sepolia RPC URL** in `.env`.
   - Confirm base `.eth` name (`doombloom.eth`) on **Sepolia ENSv2** (`ETHRegistrar`).
@@ -35,13 +35,13 @@
 - [x] Deploy contracts to Sepolia (`0xeEDa...` gateway, `0x34fd...` marketSim) and test Uniswap `WETH` → `USDC` swap + reserve funding (`reserveSwap` & `reserveFund` txs in `packages/shared/addresses.json`).
 
 ### Phase 2: Shared Bloxchain Governed Account & Guardrails (~3.5 hrs)
-- [ ] Inspect `@bloxchain/sdk` type definitions and `@bloxchain/contracts/official-deployed-addresses.json` for Chain ID `11155111`.
-- [ ] Write & run `apps/agents/scripts/setup-bloxchain.ts` to:
+- [x] Inspect `@bloxchain/sdk` type definitions and `@bloxchain/contracts/official-deployed-addresses.json` for Chain ID `11155111`.
+- [x] Write & run `apps/agents/scripts/setup-bloxchain.ts` to:
   1. Resolve `BasicFactory` via `resolveOfficialNetwork(official, 11155111)` + `getOfficialBasicMint(network)`.
   2. Clone **1 shared Bloxchain Governed Account** (`initialOwner = OWNER`, `broadcaster = WARDEN`, `recovery = BACKUP`, `timeLockPeriodSec = 15n`), then call `setBloxchainAccount` on `DoomBloomDepositGateway` & `DoomBloomMarketSim` and write `bloxchainAccount` to `packages/shared/addresses.json`.
   3. Configure `RuntimeRBAC` permissions for `TRADER` (execution signer) and `WARDEN` (`BROADCASTER_ROLE`).
   4. Configure `GuardController` target+selector whitelists for `WETH`, Sepolia `USDC`, Uniswap `permit2DisabledProxy` (`0x02E5...`) / `UniversalRouter` (`0x7E4f...`), and `DoomBloomMarketSim`.
-- [ ] Write & run `apps/agents/scripts/verify-allowed-rejected.ts` on Sepolia:
+- [x] Write & run `apps/agents/scripts/verify-allowed-rejected.ts` on Sepolia:
   - **Allowed tx:** Sign with `MetaTransactionSigner` (`TRADER`) + broadcast via `WARDEN` to execute `USDC.approve` / Uniswap swap + `DoomBloomMarketSim.openPositions`. Save tx hash!
   - **Rejected tx:** Attempt an unwhitelisted external transfer from the Bloxchain account. Confirm on-chain revert and save Sepolia Etherscan tx link!
 
@@ -52,38 +52,38 @@
 ## Sprint 2 (Day 2 — ~10 Hours): Identity, Railway Agents & Light `x402`
 
 ### Phase 3: ENSv2 Subnames + ERC-8004 Registration (~2.5 hrs)
-- [ ] Deploy ENSv2 subregistry under `doombloom.eth` via `VerifiableFactory` (`0xDa70306C98E97eCe36F997a21368e53298572991`) + `UserRegistryImpl` (`0x0822d199699f0a9D378617817a1439663234a126`).
-- [ ] Register **4** subnames:
+- [x] Deploy ENSv2 subregistry under `doombloom.eth` via `VerifiableFactory` (`0xDa70306C98E97eCe36F997a21368e53298572991`) + `UserRegistryImpl` (`0x0822d199699f0a9D378617817a1439663234a126`).
+- [x] Register **4** subnames:
   - `seekoor.doombloom.eth` (`scout`)
   - `doomoor.doombloom.eth` (`critic`)
   - `tradoor.doombloom.eth` (`trader`)
   - `watchoor.doombloom.eth` (`warden`)
-- [ ] Mint **4** `agentId` entries in the **ERC-8004 Identity Registry** (`0x8004A818BFB912233c491871b3d84c89A494BD9e`) pointing `agentURI` to `https://<railway-app>/agents/{role}.json`.
-- [ ] Set **ENSIP-25** (`agent-registration[0x8004A818...][<agentId>]=1`) and **ENSIP-26** (`agent-endpoint[a2a]`, `agent-endpoint[mcp]`, `agent-endpoint[x402]`, `agent-context`) records on each of the 4 subnames.
-- [ ] Verify live resolution using `@ensdomains/ensjs` (`addEnsContracts(sepolia)`) via `UniversalResolverV2` (`0x24e1d8e068620b647ca097f961a61055f4f42d72`).
+- [x] Mint **4** `agentId` entries in the **ERC-8004 Identity Registry** (`0x8004A818BFB912233c491871b3d84c89A494BD9e`) pointing `agentURI` to `https://<railway-app>/agents/{role}.json`.
+- [x] Set **ENSIP-25** (`agent-registration[0x8004A818...][<agentId>]=1`) and **ENSIP-26** (`agent-endpoint[a2a]`, `agent-endpoint[mcp]`, `agent-endpoint[x402]`, `agent-context`) records on each of the 4 subnames.
+- [x] Verify live resolution using `@ensdomains/ensjs` (`addEnsContracts(sepolia)`) via `UniversalResolverV2` (`0x24e1d8e068620b647ca097f961a61055f4f42d72`).
 
 ### Phase 4: Railway TypeScript Agent Brain & Auto-Execute Loop (~5.5 hrs)
-- [ ] Build `apps/agents/src/lib/polymarket.ts`:
+- [x] Build `apps/agents/src/lib/polymarket.ts`:
   - Call `GET https://gamma-api.polymarket.com/public-search` and `/markets?active=true&closed=false`.
   - Parse stringified `outcomePrices` safely (`JSON.parse`), filter out illiquid/closed markets.
-- [ ] Build `apps/agents/src/agents/scout.ts`:
+- [x] Build `apps/agents/src/agents/scout.ts`:
   - LLM structured prompt mapping `topic` + `doom|bloom` → 3–5 markets, `YES`/`NO` polarity, bps weights summing to `10_000`, and crisp rationale.
-- [ ] Build `apps/agents/src/agents/critic.ts` *(read-only adversarial auditor)*:
+- [x] Build `apps/agents/src/agents/critic.ts` *(read-only adversarial auditor)*:
   - Audits `scout`'s candidate basket *before* any transaction is signed: catches inverse-phrasing / double-negative mistakes, flags thin liquidity or correlated event duplicates, adjusts or vetoes weak legs, re-normalizes remaining weights to `10_000 bps`, and emits `critic_audit` (`APPROVED` / `ADJUSTED` / `REJECTED`) to Supabase `agent_logs`.
-- [ ] Build `apps/agents/src/agents/trader.ts`:
+- [x] Build `apps/agents/src/agents/trader.ts`:
   - Consumes `critic`'s audited basket, fetches Uniswap Trading API `/v1/quote` & `/v1/swap` with **`x-permit2-disabled: true`** and **`X-Agent-Info`** (`decision_origin: "autonomous"`).
   - Bundles/executes swap + `DoomBloomMarketSim.openPositions` through Bloxchain `GuardController` + `MetaTransactionSigner`.
-- [ ] Build `apps/agents/src/agents/warden.ts`:
+- [x] Build `apps/agents/src/agents/warden.ts`:
   - Broadcasts `trader` meta-txs via `BROADCASTER_ROLE` (`auto-execute`).
   - Listens to `ThesisDeposited` on Sepolia (and accepts `POST /api/theses` fallback for instant UI responsiveness).
   - Runs a 60s mark-to-market ticker updating `positions.current_price` from Polymarket Gamma API.
   - Implements `POST /api/positions/:id/settle` calling `DoomBloomMarketSim.settlePosition` + submitting feedback to **ERC-8004 Reputation Registry** (`0x8004B663056A597Dffe9eCcC1965A193B7388713`).
   - Implements `POST /api/demo/rogue-test` executing a deterministic unwhitelisted call to showcase Bloxchain on-chain rejection.
-- [ ] Stream every stage (`gamma_scan`, `llm_mapping`, `critic_audit`, `uniswap_swap`, `bloxchain_allowed`, `bloxchain_rejected`, `settlement`) to Supabase `agent_logs`.
+- [x] Stream every stage (`gamma_scan`, `llm_mapping`, `critic_audit`, `uniswap_swap`, `bloxchain_allowed`, `bloxchain_rejected`, `settlement`) to Supabase `agent_logs`.
 
 ### Phase 5: Light `x402` Endpoint & A2A Routes (~1.5 hrs)
-- [ ] Serve `GET /agents/:role.json` (ERC-8004 metadata JSON for `scout`, `critic`, `trader`, `warden`) and `POST /a2a/:role`.
-- [ ] Implement `GET /api/x402/thesis?topic=...&stance=...`:
+- [x] Serve `GET /agents/:role.json` (ERC-8004 metadata JSON for `scout`, `critic`, `trader`, `warden`) and `POST /a2a/:role`.
+- [x] Implement `GET /api/x402/thesis?topic=...&stance=...`:
   - Return **`402 Payment Required`** with Sepolia `USDC` payment instructions (`payTo = BLOXCHAIN_ACCOUNT_ADDRESS`, `amount = "100000"`, `network = "eip155:11155111"`).
   - On retry with `X-PAYMENT`, verify Sepolia `Transfer` receipt via `viem`, prevent replay via `x402_receipts`, log `x402_paid` to `agent_logs`, and return `scout` + `critic`'s audited Polymarket thesis JSON.
 - [ ] Deploy `apps/agents` to **Railway** and verify `GET /health`, ENSv2 URLs, and `/api/x402/thesis` end-to-end.

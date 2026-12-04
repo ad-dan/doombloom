@@ -9,6 +9,7 @@ import type {
   ThesisRecord,
   ThesisStance,
   ThesisStatus,
+  X402ReceiptRecord,
 } from '@doomorbloom/shared';
 
 let cachedClient: SupabaseClient | null = null;
@@ -203,4 +204,66 @@ export async function appendAgentLog(input: AppendAgentLogInput): Promise<AgentL
     console.error('Supabase appendAgentLog exception:', err);
     return null;
   }
+}
+
+export async function getRecentAgentLogs(limit = 20): Promise<AgentLogRecord[]> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('agent_logs')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(`Supabase getRecentAgentLogs error: ${error.message}`);
+  return (data ?? []) as AgentLogRecord[];
+}
+
+export class X402ReceiptConflictError extends Error {
+  constructor(txHash: string) {
+    super(`x402 payment txHash already redeemed: ${txHash}`);
+    this.name = 'X402ReceiptConflictError';
+  }
+}
+
+export async function getX402ReceiptByTxHash(txHash: string): Promise<X402ReceiptRecord | null> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('x402_receipts')
+    .select('*')
+    .eq('tx_hash', txHash.toLowerCase())
+    .maybeSingle();
+  if (error) throw new Error(`Supabase getX402ReceiptByTxHash error: ${error.message}`);
+  return (data as X402ReceiptRecord | null) ?? null;
+}
+
+export interface InsertX402ReceiptInput {
+  tx_hash: string;
+  payer_address: string;
+  amount_raw: string;
+  topic: string;
+  stance: ThesisStance;
+}
+
+export async function insertX402Receipt(
+  input: InsertX402ReceiptInput,
+): Promise<X402ReceiptRecord> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('x402_receipts')
+    .insert({
+      tx_hash: input.tx_hash.toLowerCase(),
+      payer_address: input.payer_address.toLowerCase(),
+      amount_raw: input.amount_raw,
+      topic: input.topic,
+      stance: input.stance,
+    })
+    .select('*')
+    .single();
+
+  if (error) {
+    if (error.code === '23505') {
+      throw new X402ReceiptConflictError(input.tx_hash);
+    }
+    throw new Error(`Supabase insertX402Receipt error: ${error.message}`);
+  }
+  return data as X402ReceiptRecord;
 }

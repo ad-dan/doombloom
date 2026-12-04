@@ -80,7 +80,14 @@ export class WardenService {
   private readonly wardenPk: Hex;
   private readonly traderPk: Hex;
   private executionChain: Promise<void> = Promise.resolve();
-  private inFlightThesisIds = new Set<string>();
+  private inFlightTheses = new Map<
+    string,
+    Promise<{
+      thesis: ThesisRecord;
+      positions: PositionRecord[];
+      alreadyProcessed: boolean;
+    }>
+  >();
   private depositTimer: NodeJS.Timeout | null = null;
   private tickerTimer: NodeJS.Timeout | null = null;
   private lastScannedBlock: bigint | null = null;
@@ -164,18 +171,35 @@ export class WardenService {
   }> {
     const normalizedId = payload.onchainThesisId.toLowerCase();
 
+    const inFlight = this.inFlightTheses.get(normalizedId);
+    if (inFlight) {
+      const result = await inFlight;
+      return { ...result, alreadyProcessed: true };
+    }
+
+    const runPromise = this.runThesisDepositPipeline(normalizedId, payload);
+    this.inFlightTheses.set(normalizedId, runPromise);
+
+    try {
+      return await runPromise;
+    } finally {
+      this.inFlightTheses.delete(normalizedId);
+    }
+  }
+
+  private async runThesisDepositPipeline(
+    normalizedId: string,
+    payload: DepositThesisPayload,
+  ): Promise<{
+    thesis: ThesisRecord;
+    positions: PositionRecord[];
+    alreadyProcessed: boolean;
+  }> {
     const existing = await getThesisByOnchainId(normalizedId);
     if (existing && (existing.status === 'active' || existing.status === 'settled')) {
       const positions = await getPositionsByThesisId(existing.id);
       return { thesis: existing, positions, alreadyProcessed: true };
     }
-
-    if (this.inFlightThesisIds.has(normalizedId) && existing) {
-      const positions = await getPositionsByThesisId(existing.id);
-      return { thesis: existing, positions, alreadyProcessed: true };
-    }
-
-    this.inFlightThesisIds.add(normalizedId);
 
     try {
       const thesis = await upsertThesis({
@@ -308,8 +332,6 @@ export class WardenService {
         });
       }
       throw err;
-    } finally {
-      this.inFlightThesisIds.delete(normalizedId);
     }
   }
 

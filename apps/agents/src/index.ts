@@ -14,6 +14,7 @@ import { erc20Abi, formatEther, formatUnits, getAddress, type Address, type Hex 
 import { z } from 'zod';
 import { WardenService, type DepositThesisPayload } from './agents/warden.js';
 import { getPositionsByThesisId, getThesisById } from './lib/supabase.js';
+import { registerAgentProtocolRoutes } from './routes/agentProtocols.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
@@ -42,9 +43,18 @@ const RogueTestSchema = z
   .optional();
 
 const app = new Hono();
-app.use('*', cors());
+app.use(
+  '*',
+  cors({
+    origin: '*',
+    allowMethods: ['GET', 'POST', 'OPTIONS'],
+    allowHeaders: ['Content-Type', 'X-PAYMENT', 'PAYMENT-SIGNATURE'],
+    exposeHeaders: ['X-PAYMENT-REQUIRED', 'X-PAYMENT-RESPONSE'],
+  }),
+);
 
 const warden = new WardenService();
+registerAgentProtocolRoutes(app, warden);
 
 app.get('/health', async (c) => {
   try {
