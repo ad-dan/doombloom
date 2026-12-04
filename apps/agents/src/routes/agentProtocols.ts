@@ -157,15 +157,18 @@ export function registerAgentProtocolRoutes(app: Hono, warden: WardenService): v
           expectedPayTo: warden.bloxchainAccount,
         });
 
+        const catalogMarkets = await warden.topicCatalog.ensureMarketsLoaded().catch(() => []);
         const scoutResult = await runScout({
           thesisId: null,
           topic,
           stance,
+          catalogMarkets,
         });
         const criticResult = await runCritic({
           thesisId: null,
           topic,
           stance,
+          causalThesis: scoutResult.causalNarrative,
           candidatePicks: scoutResult.picks,
           markets: scoutResult.markets,
         });
@@ -286,6 +289,7 @@ export function registerAgentProtocolRoutes(app: Hono, warden: WardenService): v
         const { markets, usedFallback } = await searchPolymarketMarkets(topic, {
           minLiquidity: 500,
           limit: 5,
+          catalogMarkets: warden.topicCatalog.getCachedMarkets(),
         });
         return wrap({
           ok: true,
@@ -458,7 +462,11 @@ export function registerAgentProtocolRoutes(app: Hono, warden: WardenService): v
         output = buildCardForRole(role, baseUrl, warden);
       } else if (toolName === 'scan_polymarket_markets' && role === 'scout') {
         const topic = typeof args.topic === 'string' ? args.topic.trim() || 'Trump' : 'Trump';
-        const { markets } = await searchPolymarketMarkets(topic, { minLiquidity: 500, limit: 5 });
+        const { markets } = await searchPolymarketMarkets(topic, {
+          minLiquidity: 500,
+          limit: 5,
+          catalogMarkets: warden.topicCatalog.getCachedMarkets(),
+        });
         output = { topic, markets };
       } else if (toolName === 'get_x402_pricing' && role === 'scout') {
         output = buildX402Challenge({

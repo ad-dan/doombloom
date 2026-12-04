@@ -342,8 +342,15 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
                 >
                   <div className="flex items-center justify-between gap-2 font-bold">
                     <span>{m.question}</span>
-                    <span className="nb-badge bg-[var(--sky)] font-mono">
-                      {m.side} · {(m.weightBps / 100).toFixed(0)}%
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {m.exposureType === 'second_order' && (
+                        <span className="nb-badge bg-[var(--lilac)] font-mono text-[10px]">
+                          INDIRECT
+                        </span>
+                      )}
+                      <span className="nb-badge bg-[var(--sky)] font-mono">
+                        {m.side} · {(m.weightBps / 100).toFixed(0)}%
+                      </span>
                     </span>
                   </div>
                   <p className="mt-1 text-[11px] text-[var(--ink-muted)]">{m.rationale}</p>

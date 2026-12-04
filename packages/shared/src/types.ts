@@ -72,6 +72,7 @@ export interface ScoutMarketPick {
   rationale: string;
   liquidity: number;
   volume24hr: number;
+  exposureType?: 'direct' | 'second_order';
 }
 
 export interface CriticAuditResult {
@@ -128,4 +129,37 @@ export interface X402ThesisResponse {
   candidateCount: number;
   usedFallbackMarkets: boolean;
   usedFallbackLlm: boolean;
+}
+
+export type TopicCategory =
+  | 'Macro'
+  | 'Crypto'
+  | 'Tech & AI'
+  | 'Politics'
+  | 'Geopolitics'
+  | 'Business'
+  | 'Culture'
+  | 'Sports'
+  | 'Markets';
+
+export interface PolymarketTopic {
+  topic: string;
+  category: TopicCategory;
+  summary: string;
+  marketCount: number;
+  volume24hr: number;
+  liquidity: number;
+  score: number;
+  sampleMarkets: string[];
+}
+
+export interface TopicsFeedResponse {
+  topics: PolymarketTopic[];
+  topTopics: PolymarketTopic[];
+  updatedAt: string;
+  nextRefreshAt: string;
+  refreshIntervalMs: number;
+  analyzedEventsCount: number;
+  analyzedMarketsCount: number;
+  source: 'llm+gamma' | 'gamma' | 'fallback';
 }

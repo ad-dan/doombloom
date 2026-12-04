@@ -5,11 +5,13 @@ export const maxDuration = 60;
 
 const ALLOWED_GET_PATTERNS = [
   /^health$/,
+  /^api\/topics$/,
   /^api\/x402\/thesis$/,
   /^agents\/(scout|critic|trader|warden)\.json$/,
 ];
 
 const ALLOWED_POST_PATTERNS = [
+  /^api\/topics\/refresh$/,
   /^api\/theses$/,
   /^api\/theses\/[0-9a-fA-F-]+\/refresh$/,
   /^api\/positions\/[0-9a-fA-F-]+\/settle$/,

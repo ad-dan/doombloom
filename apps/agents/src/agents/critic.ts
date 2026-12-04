@@ -29,13 +29,15 @@ export interface RunCriticInput {
   thesisId?: string | null;
   topic: string;
   stance: ThesisStance;
+  causalThesis?: string;
   candidatePicks: ScoutMarketPick[];
   markets: GammaMarket[];
 }
 
 /**
  * Doomer (`critic`): read-only adversarial auditor sitting between `scout` and `trader`.
- * Checks polarity / double-negative framing, liquidity, price bounds, and event correlation.
+ * Checks causal plausibility, cross-leg coherence, polarity / double-negative framing,
+ * liquidity, price bounds, and event correlation.
  */
 export async function runCritic(input: RunCriticInput): Promise<CriticAuditResult> {
   const marketByCondition = new Map(input.markets.map((m) => [m.conditionId.toLowerCase(), m]));
@@ -45,10 +47,12 @@ export async function runCritic(input: RunCriticInput): Promise<CriticAuditResul
   // 1. Deterministic pre-audit rule checks (bounds, liquidity, duplicate event correlation)
   const rulePassed: ScoutMarketPick[] = [];
   const seenEvents = new Set<string>();
-  const distinctEventsAvailable = new Set(input.candidatePicks.map((p) => {
-    const m = marketByCondition.get(p.conditionId.toLowerCase());
-    return m?.eventSlug || p.marketSlug;
-  })).size;
+  const distinctEventsAvailable = new Set(
+    input.candidatePicks.map((p) => {
+      const m = marketByCondition.get(p.conditionId.toLowerCase());
+      return m?.eventSlug || p.marketSlug;
+    }),
+  ).size;
 
   for (const pick of input.candidatePicks) {
     const m = marketByCondition.get(pick.conditionId.toLowerCase());
@@ -59,12 +63,16 @@ export async function runCritic(input: RunCriticInput): Promise<CriticAuditResul
     }
     if (pick.entryPrice < 0.02 || pick.entryPrice > 0.98) {
       rejectedIds.add(pick.conditionId);
-      ruleNotes.push(`Dropped ${pick.marketSlug}: price ${pick.entryPrice} outside safe [0.02, 0.98] range.`);
+      ruleNotes.push(
+        `Dropped ${pick.marketSlug}: price ${pick.entryPrice} outside safe [0.02, 0.98] range.`,
+      );
       continue;
     }
     if (pick.liquidity < 500) {
       rejectedIds.add(pick.conditionId);
-      ruleNotes.push(`Dropped ${pick.marketSlug}: insufficient liquidity ($${Math.round(pick.liquidity)}).`);
+      ruleNotes.push(
+        `Dropped ${pick.marketSlug}: insufficient liquidity ($${Math.round(pick.liquidity)}).`,
+      );
       continue;
     }
 
@@ -85,34 +93,43 @@ export async function runCritic(input: RunCriticInput): Promise<CriticAuditResul
   const llmModel = getLlmModel();
   const reasoningEffort = getLlmReasoningEffort(llmModel);
 
-  // 2. Adversarial LLM polarity & framing audit on remaining picks
+  // 2. Adversarial LLM causal-alignment, coherence & polarity audit on remaining picks
   if (rulePassed.length > 0) {
     try {
       const llmAudit = await callStructuredJson({
         model: llmModel,
         reasoningEffort,
-        systemPrompt: `You are Doomer (critic), an adversarial risk & polarity auditor for prediction-market baskets.
+        systemPrompt: `You are Doomer (critic), an adversarial risk, causal-coherence & polarity auditor for prediction-market baskets.
 Your job is to audit Bloomer's proposed YES/NO picks BEFORE any on-chain transaction is signed.
 Return one decision per pick (copying each "conditionId" verbatim):
-- Check for inverse-phrasing / double-negative mistakes against topic + stance ("doom" = bad/adverse/bearish for topic, "bloom" = good/favorable/bullish for topic).
-- Use "FLIP" if the market is relevant but the YES/NO side is backwards!
-- Use "DROP" if the market is irrelevant to the topic, stale, or clearly bad risk.
-- Use "KEEP" if the polarity and thesis alignment are sound (you may optionally set positive integer "adjustedWeightBps", or omit it).
+- Second-order / correlated plays are VALID when well-reasoned: do NOT drop a market solely because the literal topic string does not appear in "question" (e.g., oil price, Iran, or tariff/Fed markets for a bearish Trump thesis, or club/national team championships for a star athlete). Evaluate the causal link in "scoutRationale" and "causalThesis".
+- Check for inverse-phrasing / double-negative mistakes and causal direction errors against topic + stance ("doom" = bad/adverse/bearish for topic, "bloom" = good/favorable/bullish for topic).
+- Use "FLIP" if the market and causal thesis are sound, but the YES/NO side is backwards!
+- Use "DROP" ONLY if the causal link is genuinely tenuous/arbitrary, the leg contradicts the other legs in the basket (e.g. simultaneously betting on recession demand collapse and runaway commodity boom without a shared supply-shock thesis), or the market is stale/bad risk.
+- Use "KEEP" if the causal alignment, basket coherence, and polarity are sound (you may optionally set positive integer "adjustedWeightBps", or omit it).
 Keep "summary" and each "reason" concise (1-2 sentences).
 Return a JSON object: { "summary": string, "decisions": [ { "conditionId": string, "action": "KEEP" | "FLIP" | "DROP", "adjustedWeightBps"?: number, "reason": string } ] }.`,
         userPrompt: JSON.stringify({
           topic: input.topic,
           stance: input.stance,
-          picks: rulePassed.map((p) => ({
-            conditionId: p.conditionId,
-            question: p.question,
-            proposedSide: p.side,
-            entryPrice: p.entryPrice,
-            weightBps: p.weightBps,
-            liquidityUsd: Math.round(p.liquidity),
-            volume24hrUsd: Math.round(p.volume24hr),
-            scoutRationale: p.rationale,
-          })),
+          causalThesis: input.causalThesis,
+          picks: rulePassed.map((p) => {
+            const m = marketByCondition.get(p.conditionId.toLowerCase());
+            return {
+              conditionId: p.conditionId,
+              eventTitle: m?.eventTitle || undefined,
+              tags: m?.tags.slice(0, 4),
+              endDate: m?.endDate ?? undefined,
+              question: p.question,
+              exposureType: p.exposureType ?? 'direct',
+              proposedSide: p.side,
+              entryPrice: p.entryPrice,
+              weightBps: p.weightBps,
+              liquidityUsd: Math.round(p.liquidity),
+              volume24hrUsd: Math.round(p.volume24hr),
+              scoutRationale: p.rationale,
+            };
+          }),
         }),
         schema: CriticResponseSchema,
       });
@@ -139,7 +156,9 @@ Return a JSON object: { "summary": string, "decisions": [ { "conditionId": strin
           const flippedSide = pick.side === 'YES' ? 'NO' : 'YES';
           const flippedPrice = flippedSide === 'YES' ? m.yesPrice : m.noPrice;
           adjustedAny = true;
-          ruleNotes.push(`Doomer flipped "${pick.question}" ${pick.side} -> ${flippedSide}: ${decision.reason}`);
+          ruleNotes.push(
+            `Doomer flipped "${pick.question}" ${pick.side} -> ${flippedSide}: ${decision.reason}`,
+          );
           postLlm.push({
             ...pick,
             side: flippedSide,
@@ -166,7 +185,8 @@ Return a JSON object: { "summary": string, "decisions": [ { "conditionId": strin
       summary = llmAudit.summary.trim();
     } catch (err) {
       console.warn('Doomer LLM audit failed, retaining rule-checked picks:', err);
-      summary = 'Rule-based liquidity, bounds, and correlation audit completed (LLM auditor unavailable).';
+      summary =
+        'Rule-based liquidity, bounds, and correlation audit completed (LLM auditor unavailable).';
     }
   } else {
     summary = 'All candidate picks failed deterministic liquidity, bounds, or correlation checks.';
@@ -206,6 +226,7 @@ Return a JSON object: { "summary": string, "decisions": [ { "conditionId": strin
         side: p.side,
         entryPrice: p.entryPrice,
         weightBps: p.weightBps,
+        exposureType: p.exposureType ?? 'direct',
       })),
     },
   });

@@ -15,7 +15,7 @@ import {
   Sprout,
   Wallet,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   decodeEventLog,
   erc20Abi,
@@ -37,11 +37,11 @@ import {
   useWriteContract,
 } from 'wagmi';
 import { sepolia } from 'wagmi/chains';
+import { useAppState } from '@/components/AppContext';
+import { TopicCombobox } from '@/components/TopicCombobox';
 import { etherscanAddressUrl, etherscanTxUrl, truncateHex } from '@/lib/format';
 
 type DepositAsset = 'ETH' | 'WETH' | 'USDC';
-
-const TOPIC_PRESETS = ['Trump', 'NVIDIA', 'Fed Rates', 'Bitcoin', 'AI Agents'] as const;
 
 const AMOUNT_PRESETS: Record<DepositAsset, readonly string[]> = {
   ETH: ['0.001', '0.005', '0.01'],
@@ -62,6 +62,14 @@ interface DepositCardProps {
 }
 
 export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCardProps) {
+  const {
+    topics,
+    topTopics,
+    topicsFeed,
+    isLoadingTopics,
+    isRefreshingTopics,
+    refreshTopics,
+  } = useAppState();
   const { address, isConnected } = useConnection();
   const chainId = useChainId();
   const { connectors, mutateAsync: connectAsync, isPending: isConnecting } = useConnect();
@@ -69,7 +77,11 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
   const { mutateAsync: writeContractAsync } = useWriteContract();
   const publicClient = usePublicClient({ chainId: sepolia.id });
 
-  const [topic, setTopic] = useState('Trump');
+  const topicInputRef = useRef<HTMLInputElement | null>(null);
+  const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const hasUserEditedTopicRef = useRef(false);
+
+  const [topic, setTopic] = useState(topTopics[0]?.topic ?? 'Fed Rates');
   const [stance, setStance] = useState<ThesisStance>('doom');
   const [asset, setAsset] = useState<DepositAsset>('ETH');
   const [amount, setAmount] = useState('0.001');
@@ -80,6 +92,13 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
   >('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastTxHash, setLastTxHash] = useState<Hex | null>(null);
+
+  // Sync default topic to the live #1 trending Polymarket topic until user picks/edits one
+  useEffect(() => {
+    if (!hasUserEditedTopicRef.current && topicsFeed?.topTopics[0]?.topic) {
+      setTopic(topicsFeed.topTopics[0].topic);
+    }
+  }, [topicsFeed]);
 
   const gatewayAddress = SEPOLIA_ADDRESSES.contracts.depositGateway;
   const wethAddress = SEPOLIA_ADDRESSES.tokens.weth;
@@ -159,10 +178,12 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
 
     if (trimmedTopic.length < 2) {
       setErrorMsg('Enter a topic (at least 2 characters).');
+      topicInputRef.current?.focus();
       return;
     }
     if (!Number.isFinite(parsedAmountNum) || parsedAmountNum <= 0) {
       setErrorMsg('Enter a deposit amount greater than 0.');
+      amountInputRef.current?.focus();
       return;
     }
     if (!isConnected || !address) {
@@ -348,56 +369,24 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
       </div>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
-        {/* Topic Field */}
-        <div>
-          <label htmlFor="thesis-topic" className="block text-sm font-bold">
-            What&apos;s your conviction about? <span aria-hidden="true">*</span>
-          </label>
-          <p id="topic-hint" className="mt-0.5 text-xs text-[var(--ink-muted)]">
-            Pick a preset or type any company, macro theme, or public figure.
-          </p>
-          <input
-            id="thesis-topic"
-            name="topic"
-            type="text"
-            required
-            minLength={2}
-            maxLength={100}
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            onBlur={() => setTopicTouched(true)}
-            aria-invalid={topicInvalid ? 'true' : 'false'}
-            aria-describedby={topicInvalid ? 'topic-hint topic-error' : 'topic-hint'}
-            placeholder="e.g. Trump, NVIDIA, Fed Rates"
-            className={`nb-input mt-2 ${topicInvalid ? 'user-invalid-fallback' : ''}`}
-          />
-          {topicInvalid && (
-            <p id="topic-error" className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[#991b1b]">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              Enter at least 2 characters.
-            </p>
-          )}
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            {TOPIC_PRESETS.map((preset) => {
-              const active = topic.trim().toLowerCase() === preset.toLowerCase();
-              return (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => {
-                    setTopic(preset);
-                    setTopicTouched(true);
-                  }}
-                  className={`cursor-pointer border-2 border-[#111111] px-2.5 py-1 text-xs font-bold transition-colors ${
-                    active ? 'bg-[var(--solar)] shadow-[2px_2px_0_#111111]' : 'bg-white hover:bg-[var(--surface-muted)]'
-                  }`}
-                >
-                  {preset}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        {/* Dynamic Polymarket Topic Dropdown + Top 5 Buttons */}
+        <TopicCombobox
+          value={topic}
+          onChange={(nextTopic) => {
+            hasUserEditedTopicRef.current = true;
+            setTopic(nextTopic);
+          }}
+          onBlurValidation={() => setTopicTouched(true)}
+          invalid={topicInvalid}
+          topics={topics}
+          topTopics={topTopics}
+          updatedAt={topicsFeed?.updatedAt}
+          source={topicsFeed?.source}
+          isLoading={isLoadingTopics}
+          isRefreshing={isRefreshingTopics}
+          onRefresh={() => void refreshTopics(true)}
+          inputRef={topicInputRef}
+        />
 
         {/* Doom vs Bloom Stance */}
         <fieldset className="space-y-2">
@@ -512,6 +501,7 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
               Amount ({asset}) <span aria-hidden="true">*</span>
             </label>
             <input
+              ref={amountInputRef}
               id="deposit-amount"
               name="amount"
               type="text"

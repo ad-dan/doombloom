@@ -107,6 +107,33 @@ app.get('/health', async (c) => {
   }
 });
 
+app.get('/api/topics', async (c) => {
+  try {
+    const forceRefresh = c.req.query('refresh') === '1' || c.req.query('refresh') === 'true';
+    const feed = await warden.topicCatalog.getTopics(forceRefresh);
+    c.header('Cache-Control', 'no-store');
+    return c.json(feed);
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.post('/api/topics/refresh', async (c) => {
+  try {
+    const feed = await warden.topicCatalog.refreshTopics();
+    c.header('Cache-Control', 'no-store');
+    return c.json(feed);
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
 app.post('/api/theses', async (c) => {
   try {
     const body = TriggerThesisSchema.parse(await c.req.json());

@@ -2,10 +2,13 @@
 
 import type {
   AgentLogRecord,
+  PolymarketTopic,
   PositionRecord,
   ThesisRecord,
+  TopicsFeedResponse,
   X402ReceiptRecord,
 } from '@doomorbloom/shared';
+import { FALLBACK_TOPICS, TOP_TOPIC_BUTTON_COUNT } from '@doomorbloom/shared';
 import {
   createContext,
   useCallback,
@@ -47,8 +50,15 @@ interface AppContextValue {
   snapshotError: string | null;
   isLoadingSnapshot: boolean;
   health: HealthPayload | null;
+  topicsFeed: TopicsFeedResponse | null;
+  topics: PolymarketTopic[];
+  topTopics: PolymarketTopic[];
+  isLoadingTopics: boolean;
+  isRefreshingTopics: boolean;
+  topicsError: string | null;
   refreshSnapshot: () => Promise<void>;
   refreshHealth: () => Promise<void>;
+  refreshTopics: (force?: boolean) => Promise<void>;
 }
 
 const ADMIN_STORAGE_KEY = 'doomorbloom_admin_mode';
@@ -66,6 +76,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [snapshotError, setSnapshotError] = useState<string | null>(null);
   const [isLoadingSnapshot, setIsLoadingSnapshot] = useState(true);
   const [health, setHealth] = useState<HealthPayload | null>(null);
+  const [topicsFeed, setTopicsFeed] = useState<TopicsFeedResponse | null>(null);
+  const [isLoadingTopics, setIsLoadingTopics] = useState(true);
+  const [isRefreshingTopics, setIsRefreshingTopics] = useState(false);
+  const [topicsError, setTopicsError] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -130,9 +144,33 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const refreshTopics = useCallback(async (force = false) => {
+    if (force) setIsRefreshingTopics(true);
+    try {
+      const res = await fetch('/api/topics', {
+        method: force ? 'POST' : 'GET',
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        throw new Error(`Topics endpoint returned HTTP ${res.status}`);
+      }
+      const json = (await res.json()) as TopicsFeedResponse;
+      if (Array.isArray(json.topics) && json.topics.length > 0) {
+        setTopicsFeed(json);
+        setTopicsError(null);
+      }
+    } catch (err) {
+      setTopicsError(err instanceof Error ? err.message : 'Failed to load Polymarket topics');
+    } finally {
+      setIsLoadingTopics(false);
+      if (force) setIsRefreshingTopics(false);
+    }
+  }, []);
+
   useEffect(() => {
     void refreshSnapshot();
     void refreshHealth();
+    void refreshTopics(false);
 
     const unsubscribe = subscribeToDashboardRealtime({
       onStatus: setRealtimeStatus,
@@ -177,7 +215,37 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       unsubscribe();
       clearInterval(healthTimer);
     };
-  }, [refreshHealth, refreshSnapshot]);
+  }, [refreshHealth, refreshSnapshot, refreshTopics]);
+
+  useEffect(() => {
+    const checkRefreshIfStale = () => {
+      if (!topicsFeed?.nextRefreshAt) return;
+      const nextTs = Date.parse(topicsFeed.nextRefreshAt);
+      if (Number.isFinite(nextTs) && Date.now() >= nextTs) {
+        void refreshTopics(false);
+      }
+    };
+
+    const intervalMs = Math.max(
+      60_000,
+      Math.min(topicsFeed?.refreshIntervalMs ?? 15 * 60_000, 15 * 60_000),
+    );
+    const topicTimer = setInterval(() => {
+      void refreshTopics(false);
+    }, intervalMs);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkRefreshIfStale();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      clearInterval(topicTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [refreshTopics, topicsFeed?.nextRefreshAt, topicsFeed?.refreshIntervalMs]);
 
   const activeThesis = useMemo(() => {
     if (theses.length === 0) return null;
@@ -200,6 +268,20 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(timer);
   }, [activeThesis, refreshSnapshot]);
 
+  const topics = useMemo(
+    () => (topicsFeed?.topics.length ? topicsFeed.topics : [...FALLBACK_TOPICS]),
+    [topicsFeed],
+  );
+
+  const topTopics = useMemo(
+    () =>
+      (topicsFeed?.topTopics.length ? topicsFeed.topTopics : topics).slice(
+        0,
+        TOP_TOPIC_BUTTON_COUNT,
+      ),
+    [topics, topicsFeed],
+  );
+
   const value = useMemo<AppContextValue>(
     () => ({
       adminMode,
@@ -216,8 +298,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       snapshotError,
       isLoadingSnapshot,
       health,
+      topicsFeed,
+      topics,
+      topTopics,
+      isLoadingTopics,
+      isRefreshingTopics,
+      topicsError,
       refreshSnapshot,
       refreshHealth,
+      refreshTopics,
     }),
     [
       adminMode,
@@ -233,8 +322,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       snapshotError,
       isLoadingSnapshot,
       health,
+      topicsFeed,
+      topics,
+      topTopics,
+      isLoadingTopics,
+      isRefreshingTopics,
+      topicsError,
       refreshSnapshot,
       refreshHealth,
+      refreshTopics,
     ],
   );
 

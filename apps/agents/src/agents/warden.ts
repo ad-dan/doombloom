@@ -32,6 +32,7 @@ import {
 } from '../lib/bloxchain.js';
 import { submitErc8004ReputationFeedback } from '../lib/erc8004.js';
 import { fetchLiveMarketQuote } from '../lib/polymarket.js';
+import { TopicCatalogService, getTopicRefreshIntervalMs } from '../lib/topics.js';
 import {
   appendAgentLog,
   getOpenPositions,
@@ -91,7 +92,9 @@ export class WardenService {
   >();
   private depositTimer: NodeJS.Timeout | null = null;
   private tickerTimer: NodeJS.Timeout | null = null;
+  private topicTimer: NodeJS.Timeout | null = null;
   private lastScannedBlock: bigint | null = null;
+  readonly topicCatalog = new TopicCatalogService();
 
   constructor() {
     const rpcUrl = process.env.SEPOLIA_RPC_URL?.trim();
@@ -218,16 +221,20 @@ export class WardenService {
         status: 'analyzing',
       });
 
+      const catalogMarkets = await this.topicCatalog.ensureMarketsLoaded().catch(() => []);
+
       const scoutResult = await runScout({
         thesisId: thesis.id,
         topic: payload.topic,
         stance: payload.stance,
+        catalogMarkets,
       });
 
       const criticResult = await runCritic({
         thesisId: thesis.id,
         topic: payload.topic,
         stance: payload.stance,
+        causalThesis: scoutResult.causalNarrative,
         candidatePicks: scoutResult.picks,
         markets: scoutResult.markets,
       });
@@ -612,7 +619,8 @@ export class WardenService {
   }
 
   /**
-   * Starts polling `DoomBloomDepositGateway` for `ThesisDeposited` events and 60s mark-to-market updates.
+   * Starts polling `DoomBloomDepositGateway` for `ThesisDeposited` events, 60s mark-to-market updates,
+   * and periodic Polymarket topic discovery & analysis refreshes.
    */
   async startBackgroundLoops(): Promise<void> {
     try {
@@ -620,6 +628,11 @@ export class WardenService {
     } catch (err) {
       console.warn('Could not fetch initial block number for deposit watcher:', err);
     }
+
+    // Warm topic catalog from Polymarket immediately in the background
+    void this.topicCatalog.refreshTopics().catch((err) => {
+      console.error('Initial topic catalog refresh error:', err);
+    });
 
     this.depositTimer = setInterval(() => {
       void this.pollDepositEvents().catch((err) => {
@@ -638,13 +651,22 @@ export class WardenService {
           console.error('Mark-to-market ticker error:', err);
         });
     }, 60_000);
+
+    const topicIntervalMs = getTopicRefreshIntervalMs();
+    this.topicTimer = setInterval(() => {
+      void this.topicCatalog.refreshTopics().catch((err) => {
+        console.error('Periodic topic catalog refresh error:', err);
+      });
+    }, topicIntervalMs);
   }
 
   stopBackgroundLoops(): void {
     if (this.depositTimer) clearInterval(this.depositTimer);
     if (this.tickerTimer) clearInterval(this.tickerTimer);
+    if (this.topicTimer) clearInterval(this.topicTimer);
     this.depositTimer = null;
     this.tickerTimer = null;
+    this.topicTimer = null;
   }
 
   private async pollDepositEvents(): Promise<void> {
