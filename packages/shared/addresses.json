@@ -1,0 +1,50 @@
+{
+  "chainId": 11155111,
+  "network": "sepolia",
+  "contracts": {
+    "depositGateway": "0xeEDa38677eEE39f70113DD11bba2fD7274F2BF2E",
+    "marketSim": "0x34fd134BD5278da041E8461CA215019109FBFC2D",
+    "bloxchainAccount": null
+  },
+  "tokens": {
+    "weth": "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14",
+    "usdc": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
+  },
+  "uniswap": {
+    "universalRouter": "0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3",
+    "permit2DisabledProxy": "0x02E5be68D46DAc0B524905bfF209cf47EE6dB2a9"
+  },
+  "ensv2": {
+    "domain": "doombloom.eth",
+    "rootRegistry": "0xB458D6a3a77919449d03e7A6903C26827c1eC43f",
+    "ethRegistry": "0xD4eBcbBdF463C9c45784603Db0dDD499BC44A8B4",
+    "ethRegistrar": "0xf633e7FC17e2bbE0D0965D18ec1821dcB754a3d3",
+    "userRegistryImpl": "0x0822d199699f0a9D378617817a1439663234a126",
+    "verifiableFactory": "0xDa70306C98E97eCe36F997a21368e53298572991",
+    "universalResolver": "0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe",
+    "universalResolverV2": "0x24e1d8e068620b647ca097f961a61055f4f42d72",
+    "subregistry": null
+  },
+  "erc8004": {
+    "identityRegistry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+    "reputationRegistry": "0x8004B663056A597Dffe9eCcC1965A193B7388713",
+    "validationRegistry": "0x8004Cb1BF31DAf7788923b405b754f57acEB4272",
+    "agentIds": {
+      "scout": null,
+      "trader": null,
+      "warden": null
+    }
+  },
+  "actors": {
+    "deployer": "0xA6bC10a60d5639Da231388f790055083569af925",
+    "trader": "0xB36499f22CfC2e3081EBd4568Cfd28dc1f990F9D",
+    "warden": "0x3D4e834249Cf173cCb4162baACF70824cDd41560",
+    "backup": "0x851493781bCD82b258460bab35c355686980AcE5"
+  },
+  "deployTxs": {
+    "depositGateway": "0x317dbf092a8132d7225998c9c3ca8b6da92affd9b1e2bdf4aea5d6c496c6928d",
+    "marketSim": "0x4a2d4383ef5ae66f369eeaf78d675d7ac4266cf7d4d4c9034db7c6629e9853e0",
+    "reserveSwap": "0x0f20c063f858983f4e9d6f54126a74c24b152efe67fbee44454db10c6229364c",
+    "reserveFund": "0x9bc21bd68f60abbf720d276c92beae1b2af8fb9f80745cc4630bd88f493e6766"
+  }
+}

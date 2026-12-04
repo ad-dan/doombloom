@@ -1,0 +1,12 @@
+{
+  "name": "doomorbloom",
+  "private": true,
+  "version": "0.0.0",
+  "description": "DoomOrBloom — Autonomous conviction-to-prediction-market agent fleet on Ethereum Sepolia",
+  "scripts": {
+    "dev:web": "pnpm --filter @doomorbloom/web dev",
+    "dev:agents": "pnpm --filter @doomorbloom/agents dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck"
+  }
+}

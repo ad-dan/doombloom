@@ -1,0 +1,64 @@
+import type { Address } from 'viem';
+import rawAddresses from '../addresses.json' with { type: 'json' };
+
+export const SEPOLIA_CHAIN_ID = 11155111 as const;
+
+export const AGENT_ROLES = ['scout', 'trader', 'warden'] as const;
+export type AgentRole = (typeof AGENT_ROLES)[number];
+
+export const SEPOLIA_ADDRESSES = rawAddresses as {
+  chainId: number;
+  network: string;
+  contracts: {
+    depositGateway: Address;
+    marketSim: Address;
+    bloxchainAccount: Address | null;
+  };
+  tokens: {
+    weth: Address;
+    usdc: Address;
+  };
+  uniswap: {
+    universalRouter: Address;
+    permit2DisabledProxy: Address;
+  };
+  ensv2: {
+    domain: string;
+    rootRegistry: Address;
+    ethRegistry: Address;
+    ethRegistrar: Address;
+    userRegistryImpl: Address;
+    verifiableFactory: Address;
+    universalResolver: Address;
+    universalResolverV2: Address;
+    subregistry: Address | null;
+  };
+  erc8004: {
+    identityRegistry: Address;
+    reputationRegistry: Address;
+    validationRegistry: Address;
+    agentIds: Record<AgentRole, string | null>;
+  };
+  actors: {
+    deployer: Address;
+    trader: Address;
+    warden: Address;
+    backup: Address;
+  };
+  deployTxs: Record<string, `0x${string}`>;
+};
+
+export function agentSubname(role: AgentRole, domain = SEPOLIA_ADDRESSES.ensv2.domain): string {
+  return `${role}.${domain}`;
+}
+
+export function ensip25Key(agentId: string | number | bigint): string {
+  return `agent-registration[${SEPOLIA_ADDRESSES.erc8004.identityRegistry}][${agentId.toString()}]`;
+}
+
+export const ENSIP26_KEYS = {
+  a2a: 'agent-endpoint[a2a]',
+  mcp: 'agent-endpoint[mcp]',
+  x402: 'agent-endpoint[x402]',
+  context: 'agent-context',
+} as const;
