@@ -43,6 +43,9 @@ importers:
       openai:
         specifier: ^7.68.0
         version: 7.68.0(google-auth-library@10.9.1)(ws@8.21.0)(zod@4.6.7)
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
       viem:
         specifier: ^2.58.8
         version: 2.58.8(typescript@5.9.3)(zod@4.6.7)
@@ -53,9 +56,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      tsx:
-        specifier: ^4.23.15
-        version: 4.23.15
       typescript:
         specifier: ^5.9.3
         version: 5.9.3

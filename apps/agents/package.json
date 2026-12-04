@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
-    "start": "node dist/src/index.js",
+    "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -21,12 +21,12 @@
     "dotenv": "^18.0.10",
     "hono": "^4.13.23",
     "openai": "^7.68.0",
+    "tsx": "^4.23.15",
     "viem": "^2.58.8",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "tsx": "^4.23.15",
     "typescript": "^5.9.3"
   }
 }
