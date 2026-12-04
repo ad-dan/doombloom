@@ -1,7 +1,3 @@
-# Local planning & architecture docs
-PLAN.md
-ARCHITECTURE.md
-
 # Environment variables & secrets
 .env
 .env.*
