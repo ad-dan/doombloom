@@ -95,13 +95,13 @@
 ## Sprint 3 (Day 2 Late / Day 3 — ~8 Hours): Next.js UI, Polish & Submission
 
 ### Phase 6: Next.js Dashboard (`apps/web` on Vercel) (~4.5 hrs)
-- [ ] Build clean single-page app + tabs using `wagmi` + `viem` + Supabase Realtime:
-  1. **Hero Thesis Composer:** Topic input (`"Trump"`, `"NVIDIA"`, `"Fed Rates"`, etc.), **Doom vs. Bloom** toggle, Sepolia ETH / WETH / USDC deposit button.
-  2. **Live Agent Brain Feed (Supabase Realtime):** Shows `scout` Polymarket picks, `critic` adversarial audit verdict (`APPROVED` / `ADJUSTED` / `REJECTED`), `trader` Uniswap route, and `warden` Bloxchain execution tx links as they happen.
-  3. **Simulated Portfolio & P&L Table:** Live mark-to-market Polymarket odds vs. entry price, unrealized P&L, and **"Fast-Forward Settle"** button (triggers on-chain `DoomBloomMarketSim` settlement + ERC-8004 reputation score).
-  4. **Governance & Security Panel (Bloxchain):** Displays Shared Bloxchain Account address, `GuardController` whitelisted targets, live **Allowed Tx Log**, and **"Trigger Rogue Agent Action (Test GuardController Reject)"** button displaying the on-chain reverted tx proof.
-  5. **ENSv2 Identity & `x402` Explorer:** Live client-side ENSv2 resolution (`UniversalResolverV2`) of `bloomer/doomer/zoomer/boomer.doombloom.eth` showing ENSIP-25/26 records + **1-click "Pay 0.1 USDC via x402"** interactive demo panel.
-- [ ] Deploy to **Vercel**, set environment variables, and run full live end-to-end QA on Sepolia.
+- [x] Build clean App Router dashboard with Neobrutalist sidebar navigation, `wagmi` + `viem` + Supabase Realtime, server-only `/api/rpc` & `/api/backend` proxies, and an **Admin Mode** toggle (default OFF):
+  1. **Invest (`/`):** Focused topic composer (`"Trump"`, `"NVIDIA"`, `"Fed Rates"`, etc.), **Doom vs. Bloom** toggle, Sepolia ETH / WETH / USDC deposit button, and consumer-friendly step-by-step progress tracker.
+  2. **Portfolio (`/portfolio`):** Live mark-to-market Polymarket odds vs. entry price, unrealized P&L, **"All Baskets" / "My Wallet Only"** filter, plus **"Fast-Forward Settle"** button unlocked in Admin Mode (triggers on-chain `DoomBloomMarketSim` settlement + ERC-8004 reputation score).
+  3. **Agent Brain (`/agents`, Admin Mode):** Live Supabase Realtime feed showing `scout` Polymarket picks, `critic` adversarial audit verdict (`APPROVED` / `ADJUSTED` / `REJECTED`), `trader` Uniswap route, and `warden` Bloxchain execution tx links.
+  4. **Governance & Security Panel (`/guardrails`, Admin Mode):** Displays Shared Bloxchain Account address, `GuardController` whitelisted targets, live **Allowed Tx Log**, and **"Trigger Rogue Agent Action (Test GuardController Reject)"** button displaying the on-chain reverted tx proof.
+  5. **ENSv2 Identity & `x402` Explorer (`/explorer`, Admin Mode):** Live client-side ENSv2 resolution (`UniversalResolverV2`) of `bloomer/doomer/zoomer/boomer.doombloom.eth` showing ENSIP-25/26 records + **1-click "Pay 0.1 USDC via x402"** interactive demo panel.
+- [x] Deploy to **Vercel**, set environment variables, and run live end-to-end QA on Sepolia (`https://doomorbloom.vercel.app`).
 
 ### Phase 7: Docs, Demo Video & Sponsor Submission (~3.5 hrs before Dec 6 17:00 UTC)
 - [ ] Write **`README.md`** containing:

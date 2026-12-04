@@ -217,6 +217,21 @@ export async function getRecentAgentLogs(limit = 20): Promise<AgentLogRecord[]> 
   return (data ?? []) as AgentLogRecord[];
 }
 
+export async function getThesisSwapTxHash(thesisId: string): Promise<string | null> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('agent_logs')
+    .select('tx_hash')
+    .eq('thesis_id', thesisId)
+    .eq('event_type', 'uniswap_swap')
+    .not('tx_hash', 'is', null)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) return null;
+  return (data as { tx_hash?: string | null } | null)?.tx_hash ?? null;
+}
+
 export class X402ReceiptConflictError extends Error {
   constructor(txHash: string) {
     super(`x402 payment txHash already redeemed: ${txHash}`);

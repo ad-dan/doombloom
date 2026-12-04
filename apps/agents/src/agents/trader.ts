@@ -44,6 +44,8 @@ export interface ExecuteTraderPipelineInput {
   depositToken: Address;
   depositAmountRaw: bigint;
   approvedPicks: ScoutMarketPick[];
+  existingSwapTxHash?: Hex | null;
+  onSwapCompleted?: (swapTxHash: Hex) => Promise<void>;
   broadcastMetaTx: MetaTxBroadcaster;
 }
 
@@ -110,49 +112,114 @@ export async function executeTraderPipeline(
   let usdcToAllocate = input.depositAmountRaw;
 
   if (depositToken.toLowerCase() === wethAddress.toLowerCase()) {
-    // 1. Quote WETH -> Sepolia USDC with x-permit2-disabled: true
-    const quote = await getUniswapSwapCalldata({
-      apiKey: uniswapKey,
-      tokenIn: wethAddress,
-      tokenOut: usdcAddress,
-      amountRaw: input.depositAmountRaw,
-      swapper: bloxchainAccount,
-      slippageTolerance: 5,
-    });
-
-    await appendAgentLog({
-      thesisId: input.thesisDbId,
-      agentRole: 'trader',
-      eventType: 'uniswap_swap',
-      message: `Zoomer quoted Uniswap ${quote.routing} route (${formatUnits(
-        input.depositAmountRaw,
-        18,
-      )} WETH → ~${formatUnits(quote.expectedOutRaw, 6)} USDC) via ${quote.target}.`,
-      metadata: {
-        routing: quote.routing,
-        swapTarget: quote.target,
+    if (input.existingSwapTxHash) {
+      swapTxHash = input.existingSwapTxHash;
+      const swapReceipt = await input.publicClient.getTransactionReceipt({
+        hash: input.existingSwapTxHash,
+      });
+      let receivedFromSwap = 0n;
+      for (const log of swapReceipt.logs) {
+        if (log.address.toLowerCase() !== usdcAddress.toLowerCase()) continue;
+        try {
+          const decoded = decodeEventLog({
+            abi: erc20Abi,
+            data: log.data,
+            topics: log.topics,
+          });
+          if (
+            decoded.eventName === 'Transfer' &&
+            decoded.args.to.toLowerCase() === bloxchainAccount.toLowerCase()
+          ) {
+            receivedFromSwap += decoded.args.value;
+          }
+        } catch {
+          // ignore non-Transfer logs
+        }
+      }
+      const usdcBal = (await input.publicClient.readContract({
+        address: usdcAddress,
+        abi: erc20Abi,
+        functionName: 'balanceOf',
+        args: [bloxchainAccount],
+      })) as bigint;
+      usdcToAllocate =
+        receivedFromSwap > 0n && receivedFromSwap <= usdcBal ? receivedFromSwap : usdcBal;
+      if (usdcToAllocate === 0n) {
+        throw new Error('Bloxchain account has 0 USDC available to resume thesis');
+      }
+    } else {
+      // 1. Quote WETH -> Sepolia USDC with x-permit2-disabled: true
+      const quote = await getUniswapSwapCalldata({
+        apiKey: uniswapKey,
         tokenIn: wethAddress,
         tokenOut: usdcAddress,
-        amountInRaw: input.depositAmountRaw.toString(),
-        expectedOutRaw: quote.expectedOutRaw.toString(),
-      },
-    });
-
-    // 2. Ensure WETH allowance for swap target
-    const currentWethAllowance = (await input.publicClient.readContract({
-      address: wethAddress,
-      abi: erc20Abi,
-      functionName: 'allowance',
-      args: [bloxchainAccount, quote.target],
-    })) as bigint;
-
-    if (currentWethAllowance < input.depositAmountRaw) {
-      const approveWethCalldata = encodeFunctionData({
-        abi: erc20Abi,
-        functionName: 'approve',
-        args: [quote.target, input.depositAmountRaw],
+        amountRaw: input.depositAmountRaw,
+        swapper: bloxchainAccount,
+        slippageTolerance: 5,
       });
-      const signedApproveWeth = await signGuardedMetaTx(
+
+      await appendAgentLog({
+        thesisId: input.thesisDbId,
+        agentRole: 'trader',
+        eventType: 'uniswap_swap',
+        message: `Zoomer quoted Uniswap ${quote.routing} route (${formatUnits(
+          input.depositAmountRaw,
+          18,
+        )} WETH → ~${formatUnits(quote.expectedOutRaw, 6)} USDC) via ${quote.target}.`,
+        metadata: {
+          routing: quote.routing,
+          swapTarget: quote.target,
+          tokenIn: wethAddress,
+          tokenOut: usdcAddress,
+          amountInRaw: input.depositAmountRaw.toString(),
+          expectedOutRaw: quote.expectedOutRaw.toString(),
+        },
+      });
+
+      // 2. Ensure WETH allowance for swap target
+      const currentWethAllowance = (await input.publicClient.readContract({
+        address: wethAddress,
+        abi: erc20Abi,
+        functionName: 'allowance',
+        args: [bloxchainAccount, quote.target],
+      })) as bigint;
+
+      if (currentWethAllowance < input.depositAmountRaw) {
+        const approveWethCalldata = encodeFunctionData({
+          abi: erc20Abi,
+          functionName: 'approve',
+          args: [quote.target, input.depositAmountRaw],
+        });
+        const signedApproveWeth = await signGuardedMetaTx(
+          input.publicClient,
+          guardController,
+          metaTxSigner,
+          {
+            accountAddress: bloxchainAccount,
+            signerAddress: traderAccount.address,
+            signerPrivateKey: traderPk,
+            target: wethAddress,
+            selector: toFunctionSelector('approve(address,uint256)'),
+            executionParams: sliceParams(approveWethCalldata),
+          },
+        );
+        await input.broadcastMetaTx({
+          eventType: 'bloxchain_allowed',
+          message: `Bloxchain GuardController approved WETH spend for Uniswap proxy ${quote.target}.`,
+          signedMetaTx: signedApproveWeth,
+        });
+      }
+
+      const usdcBefore = (await input.publicClient.readContract({
+        address: usdcAddress,
+        abi: erc20Abi,
+        functionName: 'balanceOf',
+        args: [bloxchainAccount],
+      })) as bigint;
+
+      // 3. Sign & broadcast Uniswap swap through Bloxchain GuardController
+      const swapSelector = quote.data.slice(0, 10) as Hex;
+      const signedSwap = await signGuardedMetaTx(
         input.publicClient,
         guardController,
         metaTxSigner,
@@ -160,63 +227,36 @@ export async function executeTraderPipeline(
           accountAddress: bloxchainAccount,
           signerAddress: traderAccount.address,
           signerPrivateKey: traderPk,
-          target: wethAddress,
-          selector: toFunctionSelector('approve(address,uint256)'),
-          executionParams: sliceParams(approveWethCalldata),
+          target: quote.target,
+          value: quote.value,
+          selector: swapSelector,
+          executionParams: sliceParams(quote.data),
         },
       );
-      await input.broadcastMetaTx({
-        eventType: 'bloxchain_allowed',
-        message: `Bloxchain GuardController approved WETH spend for Uniswap proxy ${quote.target}.`,
-        signedMetaTx: signedApproveWeth,
+      const swapExec = await input.broadcastMetaTx({
+        eventType: 'uniswap_swap',
+        message: `Zoomer executed Bloxchain-guarded Uniswap swap (WETH → Sepolia USDC).`,
+        signedMetaTx: signedSwap,
+        metadata: { swapTarget: quote.target, routing: quote.routing },
       });
-    }
+      swapTxHash = swapExec.txHash;
+      await input.onSwapCompleted?.(swapTxHash);
 
-    const usdcBefore = (await input.publicClient.readContract({
-      address: usdcAddress,
-      abi: erc20Abi,
-      functionName: 'balanceOf',
-      args: [bloxchainAccount],
-    })) as bigint;
+      const usdcAfter = (await input.publicClient.readContract({
+        address: usdcAddress,
+        abi: erc20Abi,
+        functionName: 'balanceOf',
+        args: [bloxchainAccount],
+      })) as bigint;
 
-    // 3. Sign & broadcast Uniswap swap through Bloxchain GuardController
-    const swapSelector = quote.data.slice(0, 10) as Hex;
-    const signedSwap = await signGuardedMetaTx(
-      input.publicClient,
-      guardController,
-      metaTxSigner,
-      {
-        accountAddress: bloxchainAccount,
-        signerAddress: traderAccount.address,
-        signerPrivateKey: traderPk,
-        target: quote.target,
-        value: quote.value,
-        selector: swapSelector,
-        executionParams: sliceParams(quote.data),
-      },
-    );
-    const swapExec = await input.broadcastMetaTx({
-      eventType: 'uniswap_swap',
-      message: `Zoomer executed Bloxchain-guarded Uniswap swap (WETH → Sepolia USDC).`,
-      signedMetaTx: signedSwap,
-      metadata: { swapTarget: quote.target, routing: quote.routing },
-    });
-    swapTxHash = swapExec.txHash;
-
-    const usdcAfter = (await input.publicClient.readContract({
-      address: usdcAddress,
-      abi: erc20Abi,
-      functionName: 'balanceOf',
-      args: [bloxchainAccount],
-    })) as bigint;
-
-    const acquired = usdcAfter > usdcBefore ? usdcAfter - usdcBefore : 0n;
-    usdcToAllocate = acquired > 0n ? acquired : quote.expectedOutRaw;
-    if (usdcToAllocate === 0n || usdcAfter < usdcToAllocate) {
-      usdcToAllocate = usdcAfter;
-    }
-    if (usdcToAllocate === 0n) {
-      throw new Error('Bloxchain account has 0 USDC after Uniswap swap');
+      const acquired = usdcAfter > usdcBefore ? usdcAfter - usdcBefore : 0n;
+      usdcToAllocate = acquired > 0n ? acquired : quote.expectedOutRaw;
+      if (usdcToAllocate === 0n || usdcAfter < usdcToAllocate) {
+        usdcToAllocate = usdcAfter;
+      }
+      if (usdcToAllocate === 0n) {
+        throw new Error('Bloxchain account has 0 USDC after Uniswap swap');
+      }
     }
   } else if (depositToken.toLowerCase() !== usdcAddress.toLowerCase()) {
     throw new Error(`Unsupported deposit token: ${depositToken}`);
@@ -280,63 +320,91 @@ export async function executeTraderPipeline(
     };
   });
 
-  const openPositionsCalldata = encodeFunctionData({
-    abi: doomBloomMarketSimAbi,
-    functionName: 'openPositions',
-    args: [input.onchainThesisId, getAddress(input.userAddress), bets],
-  });
-
-  const signedOpenPositions = await signGuardedMetaTx(
-    input.publicClient,
-    guardController,
-    metaTxSigner,
-    {
-      accountAddress: bloxchainAccount,
-      signerAddress: traderAccount.address,
-      signerPrivateKey: traderPk,
-      target: marketSimAddress,
-      selector: toFunctionSelector(
-        'openPositions(bytes32,address,(bytes32,string,bool,uint16,uint256)[])',
-      ),
-      executionParams: sliceParams(openPositionsCalldata),
-    },
+  // 5. Batch DoomBloomMarketSim.openPositions(...) into 2-leg chunks so every meta-tx
+  // stays comfortably inside Sepolia's EIP-7825 gas cap (~6-8M gas per batch vs 15M limit).
+  const MAX_BETS_PER_TX = 2;
+  const openPositionsSelector = toFunctionSelector(
+    'openPositions(bytes32,address,(bytes32,string,bool,uint16,uint256)[])',
   );
+  const openedEvents: Array<{
+    positionId: bigint;
+    shares: bigint;
+    collateralAmount: bigint;
+    entryPriceBps: number;
+  }> = [];
+  let lastPositionTxHash: Hex | null = null;
+  const totalBatches = Math.ceil(bets.length / MAX_BETS_PER_TX);
 
-  const openExec = await input.broadcastMetaTx({
-    eventType: 'bloxchain_allowed',
-    message: `Zoomer & Boomer opened ${bets.length} simulated positions (${formatUnits(
-      usdcToAllocate,
-      6,
-    )} USDC) via Bloxchain GuardController.`,
-    signedMetaTx: signedOpenPositions,
-    metadata: {
-      marketSim: marketSimAddress,
-      betCount: bets.length,
-      usdcAllocated: Number(formatUnits(usdcToAllocate, 6)),
-    },
-  });
+  for (let start = 0; start < bets.length; start += MAX_BETS_PER_TX) {
+    const betChunk = bets.slice(start, start + MAX_BETS_PER_TX);
+    const batchNumber = Math.floor(start / MAX_BETS_PER_TX) + 1;
+    const batchUsdcRaw = betChunk.reduce((sum, b) => sum + b.collateralAmount, 0n);
 
-  // 6. Extract on-chain PositionOpened events
-  const openedEvents: Array<{ positionId: bigint; shares: bigint; collateralAmount: bigint; entryPriceBps: number }> = [];
-  for (const log of openExec.receipt.logs) {
-    if (log.address.toLowerCase() !== marketSimAddress.toLowerCase()) continue;
-    try {
-      const decoded = decodeEventLog({
-        abi: doomBloomMarketSimAbi,
-        data: log.data,
-        topics: log.topics,
-      });
-      if (decoded.eventName === 'PositionOpened') {
-        openedEvents.push({
-          positionId: decoded.args.positionId,
-          shares: decoded.args.shares,
-          collateralAmount: decoded.args.collateralAmount,
-          entryPriceBps: Number(decoded.args.entryPriceBps),
+    const openPositionsCalldata = encodeFunctionData({
+      abi: doomBloomMarketSimAbi,
+      functionName: 'openPositions',
+      args: [input.onchainThesisId, getAddress(input.userAddress), betChunk],
+    });
+
+    const signedOpenPositions = await signGuardedMetaTx(
+      input.publicClient,
+      guardController,
+      metaTxSigner,
+      {
+        accountAddress: bloxchainAccount,
+        signerAddress: traderAccount.address,
+        signerPrivateKey: traderPk,
+        target: marketSimAddress,
+        selector: openPositionsSelector,
+        executionParams: sliceParams(openPositionsCalldata),
+      },
+    );
+
+    const openExec = await input.broadcastMetaTx({
+      eventType: 'bloxchain_allowed',
+      message: `Zoomer & Boomer opened ${betChunk.length} simulated position${
+        betChunk.length === 1 ? '' : 's'
+      }${totalBatches > 1 ? ` (batch ${batchNumber}/${totalBatches})` : ''} (${formatUnits(
+        batchUsdcRaw,
+        6,
+      )} USDC) via Bloxchain GuardController.`,
+      signedMetaTx: signedOpenPositions,
+      metadata: {
+        marketSim: marketSimAddress,
+        betCount: betChunk.length,
+        batchNumber,
+        totalBatches,
+        usdcAllocated: Number(formatUnits(batchUsdcRaw, 6)),
+      },
+    });
+
+    lastPositionTxHash = openExec.txHash;
+
+    // 6. Extract on-chain PositionOpened events for this batch
+    for (const log of openExec.receipt.logs) {
+      if (log.address.toLowerCase() !== marketSimAddress.toLowerCase()) continue;
+      try {
+        const decoded = decodeEventLog({
+          abi: doomBloomMarketSimAbi,
+          data: log.data,
+          topics: log.topics,
         });
+        if (decoded.eventName === 'PositionOpened') {
+          openedEvents.push({
+            positionId: decoded.args.positionId,
+            shares: decoded.args.shares,
+            collateralAmount: decoded.args.collateralAmount,
+            entryPriceBps: Number(decoded.args.entryPriceBps),
+          });
+        }
+      } catch {
+        // ignore unrelated logs
       }
-    } catch {
-      // ignore unrelated logs
     }
+  }
+
+  if (!lastPositionTxHash) {
+    throw new Error('No position batches were executed');
   }
 
   const openedPositions: OpenedOnchainPosition[] = nonZeroLegs.map((leg, idx) => {
@@ -358,7 +426,7 @@ export async function executeTraderPipeline(
 
   return {
     swapTxHash,
-    positionTxHash: openExec.txHash,
+    positionTxHash: lastPositionTxHash,
     usdcAllocatedRaw: usdcToAllocate,
     openedPositions,
   };

@@ -38,6 +38,7 @@ import {
   getPositionById,
   getPositionsByThesisId,
   getThesisByOnchainId,
+  getThesisSwapTxHash,
   insertPositions,
   markPositionSettled,
   updatePositionPrice,
@@ -201,6 +202,10 @@ export class WardenService {
       return { thesis: existing, positions, alreadyProcessed: true };
     }
 
+    const priorSwapTxHash =
+      existing?.swap_tx_hash ??
+      (existing ? await getThesisSwapTxHash(existing.id) : null);
+
     try {
       const thesis = await upsertThesis({
         onchain_thesis_id: normalizedId,
@@ -287,6 +292,10 @@ export class WardenService {
           depositToken: payload.depositToken,
           depositAmountRaw: payload.depositAmountRaw,
           approvedPicks: criticResult.approvedPicks,
+          existingSwapTxHash: priorSwapTxHash ? (priorSwapTxHash as Hex) : null,
+          onSwapCompleted: async (swapHash) => {
+            await updateThesis(thesis.id, { swap_tx_hash: swapHash.toLowerCase() });
+          },
           broadcastMetaTx,
         });
       });
