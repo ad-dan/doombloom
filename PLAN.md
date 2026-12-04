@@ -86,7 +86,7 @@
 - [x] Implement `GET /api/x402/thesis?topic=...&stance=...`:
   - Return **`402 Payment Required`** with Sepolia `USDC` payment instructions (`payTo = BLOXCHAIN_ACCOUNT_ADDRESS`, `amount = "100000"`, `network = "eip155:11155111"`).
   - On retry with `X-PAYMENT`, verify Sepolia `Transfer` receipt via `viem`, prevent replay via `x402_receipts`, log `x402_paid` to `agent_logs`, and return `scout` + `critic`'s audited Polymarket thesis JSON.
-- [ ] Deploy `apps/agents` to **Railway** and verify `GET /health`, ENSv2 URLs, and `/api/x402/thesis` end-to-end.
+- [x] Deploy `apps/agents` to **Railway** and verify `GET /health`, ENSv2 URLs, and `/api/x402/thesis` end-to-end.
 
 > **Sprint 2 Exit Gate:** Calling Railway with a Sepolia deposit tx (or testing `x402`) triggers live Polymarket analysis → `critic` adversarial audit → Uniswap swap → Bloxchain auto-execute → Supabase updates.
 
