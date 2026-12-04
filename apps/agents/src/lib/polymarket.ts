@@ -147,6 +147,50 @@ export interface GammaSearchOptions {
   limit?: number;
 }
 
+function scoreMarket(m: GammaMarket): number {
+  return m.volume24hr * 0.6 + m.liquidity * 0.4;
+}
+
+/**
+ * Ranks markets while round-robin diversifying across distinct `eventSlug`s first,
+ * so multi-outcome events don't crowd out other active events.
+ */
+export function diversifyMarketsByEvent(markets: GammaMarket[], limit: number): GammaMarket[] {
+  if (markets.length === 0 || limit <= 0) return [];
+
+  const groups = new Map<string, GammaMarket[]>();
+  for (const m of markets) {
+    const key = m.eventSlug || m.slug;
+    const bucket = groups.get(key);
+    if (bucket) {
+      bucket.push(m);
+    } else {
+      groups.set(key, [m]);
+    }
+  }
+
+  const sortedBuckets = Array.from(groups.values())
+    .map((bucket) => bucket.sort((a, b) => scoreMarket(b) - scoreMarket(a)))
+    .sort((a, b) => scoreMarket(b[0]) - scoreMarket(a[0]));
+
+  const diversified: GammaMarket[] = [];
+  let depth = 0;
+  while (diversified.length < limit) {
+    let addedInRound = false;
+    for (const bucket of sortedBuckets) {
+      if (depth < bucket.length) {
+        diversified.push(bucket[depth]);
+        addedInRound = true;
+        if (diversified.length >= limit) break;
+      }
+    }
+    if (!addedInRound) break;
+    depth++;
+  }
+
+  return diversified;
+}
+
 /**
  * Searches Polymarket Gamma API for active, liquid binary markets matching `topic`.
  */
@@ -155,13 +199,13 @@ export async function searchPolymarketMarkets(
   options: GammaSearchOptions = {},
 ): Promise<{ markets: GammaMarket[]; usedFallback: boolean }> {
   const minLiquidity = options.minLiquidity ?? 500;
-  const limit = options.limit ?? 20;
+  const limit = options.limit ?? 30;
 
   const byCondition = new Map<string, GammaMarket>();
 
   const searchUrl = `${GAMMA_BASE_URL}/public-search?q=${encodeURIComponent(
     topic,
-  )}&events_status=active&limit_per_type=15`;
+  )}&events_status=active&limit_per_type=50`;
 
   const searchRes = await fetch(searchUrl, {
     headers: { Accept: 'application/json' },
@@ -223,9 +267,7 @@ export async function searchPolymarketMarkets(
     }
   }
 
-  const markets = Array.from(byCondition.values())
-    .sort((a, b) => b.volume24hr * 0.6 + b.liquidity * 0.4 - (a.volume24hr * 0.6 + a.liquidity * 0.4))
-    .slice(0, limit);
+  const markets = diversifyMarketsByEvent(Array.from(byCondition.values()), limit);
 
   return { markets, usedFallback };
 }

@@ -12,7 +12,7 @@ const ScoutPickSchema = z.object({
 });
 
 const ScoutResponseSchema = z.object({
-  picks: z.array(ScoutPickSchema).min(1).max(6),
+  picks: z.array(ScoutPickSchema).min(1).max(8),
 });
 
 /**
@@ -109,12 +109,12 @@ export interface RunScoutOutput {
 
 /**
  * Seekoor (`scout`): scans Polymarket Gamma API for `topic`, filters liquid binary markets,
- * and maps user Doom/Bloom conviction to 3–5 weighted YES/NO legs.
+ * and maps user Doom/Bloom conviction to 4–6 weighted YES/NO legs.
  */
 export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
   const { markets, usedFallback } = await searchPolymarketMarkets(input.topic, {
     minLiquidity: 500,
-    limit: 20,
+    limit: 30,
   });
 
   await appendAgentLog({
@@ -141,7 +141,7 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
   }
 
   const marketByCondition = new Map(markets.map((m) => [m.conditionId.toLowerCase(), m]));
-  const candidates = markets.slice(0, 8).map((m) => ({
+  const candidates = markets.slice(0, 20).map((m) => ({
     conditionId: m.conditionId,
     eventSlug: m.eventSlug,
     question: m.question,
@@ -162,7 +162,7 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
       model: llmModel,
       reasoningEffort,
       systemPrompt: `You are Seekoor (scout), an expert prediction-market strategist.
-Given a user's topic and stance ("doom" = bearish / negative / adverse / failure outcomes for the topic; "bloom" = bullish / positive / success / growth outcomes for the topic), select 3 to 5 distinct liquid markets from the provided candidates (fewer only if fewer than 3 candidates exist).
+Given a user's topic and stance ("doom" = bearish / negative / adverse / failure outcomes for the topic; "bloom" = bullish / positive / success / growth outcomes for the topic), select 4 to 6 distinct liquid markets from the provided candidates that genuinely express directional exposure to the thesis (fewer only if fewer than 4 thesis-relevant candidates exist).
 Prefer distinct eventSlug values (at most one market per eventSlug when distinct events are available) so the basket stays diversified.
 Pay careful attention to inverse phrasing! For example, under stance="doom" for topic="Trump", "Will Pete Hegseth leave the Trump administration?" is a negative event so side="YES"; "Will Trump pass tax cuts?" is a positive event so side="NO".
 Copy each chosen market's "conditionId" verbatim from candidates and keep each "rationale" concise (1-2 sentences).
@@ -183,7 +183,7 @@ Return a JSON object: { "picks": [ { "conditionId": string, "side": "YES" | "NO"
       }
     }
 
-    const valid = Array.from(deduped.values()).slice(0, 5);
+    const valid = Array.from(deduped.values()).slice(0, 6);
     if (valid.length === 0) {
       throw new Error('LLM returned 0 valid conditionIds from candidate list');
     }
