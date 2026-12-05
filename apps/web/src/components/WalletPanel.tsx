@@ -124,8 +124,8 @@ export function WalletPanel() {
   const [lastDepositHash, setLastDepositHash] = useState<Hex | null>(null);
 
   // Limits state
-  const [minBetInput, setMinBetInput] = useState<string>('1');
-  const [maxBetInput, setMaxBetInput] = useState<string>('100');
+  const [minBetInput, setMinBetInput] = useState<string>('0.5');
+  const [maxBetInput, setMaxBetInput] = useState<string>('2');
   const [limitsDirty, setLimitsDirty] = useState(false);
   const [isSavingLimits, setIsSavingLimits] = useState(false);
   const [limitsError, setLimitsError] = useState<string | null>(null);
@@ -897,7 +897,7 @@ export function WalletPanel() {
                     id="min-bet-usd"
                     type="number"
                     min={walletSummary?.protocolMinBetUsd ?? PROTOCOL_MIN_BET_USD}
-                    step="0.5"
+                    step="0.1"
                     value={minBetInput}
                     onChange={(e) => {
                       setLimitsDirty(true);
@@ -915,7 +915,7 @@ export function WalletPanel() {
                     id="max-bet-usd"
                     type="number"
                     min={walletSummary?.protocolMinBetUsd ?? PROTOCOL_MIN_BET_USD}
-                    step="1"
+                    step="0.5"
                     placeholder="No limit"
                     value={maxBetInput}
                     onChange={(e) => {
@@ -929,10 +929,10 @@ export function WalletPanel() {
 
               <div className="flex flex-wrap gap-2">
                 {[
-                  { label: '$5 – $25', min: '5', max: '25' },
-                  { label: '$10 – $100', min: '10', max: '100' },
-                  { label: '$25 – $500', min: '25', max: '500' },
-                  { label: '$1 min · No max', min: '1', max: '' },
+                  { label: '$0.50 – $1', min: '0.5', max: '1' },
+                  { label: '$1 – $2', min: '1', max: '2' },
+                  { label: '$0.50 – $5', min: '0.5', max: '5' },
+                  { label: '$0.50 min · No max', min: '0.5', max: '' },
                 ].map((preset) => (
                   <button
                     key={preset.label}

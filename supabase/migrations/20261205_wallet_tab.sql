@@ -77,7 +77,7 @@ $$;
 create or replace function lock_wallet_balance_for_bet(
   p_user text,
   p_amount_raw bigint,
-  p_protocol_min_usd numeric default 1
+  p_protocol_min_usd numeric default 0.5
 )
 returns wallet_accounts
 language plpgsql

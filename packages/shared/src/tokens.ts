@@ -2,7 +2,7 @@ import { getAddress, type Address } from 'viem';
 import { SEPOLIA_ADDRESSES } from './ens.js';
 import type { SupportedCryptoAsset } from './types.js';
 
-export const PROTOCOL_MIN_BET_USD = 1;
+export const PROTOCOL_MIN_BET_USD = 0.5;
 
 export const SUPPORTED_DEPOSIT_ASSETS: readonly SupportedCryptoAsset[] = [
   {

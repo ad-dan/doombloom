@@ -31,7 +31,7 @@ import { useAppState } from '@/components/AppContext';
 import { TopicCombobox } from '@/components/TopicCombobox';
 import { etherscanAddressUrl, formatUsd, truncateHex } from '@/lib/format';
 
-const USD_PRESETS = ['5', '10', '25', '50'] as const;
+const USD_PRESETS = ['0.5', '1', '2', '5'] as const;
 
 export interface SubmittedDepositNotice {
   thesisId?: string;
@@ -68,7 +68,7 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
 
   const [topic, setTopic] = useState(topTopics[0]?.topic ?? 'Fed Rates');
   const [stance, setStance] = useState<ThesisStance>('doom');
-  const [amountUsd, setAmountUsd] = useState('10');
+  const [amountUsd, setAmountUsd] = useState('1');
   const [topicTouched, setTopicTouched] = useState(false);
   const [amountTouched, setAmountTouched] = useState(false);
   const [phase, setPhase] = useState<'idle' | 'authenticating' | 'submitting' | 'done'>('idle');
@@ -370,7 +370,7 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
                 onBlur={() => setAmountTouched(true)}
                 aria-invalid={amountInvalid ? 'true' : 'false'}
                 aria-describedby={amountInvalid ? 'amount-error' : undefined}
-                placeholder="10"
+                placeholder="1"
                 className={`nb-input pl-9 font-mono ${amountInvalid ? 'user-invalid-fallback' : ''}`}
               />
             </div>
