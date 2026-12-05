@@ -210,10 +210,12 @@ export function PositionsBoard({
         );
       }
 
-      const payoutUsd = Number(json?.totalPayoutUsd ?? item.currentValueUsd);
+      const fallbackReturnUsd =
+        item.openCollateralUsd > 0 ? item.openCollateralUsd : item.investedUsd;
+      const payoutUsd = Number(json?.totalPayoutUsd ?? fallbackReturnUsd);
       setConfirmingId(null);
       setCloseNotice(
-        `Closed ${item.thesis.topic} (${item.thesis.stance.toUpperCase()}) · ${formatUsd(payoutUsd)} credited to your Wallet.`,
+        `Closed ${item.thesis.topic} (${item.thesis.stance.toUpperCase()}) · ${formatUsd(payoutUsd)} returned to your Wallet.`,
       );
       await Promise.all([onDataUpdated(), refreshWallet()]);
     } catch (err) {
@@ -442,7 +444,17 @@ export function PositionsBoard({
       ) : (
         <ul role="list" className="grid grid-cols-1 gap-5 md:grid-cols-2">
           {filteredSummaries.map((item) => {
-            const { thesis, legs, lifecycle, investedUsd, currentValueUsd, pnlUsd, pnlPct } = item;
+            const {
+              thesis,
+              legs,
+              lifecycle,
+              investedUsd,
+              openCollateralUsd,
+              currentValueUsd,
+              pnlUsd,
+              pnlPct,
+            } = item;
+            const closeReturnUsd = openCollateralUsd > 0 ? openCollateralUsd : investedUsd;
             const status = lifecycleBadge(lifecycle);
             const isDoom = thesis.stance === 'doom';
             const isPositive = pnlUsd >= 0;
@@ -506,18 +518,22 @@ export function PositionsBoard({
                             ? 'Opening position…'
                             : lifecycle === 'failed'
                               ? 'Refunded to Wallet'
-                              : lifecycle === 'closed' || lifecycle === 'settled'
-                                ? `Stake ${formatUsd(investedUsd)} · Paid to Wallet`
-                                : lifecycle === 'partial'
-                                  ? `Stake ${formatUsd(investedUsd)} · Settling`
-                                  : `Stake ${formatUsd(investedUsd)}`}
+                              : lifecycle === 'closed'
+                                ? `Stake ${formatUsd(investedUsd)} · Returned to Wallet`
+                                : lifecycle === 'settled'
+                                  ? `Stake ${formatUsd(investedUsd)} · Paid to Wallet`
+                                  : lifecycle === 'partial'
+                                    ? `Stake ${formatUsd(investedUsd)} · Settling`
+                                    : `Stake ${formatUsd(investedUsd)}`}
                         </div>
                       </dd>
                     </div>
 
                     <div
                       className={`nb-card-sm p-3.5 ${
-                        lifecycle === 'opening' || lifecycle === 'failed'
+                        lifecycle === 'opening' ||
+                        lifecycle === 'failed' ||
+                        (lifecycle === 'closed' && Math.abs(pnlUsd) < 0.005)
                           ? 'bg-white'
                           : isPositive
                             ? 'bg-[var(--bloom-soft)]'
@@ -525,7 +541,7 @@ export function PositionsBoard({
                       }`}
                     >
                       <dt className="text-[11px] font-bold uppercase tracking-wide text-[var(--ink-muted)]">
-                        P&amp;L
+                        {lifecycle === 'live' || lifecycle === 'partial' ? 'Visual P&L' : 'P&L'}
                       </dt>
                       <dd className="mt-1">
                         {lifecycle === 'opening' ? (
@@ -542,6 +558,13 @@ export function PositionsBoard({
                             <div className="font-mono text-xl font-bold">$0.00</div>
                             <div className="mt-0.5 text-xs font-medium text-[var(--ink-muted)]">
                               No loss · Returned
+                            </div>
+                          </>
+                        ) : lifecycle === 'closed' && Math.abs(pnlUsd) < 0.005 ? (
+                          <>
+                            <div className="font-mono text-xl font-bold">$0.00</div>
+                            <div className="mt-0.5 text-xs font-medium text-[var(--ink-muted)]">
+                              Stake returned
                             </div>
                           </>
                         ) : (
@@ -585,8 +608,8 @@ export function PositionsBoard({
                       ) : (
                         <div className="space-y-2.5 border-2 border-[#111111] bg-[var(--surface-muted)] p-3">
                           <p className="text-xs font-bold">
-                            Close {thesis.topic} now for ~{formatUsd(currentValueUsd)}? Proceeds
-                            will be credited to your Wallet.
+                            Close {thesis.topic} and return your {formatUsd(closeReturnUsd)} stake
+                            to your Wallet? P&amp;L is visual only.
                           </p>
                           <div className="flex flex-wrap gap-2">
                             <button
@@ -601,7 +624,7 @@ export function PositionsBoard({
                                   Closing…
                                 </>
                               ) : (
-                                `Confirm Close · ~${formatUsd(currentValueUsd)}`
+                                `Confirm Close · Return ${formatUsd(closeReturnUsd)}`
                               )}
                             </button>
                             <button

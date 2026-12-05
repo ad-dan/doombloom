@@ -7,6 +7,7 @@ export interface ConvictionSummary {
   legs: PositionRecord[];
   lifecycle: ConvictionLifecycle;
   investedUsd: number;
+  openCollateralUsd: number;
   currentValueUsd: number;
   pnlUsd: number;
   pnlPct: number;
@@ -35,8 +36,13 @@ export function summarizeConviction(
   const legsCollateral = legs.reduce((sum, p) => sum + Number(p.collateral_usdc || 0), 0);
   const investedUsd = legsCollateral > 0 ? legsCollateral : getThesisFallbackStakeUsd(thesis);
 
-  const openLegsCount = legs.filter((p) => p.status === 'OPEN').length;
+  const openLegs = legs.filter((p) => p.status === 'OPEN');
+  const openLegsCount = openLegs.length;
   const settledLegsCount = legs.length - openLegsCount;
+  const openCollateralUsd = openLegs.reduce(
+    (sum, p) => sum + Number(p.collateral_usdc || 0),
+    0,
+  );
 
   const currentValueUsd =
     legs.length > 0
@@ -80,6 +86,7 @@ export function summarizeConviction(
     legs,
     lifecycle,
     investedUsd,
+    openCollateralUsd,
     currentValueUsd,
     pnlUsd,
     pnlPct,

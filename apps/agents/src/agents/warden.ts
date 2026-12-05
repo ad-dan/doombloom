@@ -134,7 +134,7 @@ export interface PlaceWalletBetInput {
  * - Processes Wallet deposits (swapping non-USDC crypto to USDC & crediting `DoomBloomMarketSim`)
  * - Executes `$`-denominated wallet bets (`openPositionsFromBalance`) enforcing user min/max limits
  * - Watches on-chain deposit/withdrawal events on Sepolia
- * - Runs 60s mark-to-market ticker + auto-settles closed markets & posts ERC-8004 reputation
+ * - Runs 60s mark-to-market ticker for visual P&L updates (auto-settlement disabled)
  */
 export class WardenService {
   readonly publicClient: PublicClient;
@@ -959,8 +959,8 @@ export class WardenService {
   }
 
   /**
-   * Refreshes mark-to-market `current_price` for open positions and auto-settles
-   * Polymarket markets that have officially closed & resolved.
+   * Refreshes mark-to-market `current_price` for open positions (visual P&L only;
+   * auto-settlement is disabled so closing returns the user's original stake).
    */
   async refreshOpenPositionsPrices(thesisId?: string): Promise<{ updated: number }> {
     const openPositions = thesisId
@@ -989,18 +989,6 @@ export class WardenService {
       if (Number.isFinite(latestPrice) && latestPrice > 0) {
         await updatePositionPrice(pos.id, latestPrice);
         updated++;
-      }
-
-      if (
-        !thesisId &&
-        quote.closed &&
-        (quote.yesPrice >= 0.99 || quote.noPrice >= 0.99) &&
-        pos.onchain_position_id !== null
-      ) {
-        const winningOutcomeIsYes = quote.yesPrice >= quote.noPrice;
-        await this.settlePositionById(pos.id, winningOutcomeIsYes).catch((err) => {
-          console.warn(`Auto-settlement skipped for position ${pos.id}:`, err);
-        });
       }
     }
 
@@ -1174,8 +1162,8 @@ export class WardenService {
   }
 
   /**
-   * Closes all open legs of a user's conviction at live Polymarket mark-to-market prices
-   * via `DoomBloomMarketSim.closePositions` and credits proceeds to their Wallet balance.
+   * Closes all open legs of a user's conviction via `DoomBloomMarketSim.closePositions`
+   * and returns their original placed collateral to their Wallet balance (P&L is visual only).
    */
   async closeThesisPositions(params: {
     thesisId: string;
@@ -1290,6 +1278,7 @@ export class WardenService {
             args: [posId],
           })) as {
             user: Address;
+            collateralAmount: bigint;
             shares: bigint;
             status: number;
           };
@@ -1304,11 +1293,11 @@ export class WardenService {
             continue;
           }
 
-          const exitPrice = exitPriceByLegId.get(leg.id) ?? Number(leg.current_price || 0);
-          const rawPayout = BigInt(
-            Math.max(0, Math.round(Number(leg.shares || 0) * exitPrice * 1_000_000)),
-          );
-          const cappedPayout = rawPayout <= onchainPos.shares ? rawPayout : onchainPos.shares;
+          // P&L is purely visual: return the exact collateral placed on-chain.
+          const cappedPayout =
+            onchainPos.collateralAmount <= onchainPos.shares
+              ? onchainPos.collateralAmount
+              : onchainPos.shares;
 
           positionIds.push(posId);
           payoutAmounts.push(cappedPayout);
@@ -1396,7 +1385,7 @@ export class WardenService {
       });
       await insertWalletTransaction({
         user_address: owner,
-        type: 'winnings_credit',
+        type: 'bet_refund',
         token_address: getAddress(SEPOLIA_ADDRESSES.tokens.usdc),
         token_symbol: 'USDC',
         token_amount_raw: totalPayoutRaw.toString(),
@@ -1421,12 +1410,13 @@ export class WardenService {
       thesisId: thesis.id,
       agentRole: 'warden',
       eventType: 'settlement',
-      message: `Boomer closed ${thesis.topic} (${thesis.stance.toUpperCase()}) at market → $${totalPayoutUsd.toFixed(2)} USDC credited to Wallet.`,
+      message: `Boomer closed ${thesis.topic} (${thesis.stance.toUpperCase()}) → $${totalPayoutUsd.toFixed(2)} USDC stake returned to Wallet (P&L visual only).`,
       txHash: closeTxHash,
       metadata: {
         action: 'close_position',
         closedLegs: closedLegs.length,
         totalPayoutUsdc: totalPayoutUsd,
+        visualPnlOnly: true,
       },
     });
 
@@ -1533,7 +1523,7 @@ export class WardenService {
 
   /**
    * Starts polling `DoomBloomDepositGateway` & `DoomBloomMarketSim` events on Sepolia,
-   * 60s mark-to-market + auto-settlement ticker, and Polymarket topic catalog refreshes.
+   * 60s mark-to-market visual P&L ticker, and Polymarket topic catalog refreshes.
    */
   async startBackgroundLoops(): Promise<void> {
     try {

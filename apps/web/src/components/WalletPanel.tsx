@@ -1067,7 +1067,7 @@ export function WalletPanel() {
               Wallet Activity
             </h2>
             <p className="mt-0.5 text-xs font-medium text-[var(--ink-muted)]">
-              Deposits, USD conversions, bet stakes, settled winnings, and withdrawals.
+              Deposits, USD conversions, bet stakes, returned stakes, and withdrawals.
             </p>
           </div>
         </div>
@@ -1104,14 +1104,14 @@ function WalletTransactionsTable({
     }
   };
 
-  const labelFor = (type: WalletTransactionRecord['type']) => {
-    switch (type) {
+  const labelFor = (tx: WalletTransactionRecord) => {
+    switch (tx.type) {
       case 'deposit':
         return 'DEPOSIT';
       case 'bet_debit':
         return 'BET';
       case 'bet_refund':
-        return 'REFUND';
+        return tx.metadata?.action === 'close_position' ? 'CLOSED' : 'REFUND';
       case 'winnings_credit':
         return 'WINNINGS';
       case 'withdrawal':
@@ -1140,7 +1140,7 @@ function WalletTransactionsTable({
               <tr key={tx.id}>
                 <td>
                   <span className={`nb-badge font-mono ${badgeStyle(tx.type)}`}>
-                    {labelFor(tx.type)}
+                    {labelFor(tx)}
                   </span>
                 </td>
                 <td className="font-mono text-sm font-bold">
