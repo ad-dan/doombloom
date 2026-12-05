@@ -88,6 +88,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const siweInFlightRef = useRef<Promise<string> | null>(null);
   const addressRef = useRef<string | undefined>(address);
   addressRef.current = address;
+  const walletLoadedRef = useRef(false);
 
   const [adminMode, setAdminModeState] = useState(false);
   const [theses, setTheses] = useState<ThesisRecord[]>([]);
@@ -145,19 +146,23 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const refreshWallet = useCallback(async () => {
     if (!address || !isConnected) {
+      walletLoadedRef.current = false;
       setWalletSummary(null);
       setWalletError(null);
       setIsLoadingWallet(false);
       return;
     }
 
-    setIsLoadingWallet((prev) => (walletSummary ? prev : true));
+    if (!walletLoadedRef.current) {
+      setIsLoadingWallet(true);
+    }
     try {
       const res = await fetch(`/api/backend/api/wallet/${address}`, { cache: 'no-store' });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(json?.error || `Failed to load wallet (HTTP ${res.status})`);
       }
+      walletLoadedRef.current = true;
       setWalletSummary(json as WalletSummaryResponse);
       setWalletError(null);
     } catch (err) {
@@ -165,9 +170,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsLoadingWallet(false);
     }
-  }, [address, isConnected, walletSummary]);
+  }, [address, isConnected]);
 
   useEffect(() => {
+    walletLoadedRef.current = false;
     if (!isConnected || !address) {
       setSiweToken(null);
       setWalletSummary(null);
@@ -187,21 +193,25 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     };
   }, [address, isConnected, refreshWallet]);
 
-  // Poll wallet summary while any deposit/bet/withdrawal is in flight
-  useEffect(() => {
-    if (!isConnected || !address || !walletSummary) return;
-    const hasPending =
+  const hasPendingWalletTx = useMemo(() => {
+    if (!walletSummary) return false;
+    return (
       walletSummary.lockedUsd > 0 ||
       walletSummary.transactions.some(
         (tx) => tx.status === 'pending' || tx.status === 'swapping' || tx.status === 'confirming',
-      );
-    if (!hasPending) return;
+      )
+    );
+  }, [walletSummary]);
+
+  // Poll wallet summary while any deposit/bet/withdrawal is in flight
+  useEffect(() => {
+    if (!isConnected || !address || !hasPendingWalletTx) return;
 
     const timer = setInterval(() => {
       void refreshWallet();
     }, 3_500);
     return () => clearInterval(timer);
-  }, [address, isConnected, refreshWallet, walletSummary]);
+  }, [address, hasPendingWalletTx, isConnected, refreshWallet]);
 
   const ensureSiweSession = useCallback(async (): Promise<string> => {
     if (!address || !isConnected) {

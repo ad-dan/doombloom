@@ -114,6 +114,7 @@ export function WalletPanel() {
     estimatedUsd: number;
     source: 'direct' | 'uniswap';
   } | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
   const [isQuoting, setIsQuoting] = useState(false);
   const [depositPhase, setDepositPhase] = useState<
     'idle' | 'signing' | 'approving' | 'depositing' | 'confirming' | 'crediting' | 'done'
@@ -169,46 +170,70 @@ export function WalletPanel() {
     setMaxBetInput(max !== null ? String(max) : '');
   }, [limitsDirty, walletSummary]);
 
+  const assetSymbol = selectedAsset?.symbol ?? '';
+  const assetSwapToUsdc = Boolean(selectedAsset?.swapToUsdc);
+
   // Quote USD preview when depositing non-USDC crypto
   useEffect(() => {
     const trimmed = depositAmount.trim();
     const num = Number(trimmed);
-    if (!selectedAsset || !Number.isFinite(num) || num <= 0) {
+    if (!assetSymbol || !Number.isFinite(num) || num <= 0) {
+      setIsQuoting(false);
       setDepositQuote(null);
+      setQuoteError(null);
       return;
     }
-    if (!selectedAsset.swapToUsdc) {
+    if (!assetSwapToUsdc) {
+      setIsQuoting(false);
+      setQuoteError(null);
       setDepositQuote({ estimatedUsd: num, source: 'direct' });
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
+    setIsQuoting(true);
+    setQuoteError(null);
+
     const timer = setTimeout(async () => {
-      setIsQuoting(true);
       try {
         const res = await fetch(
           `/api/backend/api/wallet/quote?symbol=${encodeURIComponent(
-            selectedAsset.symbol,
+            assetSymbol,
           )}&amount=${encodeURIComponent(trimmed)}`,
-          { cache: 'no-store' },
+          { cache: 'no-store', signal: controller.signal },
         );
-        if (!res.ok) return;
-        const json = (await res.json()) as { estimatedUsd: number; source: 'direct' | 'uniswap' };
-        if (!cancelled && Number.isFinite(json.estimatedUsd)) {
-          setDepositQuote({ estimatedUsd: json.estimatedUsd, source: json.source });
+        const json = (await res.json().catch(() => ({}))) as {
+          estimatedUsd?: number;
+          source?: 'direct' | 'uniswap';
+          error?: string;
+        };
+        if (controller.signal.aborted) return;
+        if (!res.ok || !Number.isFinite(json.estimatedUsd)) {
+          setDepositQuote(null);
+          setQuoteError(json.error || 'Unable to quote USD value for this amount.');
+          return;
         }
-      } catch {
-        // ignore transient quote failures
+        setDepositQuote({
+          estimatedUsd: json.estimatedUsd!,
+          source: json.source ?? 'uniswap',
+        });
+        setQuoteError(null);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setDepositQuote(null);
+        setQuoteError(err instanceof Error ? err.message : 'Unable to fetch Uniswap quote.');
       } finally {
-        if (!cancelled) setIsQuoting(false);
+        if (!controller.signal.aborted) {
+          setIsQuoting(false);
+        }
       }
     }, 350);
 
     return () => {
-      cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
-  }, [depositAmount, selectedAsset]);
+  }, [depositAmount, assetSymbol, assetSwapToUsdc]);
 
   const selectedMetaMaskBalance = useMemo(() => {
     if (!isConnected || !selectedAsset) return 'Connect wallet';
@@ -776,6 +801,8 @@ export function WalletPanel() {
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                   Quoting Uniswap USD value…
                 </span>
+              ) : quoteError ? (
+                <span className="text-[#991b1b]">{quoteError}</span>
               ) : depositQuote ? (
                 <div className="flex items-center justify-between">
                   <span>Estimated Wallet Credit</span>
