@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo } from 'react';
+import { BloomMascot, DoomBloomDuoScene, DoomMascot } from '@/components/Mascots';
 import { formatTimeAgo, formatUsd } from '@/lib/format';
 import { summarizeConviction } from '@/lib/positions';
 
@@ -60,12 +61,12 @@ export function ActiveTradeTracker({
 
     return [
       {
-        title: 'Reviewing conviction',
+        title: 'Conviction review',
         subtitle: isFailed
           ? 'Stopped during review'
           : hasReview
-            ? 'Conviction validated'
-            : 'Preparing your position…',
+            ? 'Markets matched'
+            : 'Scanning markets…',
         done: hasReview || isLive,
         failed: false,
         active:
@@ -73,24 +74,24 @@ export function ActiveTradeTracker({
           (activeThesis.status === 'queued' || activeThesis.status === 'analyzing'),
       },
       {
-        title: 'Allocating stake',
+        title: 'Stake allocation',
         subtitle: isFailed
-          ? 'Stake refunded to Wallet'
+          ? 'Returned to Wallet'
           : isLive
-            ? 'Allocated from Wallet balance'
+            ? 'Funded from Wallet'
             : activeThesis.status === 'swapping'
-              ? 'Finalizing allocation…'
-              : 'Waiting for validation…',
+              ? 'Finalizing order…'
+              : 'Waiting for review…',
         done: isLive,
         failed: isFailed,
         active: activeThesis.status === 'swapping',
       },
       {
-        title: isFailed ? 'Refunded to Wallet' : 'Position opened',
+        title: isFailed ? 'Refunded' : 'Position live',
         subtitle: isFailed
-          ? 'No funds lost — full amount returned'
+          ? 'Full stake returned'
           : isLive
-            ? 'Ready to track in Positions'
+            ? 'Tracking in Positions'
             : 'Opening shortly…',
         done: isLive,
         failed: isFailed,
@@ -101,35 +102,39 @@ export function ActiveTradeTracker({
 
   if (!activeThesis || !summary) {
     return (
-      <section aria-labelledby="tracker-heading" className="nb-card flex flex-col justify-between p-5 sm:p-6">
-        <div>
-          <h2 id="tracker-heading" className="text-xl font-bold tracking-tight">
-            How It Works
+      <aside
+        aria-label="Trading overview"
+        className="nb-card flex h-full flex-col justify-between bg-[var(--lilac-soft)] p-5 sm:p-6"
+      >
+        <div className="flex flex-col items-center text-center">
+          <DoomBloomDuoScene />
+          <h2 className="font-display mt-2 text-lg font-extrabold tracking-tight">
+            Ready when you are
           </h2>
-          <ol className="mt-4 space-y-3 text-sm">
-            <li className="border-2 border-[#111111] bg-[var(--surface-muted)] p-3 font-medium">
-              <strong>1. Pick a conviction:</strong> Choose any topic, select Doom (bearish) or
-              Bloom (bullish), and enter a dollar amount.
-            </li>
-            <li className="border-2 border-[#111111] bg-[var(--surface-muted)] p-3 font-medium">
-              <strong>2. Automated execution:</strong> Your position is sized and opened
-              automatically from your Wallet balance.
-            </li>
-            <li className="border-2 border-[#111111] bg-[var(--surface-muted)] p-3 font-medium">
-              <strong>3. Track in Positions:</strong> Follow your topic, position, and live P&amp;L
-              anytime on the Positions tab.
-            </li>
-          </ol>
+          <p className="mt-1 text-xs font-semibold text-[var(--ink-muted)]">
+            Topic → Doom or Bloom → Amount → Invest
+          </p>
+
+          <div className="mt-4 flex flex-wrap justify-center gap-1.5">
+            {['1. Pick topic', '2. Back side', '3. Track P&L'].map((step) => (
+              <span
+                key={step}
+                className="rounded-full border-2 border-[#141414] bg-[var(--surface)] px-3 py-1 text-xs font-bold shadow-[2px_2px_0_#141414]"
+              >
+                {step}
+              </span>
+            ))}
+          </div>
         </div>
 
-        <div className="mt-5 border-t-2 border-[#111111] pt-4">
+        <div className="mt-5">
           <Link href="/positions" className="nb-btn w-full bg-[var(--solar)] text-sm no-underline">
             <TrendingUp className="h-4 w-4" aria-hidden="true" />
-            Go to Positions
+            View Positions
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </div>
-      </section>
+      </aside>
     );
   }
 
@@ -149,49 +154,79 @@ export function ActiveTradeTracker({
     }
   })();
 
+  const isDoom = activeThesis.stance === 'doom';
+  const isOpening = summary.lifecycle === 'opening';
+  const isFailed = summary.lifecycle === 'failed';
+
   return (
-    <section aria-labelledby="tracker-heading" className="nb-card flex flex-col justify-between p-5 sm:p-6">
+    <aside
+      aria-labelledby="tracker-heading"
+      className="nb-card flex h-full flex-col justify-between bg-[var(--surface)] p-5 sm:p-6"
+    >
       <div>
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b-3 border-[#111111] pb-4">
-          <div>
-            <div className="text-xs font-bold uppercase tracking-wide text-[var(--ink-muted)]">
-              Latest Position
+        <div
+          className={`flex items-center justify-between gap-3 rounded-2xl border-2 border-[#141414] p-3.5 ${
+            isDoom ? 'bg-[var(--doom-soft)]' : 'bg-[var(--bloom-soft)]'
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <div className={isOpening ? 'mascot-float shrink-0' : 'shrink-0'}>
+              {isDoom ? (
+                <DoomMascot
+                  variant="badge"
+                  mood={isFailed ? 'oops' : 'default'}
+                  className="h-11 w-11"
+                />
+              ) : (
+                <BloomMascot
+                  variant="badge"
+                  mood={isFailed ? 'oops' : 'excited'}
+                  className="h-11 w-11"
+                />
+              )}
             </div>
-            <h2 id="tracker-heading" className="mt-0.5 text-xl font-bold tracking-tight">
-              {activeThesis.topic}{' '}
-              <span
-                className={`nb-badge ml-1 align-middle ${
-                  activeThesis.stance === 'doom' ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
-                }`}
-              >
-                {activeThesis.stance.toUpperCase()}
-              </span>
-            </h2>
-            <p className="mt-1 text-xs font-medium text-[var(--ink-muted)]">
-              {formatUsd(summary.investedUsd)} · Started {formatTimeAgo(activeThesis.created_at)}
-            </p>
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-[var(--ink-muted)]">
+                Latest Position
+              </div>
+              <h2 id="tracker-heading" className="truncate text-lg font-extrabold tracking-tight">
+                {activeThesis.topic}
+              </h2>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs font-bold">
+                <span
+                  className={`rounded-full border-[1.5px] border-[#141414] px-2 py-0.5 text-[10px] font-extrabold ${
+                    isDoom ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
+                  }`}
+                >
+                  {activeThesis.stance.toUpperCase()}
+                </span>
+                <span className="tabular-nums text-[var(--ink-muted)]">
+                  {formatUsd(summary.investedUsd)} · {formatTimeAgo(activeThesis.created_at)}
+                </span>
+              </div>
+            </div>
           </div>
 
-          <span className={`nb-badge font-mono uppercase ${statusBadge.className}`}>
+          <span className={`nb-badge shrink-0 uppercase ${statusBadge.className}`}>
             {statusBadge.label}
           </span>
         </div>
 
-        <ol className="mt-4 space-y-2.5">
+        <ol className="mt-4 space-y-2">
           {steps.map((step, idx) => (
             <li
               key={step.title}
-              className={`flex items-start gap-3 border-2 border-[#111111] px-3 py-2.5 ${
+              className={`flex items-center gap-3 rounded-2xl border-2 border-[#141414] px-3.5 py-2.5 ${
                 step.failed
                   ? 'bg-[var(--doom-soft)]'
                   : step.done
                     ? 'bg-[var(--bloom-soft)]'
                     : step.active
                       ? 'bg-[var(--solar)]'
-                      : 'bg-white'
+                      : 'bg-[var(--surface-muted)]/60'
               }`}
             >
-              <div className="mt-0.5 shrink-0">
+              <div className="shrink-0">
                 {step.failed ? (
                   <AlertTriangle className="h-4 w-4 text-[#991b1b]" aria-hidden="true" />
                 ) : step.done ? (
@@ -202,33 +237,31 @@ export function ActiveTradeTracker({
                   <Clock className="h-4 w-4 text-[var(--ink-muted)]" aria-hidden="true" />
                 )}
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="text-sm font-bold leading-tight">
                   {idx + 1}. {step.title}
                 </div>
-                <div className="mt-0.5 text-xs font-medium text-[var(--ink-muted)]">
-                  {step.subtitle}
-                </div>
+                <div className="text-xs font-medium text-[var(--ink-muted)]">{step.subtitle}</div>
               </div>
             </li>
           ))}
         </ol>
       </div>
 
-      <div className="mt-5 flex flex-wrap gap-2.5 border-t-2 border-[#111111] pt-4">
+      <div className="mt-5 flex flex-wrap gap-2">
         <Link href="/positions" className="nb-btn flex-1 bg-[var(--solar)] text-sm no-underline">
           <TrendingUp className="h-4 w-4" aria-hidden="true" />
-          View in Positions
+          Open Positions
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Link>
 
         {adminMode && (
-          <Link href="/agents" className="nb-btn bg-white text-sm no-underline">
+          <Link href="/agents" className="nb-btn bg-[var(--lilac-soft)] text-sm no-underline">
             <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            Agent Logs
+            Logs
           </Link>
         )}
       </div>
-    </section>
+    </aside>
   );
 }

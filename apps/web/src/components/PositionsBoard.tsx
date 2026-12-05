@@ -3,11 +3,9 @@
 import type { PositionRecord, ThesisRecord } from '@doomorbloom/shared';
 import {
   CheckCircle2,
-  Flame,
   Loader2,
   RefreshCw,
   Rocket,
-  Sprout,
   TrendingDown,
   TrendingUp,
   Wallet,
@@ -18,6 +16,12 @@ import { useConnect, useConnection } from 'wagmi';
 import { sepolia } from 'wagmi/chains';
 import { AdminPositionDetails } from '@/components/AdminPositionDetails';
 import { useAppState } from '@/components/AppContext';
+import {
+  BloomMascot,
+  DoomBloomDuoScene,
+  DoomMascot,
+  SquiggleTrend,
+} from '@/components/Mascots';
 import {
   formatSignedUsd,
   formatTimeAgo,
@@ -45,11 +49,11 @@ function lifecycleBadge(lifecycle: ConvictionLifecycle): { label: string; classN
     case 'opening':
       return { label: 'Opening…', className: 'bg-[var(--solar)]' };
     case 'partial':
-      return { label: 'Partially Settled', className: 'bg-[var(--solar)]' };
+      return { label: 'Settling', className: 'bg-[var(--solar)]' };
     case 'closed':
       return { label: 'Closed', className: 'bg-[var(--surface-muted)]' };
     case 'settled':
-      return { label: 'Settled', className: 'bg-[var(--surface-muted)]' };
+      return { label: 'Settled', className: 'bg-[var(--bloom)]' };
     case 'failed':
       return { label: 'Refunded', className: 'bg-[var(--doom-soft)]' };
     default:
@@ -215,7 +219,7 @@ export function PositionsBoard({
       const payoutUsd = Number(json?.totalPayoutUsd ?? fallbackReturnUsd);
       setConfirmingId(null);
       setCloseNotice(
-        `Closed ${item.thesis.topic} (${item.thesis.stance.toUpperCase()}) · ${formatUsd(payoutUsd)} returned to your Wallet.`,
+        `Closed ${item.thesis.topic} · ${formatUsd(payoutUsd)} returned to Wallet.`,
       );
       await Promise.all([onDataUpdated(), refreshWallet()]);
     } catch (err) {
@@ -236,11 +240,13 @@ export function PositionsBoard({
 
   if (!isConnected && !adminMode) {
     return (
-      <section className="nb-card p-6 text-center sm:p-10">
-        <Wallet className="mx-auto h-10 w-10" aria-hidden="true" />
-        <h2 className="mt-3 text-2xl font-bold">Connect your wallet to view positions</h2>
-        <p className="mx-auto mt-2 max-w-md text-sm font-medium text-[var(--ink-muted)]">
-          See every topic you have backed, your current position value, and your live P&amp;L.
+      <section className="nb-card bg-[var(--pink-soft)] p-6 text-center sm:p-9">
+        <DoomBloomDuoScene />
+        <h2 className="mt-3 text-2xl font-extrabold tracking-tight">
+          Connect wallet to view positions
+        </h2>
+        <p className="mx-auto mt-1.5 max-w-md text-sm font-medium text-[var(--ink-muted)]">
+          Track every topic you backed, live market values, and P&amp;L.
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
           <button
@@ -252,7 +258,7 @@ export function PositionsBoard({
             <Wallet className="h-4 w-4" aria-hidden="true" />
             {isConnecting ? 'Connecting…' : 'Connect Wallet'}
           </button>
-          <Link href="/" className="nb-btn bg-white text-sm no-underline">
+          <Link href="/" className="nb-btn bg-[var(--surface)] text-sm no-underline">
             Explore Invest
           </Link>
         </div>
@@ -261,65 +267,63 @@ export function PositionsBoard({
   }
 
   return (
-    <div className="space-y-6">
-      {/* Summary Strip */}
+    <div className="space-y-5">
+      {/* Compact Pastel Summary Strip */}
       {summaries.length > 0 && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="nb-card bg-[var(--surface)] p-4">
-            <div className="text-xs font-bold uppercase tracking-wide text-[var(--ink-muted)]">
-              Active Position Value
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+          <div className="nb-card bg-[var(--lilac)] p-4">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink)]/80">
+              Active Value
             </div>
-            <div className="mt-1 font-mono text-2xl font-bold">
+            <div className="font-display mt-1 text-2xl font-extrabold tabular-nums">
               {formatUsd(portfolioTotals.activeValueUsd)}
             </div>
-            <p className="mt-1 text-xs font-medium text-[var(--ink-muted)]">
-              Stake in open positions: {formatUsd(portfolioTotals.activeStakeUsd)}
-            </p>
+            <div className="mt-0.5 text-xs font-semibold text-[var(--ink)]/80 tabular-nums">
+              Stake {formatUsd(portfolioTotals.activeStakeUsd)}
+            </div>
           </div>
 
-          <div className="nb-card bg-[var(--surface-muted)] p-4">
-            <div className="text-xs font-bold uppercase tracking-wide text-[var(--ink-muted)]">
+          <div className="nb-card bg-[var(--peach)] p-4">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink)]/80">
               Open Positions
             </div>
-            <div className="mt-1 font-mono text-2xl font-bold">
+            <div className="font-display mt-1 text-2xl font-extrabold tabular-nums">
               {portfolioTotals.activeCount}
             </div>
-            <p className="mt-1 text-xs font-medium text-[var(--ink-muted)]">
+            <div className="mt-0.5 text-xs font-semibold text-[var(--ink)]/80 tabular-nums">
               {counts.closed} closed · {counts.all} total
-            </p>
+            </div>
           </div>
 
           <div
             className={`nb-card p-4 ${
               portfolioTotals.totalPnlUsd >= 0
-                ? 'bg-[var(--bloom-soft)]'
+                ? 'bg-[var(--bloom)]'
                 : 'bg-[var(--doom-soft)]'
             }`}
           >
-            <div className="text-xs font-bold uppercase tracking-wide text-[var(--ink-muted)]">
-              Total P&amp;L
-            </div>
-            <div className="mt-1 flex items-center gap-1.5 font-mono text-2xl font-bold">
-              {portfolioTotals.totalPnlUsd >= 0 ? (
-                <TrendingUp className="h-5 w-5 shrink-0" aria-hidden="true" />
-              ) : (
-                <TrendingDown className="h-5 w-5 shrink-0" aria-hidden="true" />
-              )}
-              <span>
-                {formatSignedUsd(portfolioTotals.totalPnlUsd)} (
-                {portfolioTotals.totalPnlPct >= 0 ? '+' : ''}
-                {portfolioTotals.totalPnlPct.toFixed(1)}%)
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink)]/80">
+                Total P&amp;L
               </span>
+              <SquiggleTrend
+                direction={portfolioTotals.totalPnlUsd >= 0 ? 'up' : 'down'}
+                className="h-4 w-7 shrink-0"
+              />
             </div>
-            <p className="mt-1 text-xs font-medium text-[var(--ink-muted)]">
-              Across active &amp; closed positions
-            </p>
+            <div className="font-display mt-1 flex items-center gap-1.5 text-2xl font-extrabold tabular-nums">
+              <span>{formatSignedUsd(portfolioTotals.totalPnlUsd)}</span>
+            </div>
+            <div className="mt-0.5 text-xs font-bold tabular-nums">
+              {portfolioTotals.totalPnlPct >= 0 ? '+' : ''}
+              {portfolioTotals.totalPnlPct.toFixed(1)}% across positions
+            </div>
           </div>
         </div>
       )}
 
-      {/* Controls Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Filter Pills + Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div
           role="group"
           aria-label="Filter positions by status"
@@ -337,10 +341,10 @@ export function PositionsBoard({
               type="button"
               onClick={() => setStatusFilter(item.id)}
               aria-pressed={statusFilter === item.id}
-              className={`min-h-[44px] cursor-pointer border-3 border-[#111111] px-3.5 py-2 text-xs font-bold transition-transform ${
+              className={`nb-pill-chip min-h-[40px] px-4 ${
                 statusFilter === item.id
-                  ? 'bg-[var(--solar)] shadow-[3px_3px_0_#111111]'
-                  : 'bg-white hover:bg-[var(--surface-muted)]'
+                  ? 'bg-[var(--solar)]'
+                  : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
               }`}
             >
               {item.label}
@@ -353,16 +357,16 @@ export function PositionsBoard({
             <div
               role="group"
               aria-label="Admin position scope"
-              className="flex border-3 border-[#111111] bg-white"
+              className="flex overflow-hidden rounded-full border-2 border-[#141414] bg-[var(--surface)] shadow-[2px_2px_0_#141414]"
             >
               <button
                 type="button"
                 onClick={() => setAdminScope('mine')}
                 aria-pressed={adminScope === 'mine'}
-                className={`min-h-[40px] cursor-pointer px-3 py-1.5 text-xs font-bold ${
+                className={`min-h-[38px] cursor-pointer px-3.5 text-xs font-bold ${
                   adminScope === 'mine'
                     ? 'bg-[var(--sky)]'
-                    : 'bg-white hover:bg-[var(--surface-muted)]'
+                    : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
                 }`}
               >
                 My Wallet
@@ -371,10 +375,10 @@ export function PositionsBoard({
                 type="button"
                 onClick={() => setAdminScope('all')}
                 aria-pressed={adminScope === 'all'}
-                className={`min-h-[40px] cursor-pointer border-l-3 border-[#111111] px-3 py-1.5 text-xs font-bold ${
+                className={`min-h-[38px] cursor-pointer border-s-2 border-[#141414] px-3.5 text-xs font-bold ${
                   adminScope === 'all'
                     ? 'bg-[var(--sky)]'
-                    : 'bg-white hover:bg-[var(--surface-muted)]'
+                    : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
                 }`}
               >
                 All Users
@@ -386,10 +390,10 @@ export function PositionsBoard({
             type="button"
             onClick={() => void handleRefreshAll()}
             disabled={isRefreshing || summaries.length === 0}
-            className="nb-btn bg-white text-xs"
+            className="nb-pill-chip min-h-[40px] bg-[var(--surface)] px-4 hover:bg-[var(--sky-soft)] disabled:opacity-50"
           >
             <RefreshCw
-              className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`}
+              className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
             {isRefreshing ? 'Refreshing…' : 'Refresh'}
@@ -400,7 +404,7 @@ export function PositionsBoard({
       {closeNotice && (
         <div
           aria-live="polite"
-          className="flex items-center gap-2 border-3 border-[#111111] bg-[var(--bloom-soft)] px-4 py-3 text-sm font-bold"
+          className="flex items-center gap-2.5 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] px-4 py-3 text-sm font-bold"
         >
           <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{closeNotice}</span>
@@ -410,29 +414,33 @@ export function PositionsBoard({
       {refreshError && (
         <div
           role="alert"
-          className="border-3 border-[#111111] bg-[var(--doom-soft)] px-4 py-2.5 text-sm font-bold text-[#7f1d1d]"
+          className="rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] px-4 py-2.5 text-sm font-bold text-[#7f1d1d]"
         >
           {refreshError}
         </div>
       )}
 
-      {/* Position Cards Grid */}
+      {/* Positions Grid */}
       {isLoadingSnapshot && summaries.length === 0 ? (
-        <div className="nb-card flex items-center justify-center gap-2 p-8 text-sm font-bold text-[var(--ink-muted)]">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          Loading your positions…
+        <div className="nb-card flex flex-col items-center justify-center gap-2 bg-[var(--lilac-soft)] p-8 text-sm font-bold">
+          <div className="mascot-float">
+            <BloomMascot variant="badge" className="h-12 w-12" />
+          </div>
+          <div className="flex items-center gap-2">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <span>Loading positions…</span>
+          </div>
         </div>
       ) : filteredSummaries.length === 0 ? (
-        <div className="nb-card border-dashed bg-[var(--surface-muted)] p-8 text-center">
-          <h2 className="text-lg font-bold">
-            {summaries.length === 0
-              ? 'No positions yet'
-              : `No ${statusFilter} positions`}
+        <div className="nb-card border-dashed bg-[var(--peach-soft)] p-7 text-center">
+          <DoomBloomDuoScene />
+          <h2 className="mt-2 text-lg font-extrabold">
+            {summaries.length === 0 ? 'No positions yet' : `No ${statusFilter} positions`}
           </h2>
-          <p className="mt-1.5 text-sm font-medium text-[var(--ink-muted)]">
+          <p className="mt-1 text-sm font-medium text-[var(--ink-muted)]">
             {summaries.length === 0
-              ? 'Back a topic on Invest to open your first position.'
-              : 'Switch the status filter above or open a new position on Invest.'}
+              ? 'Pick a topic on Invest to open your first position.'
+              : 'Switch filters above or open a new position.'}
           </p>
           <div className="mt-4">
             <Link href="/" className="nb-btn bg-[var(--solar)] text-sm no-underline">
@@ -442,7 +450,7 @@ export function PositionsBoard({
           </div>
         </div>
       ) : (
-        <ul role="list" className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        <ul role="list" className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {filteredSummaries.map((item) => {
             const {
               thesis,
@@ -466,129 +474,117 @@ export function PositionsBoard({
             const isConfirming = confirmingId === thesis.id;
             const isClosing = closingId === thesis.id;
             const closeError = closeErrorById[thesis.id];
+            const showZeroPnl =
+              lifecycle === 'opening' ||
+              lifecycle === 'failed' ||
+              (lifecycle === 'closed' && Math.abs(pnlUsd) < 0.005);
 
             return (
               <li key={thesis.id}>
-                <article className="nb-card nb-position-card flex h-full flex-col gap-4 p-5">
-                  <header className="space-y-2 border-b-2 border-[#111111] pb-3.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <h2 className="text-xl font-bold leading-snug tracking-tight">
-                        {thesis.topic}
-                      </h2>
-                      <span className={`nb-badge shrink-0 font-mono ${status.className}`}>
-                        {lifecycle === 'opening' && (
-                          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                        )}
-                        {status.label}
-                      </span>
+                <article className="nb-card flex h-full flex-col gap-3.5 p-4 sm:p-5">
+                  {/* Top Header Row */}
+                  <header className="flex items-start justify-between gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {isDoom ? (
+                        <DoomMascot
+                          variant="badge"
+                          mood={lifecycle === 'failed' ? 'oops' : 'default'}
+                          className="h-10 w-10 shrink-0"
+                        />
+                      ) : (
+                        <BloomMascot
+                          variant="badge"
+                          mood={lifecycle === 'settled' ? 'excited' : 'default'}
+                          className="h-10 w-10 shrink-0"
+                        />
+                      )}
+
+                      <div className="min-w-0">
+                        <h2 className="truncate text-lg font-extrabold leading-tight tracking-tight">
+                          {thesis.topic}
+                        </h2>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                          <span
+                            className={`rounded-full border-[1.5px] border-[#141414] px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                              isDoom ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
+                            }`}
+                          >
+                            {isDoom ? 'DOOM' : 'BLOOM'}
+                          </span>
+                          <span className="font-semibold text-[var(--ink-muted)]">
+                            {formatTimeAgo(thesis.created_at)}
+                          </span>
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span
-                        className={`nb-badge ${
-                          isDoom ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
-                        }`}
-                      >
-                        {isDoom ? (
-                          <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-                        ) : (
-                          <Sprout className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                        {isDoom ? 'DOOM · Bearish' : 'BLOOM · Bullish'}
-                      </span>
-                      <span className="font-medium text-[var(--ink-muted)]">
-                        {formatTimeAgo(thesis.created_at)}
-                      </span>
-                    </div>
+                    <span className={`nb-badge shrink-0 ${status.className}`}>
+                      {lifecycle === 'opening' && (
+                        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                      )}
+                      {status.label}
+                    </span>
                   </header>
 
-                  <dl className="nb-position-metrics">
-                    <div className="nb-card-sm bg-[var(--surface-muted)] p-3.5">
-                      <dt className="text-[11px] font-bold uppercase tracking-wide text-[var(--ink-muted)]">
-                        Position
+                  {/* Single Clean Metrics Row (no nested card stacks) */}
+                  <dl className="grid grid-cols-3 divide-x-2 divide-[#141414]/15 rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/55 p-3">
+                    <div className="pe-2">
+                      <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                        Value
                       </dt>
-                      <dd className="mt-1">
-                        <div className="font-mono text-xl font-bold">
-                          {lifecycle === 'opening' || lifecycle === 'failed'
-                            ? formatUsd(investedUsd)
-                            : formatUsd(currentValueUsd)}
-                        </div>
-                        <div className="mt-0.5 text-xs font-medium text-[var(--ink-muted)]">
-                          {lifecycle === 'opening'
-                            ? 'Opening position…'
-                            : lifecycle === 'failed'
-                              ? 'Refunded to Wallet'
-                              : lifecycle === 'closed'
-                                ? `Stake ${formatUsd(investedUsd)} · Returned to Wallet`
-                                : lifecycle === 'settled'
-                                  ? `Stake ${formatUsd(investedUsd)} · Paid to Wallet`
-                                  : lifecycle === 'partial'
-                                    ? `Stake ${formatUsd(investedUsd)} · Settling`
-                                    : `Stake ${formatUsd(investedUsd)}`}
-                        </div>
+                      <dd className="mt-0.5 text-base font-extrabold tabular-nums sm:text-lg">
+                        {lifecycle === 'opening' || lifecycle === 'failed'
+                          ? formatUsd(investedUsd)
+                          : formatUsd(currentValueUsd)}
                       </dd>
                     </div>
 
-                    <div
-                      className={`nb-card-sm p-3.5 ${
-                        lifecycle === 'opening' ||
-                        lifecycle === 'failed' ||
-                        (lifecycle === 'closed' && Math.abs(pnlUsd) < 0.005)
-                          ? 'bg-white'
-                          : isPositive
-                            ? 'bg-[var(--bloom-soft)]'
-                            : 'bg-[var(--doom-soft)]'
-                      }`}
-                    >
-                      <dt className="text-[11px] font-bold uppercase tracking-wide text-[var(--ink-muted)]">
+                    <div className="px-2.5">
+                      <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                        Stake
+                      </dt>
+                      <dd className="mt-0.5 text-base font-bold tabular-nums text-[var(--ink)]/90 sm:text-lg">
+                        {formatUsd(investedUsd)}
+                      </dd>
+                    </div>
+
+                    <div className="ps-2.5">
+                      <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
                         {lifecycle === 'live' || lifecycle === 'partial' ? 'Visual P&L' : 'P&L'}
                       </dt>
-                      <dd className="mt-1">
+                      <dd className="mt-0.5">
                         {lifecycle === 'opening' ? (
-                          <>
-                            <div className="font-mono text-xl font-bold text-[var(--ink-muted)]">
-                              Pending
-                            </div>
-                            <div className="mt-0.5 text-xs font-medium text-[var(--ink-muted)]">
-                              Live once opened
-                            </div>
-                          </>
+                          <span className="text-sm font-bold text-[var(--ink-muted)]">Pending</span>
                         ) : lifecycle === 'failed' ? (
-                          <>
-                            <div className="font-mono text-xl font-bold">$0.00</div>
-                            <div className="mt-0.5 text-xs font-medium text-[var(--ink-muted)]">
-                              No loss · Returned
-                            </div>
-                          </>
-                        ) : lifecycle === 'closed' && Math.abs(pnlUsd) < 0.005 ? (
-                          <>
-                            <div className="font-mono text-xl font-bold">$0.00</div>
-                            <div className="mt-0.5 text-xs font-medium text-[var(--ink-muted)]">
-                              Stake returned
-                            </div>
-                          </>
+                          <span className="text-sm font-bold tabular-nums">Refunded</span>
+                        ) : showZeroPnl ? (
+                          <span className="text-base font-extrabold tabular-nums">$0.00</span>
                         ) : (
-                          <>
-                            <div className="flex items-center gap-1.5 font-mono text-xl font-bold">
+                          <div className="flex flex-col">
+                            <span
+                              className={`inline-flex items-center gap-1 text-base font-extrabold tabular-nums sm:text-lg ${
+                                isPositive ? 'text-[#14532d]' : 'text-[#991b1b]'
+                              }`}
+                            >
                               {isPositive ? (
-                                <TrendingUp className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                               ) : (
-                                <TrendingDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                <TrendingDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                               )}
-                              <span>{formatSignedUsd(pnlUsd)}</span>
-                            </div>
-                            <div className="mt-0.5 font-mono text-xs font-bold">
+                              {formatSignedUsd(pnlUsd)}
+                            </span>
+                            <span className="text-[11px] font-bold tabular-nums text-[var(--ink-muted)]">
                               {pnlPct >= 0 ? '+' : ''}
                               {pnlPct.toFixed(1)}%
-                            </div>
-                          </>
+                            </span>
+                          </div>
                         )}
                       </dd>
                     </div>
                   </dl>
 
                   {canClose && (
-                    <footer className="mt-auto space-y-2 pt-1">
+                    <footer className="mt-auto space-y-2">
                       {!isConfirming ? (
                         <button
                           type="button"
@@ -601,22 +597,21 @@ export function PositionsBoard({
                             });
                           }}
                           disabled={closingId !== null}
-                          className="nb-btn w-full bg-white text-sm hover:bg-[var(--solar)]"
+                          className="nb-btn min-h-[42px] w-full bg-[var(--surface)] text-xs hover:bg-[var(--solar)]"
                         >
                           Close Position
                         </button>
                       ) : (
-                        <div className="space-y-2.5 border-2 border-[#111111] bg-[var(--surface-muted)] p-3">
+                        <div className="space-y-2 rounded-2xl border-2 border-[#141414] bg-[var(--solar-soft)] p-3">
                           <p className="text-xs font-bold">
-                            Close {thesis.topic} and return your {formatUsd(closeReturnUsd)} stake
-                            to your Wallet? P&amp;L is visual only.
+                            Close {thesis.topic} and return {formatUsd(closeReturnUsd)} to Wallet?
                           </p>
                           <div className="flex flex-wrap gap-2">
                             <button
                               type="button"
                               onClick={() => void handleClosePosition(item)}
                               disabled={isClosing}
-                              className="nb-btn flex-1 bg-[var(--solar)] text-xs"
+                              className="nb-btn min-h-[38px] flex-1 bg-[var(--solar)] text-xs"
                             >
                               {isClosing ? (
                                 <>
@@ -624,14 +619,14 @@ export function PositionsBoard({
                                   Closing…
                                 </>
                               ) : (
-                                `Confirm Close · Return ${formatUsd(closeReturnUsd)}`
+                                `Confirm · Return ${formatUsd(closeReturnUsd)}`
                               )}
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmingId(null)}
                               disabled={isClosing}
-                              className="nb-btn bg-white text-xs"
+                              className="nb-btn min-h-[38px] bg-[var(--surface)] text-xs"
                             >
                               Cancel
                             </button>
@@ -642,7 +637,7 @@ export function PositionsBoard({
                       {closeError && (
                         <div
                           role="alert"
-                          className="border-2 border-[#111111] bg-[var(--doom-soft)] px-3 py-2 text-xs font-bold text-[#7f1d1d]"
+                          className="rounded-xl border-2 border-[#141414] bg-[var(--doom-soft)] px-3 py-2 text-xs font-bold text-[#7f1d1d]"
                         >
                           {closeError}
                         </div>

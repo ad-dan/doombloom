@@ -9,12 +9,10 @@ import {
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
-  CheckCircle2,
+  Check,
   DollarSign,
-  Flame,
   Loader2,
   Rocket,
-  Sprout,
   Wallet,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -28,6 +26,7 @@ import {
 } from 'wagmi';
 import { sepolia } from 'wagmi/chains';
 import { useAppState } from '@/components/AppContext';
+import { BloomMascot, DoomMascot } from '@/components/Mascots';
 import { TopicCombobox } from '@/components/TopicCombobox';
 import { etherscanAddressUrl, formatUsd, truncateHex } from '@/lib/format';
 
@@ -97,13 +96,13 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
       return 'Enter a dollar amount greater than $0.';
     }
     if (parsedAmountNum < effectiveMin) {
-      return `Amount must be at least ${formatUsd(effectiveMin)} (your minimum bet size).`;
+      return `Minimum bet is ${formatUsd(effectiveMin)}.`;
     }
     if (effectiveMax !== null && parsedAmountNum > effectiveMax) {
-      return `Amount exceeds your maximum bet limit of ${formatUsd(effectiveMax)}.`;
+      return `Exceeds your ${formatUsd(effectiveMax)} max bet limit.`;
     }
     if (isConnected && walletSummary && parsedAmountNum > availableUsd + 0.000001) {
-      return `Insufficient wallet balance (${formatUsd(availableUsd)} available). Deposit funds in Wallet first.`;
+      return `Insufficient balance (${formatUsd(availableUsd)} available). Deposit in Wallet first.`;
     }
     return null;
   })();
@@ -201,9 +200,9 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
   const statusLabel = (() => {
     switch (phase) {
       case 'authenticating':
-        return 'Verifying wallet session…';
+        return 'Verifying wallet…';
       case 'submitting':
-        return 'Reserving funds & opening position…';
+        return 'Opening position…';
       case 'done':
         return 'Submitted! Opening your position now.';
       default:
@@ -214,34 +213,24 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
   const needsDeposit = isConnected && walletSummary && availableUsd < effectiveMin;
 
   return (
-    <section aria-labelledby="composer-heading" className="nb-card p-5 sm:p-6">
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b-3 border-[#111111] pb-4">
-        <div>
-          <h2 id="composer-heading" className="text-2xl font-bold tracking-tight">
-            Open a Position
-          </h2>
-          <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            Choose a subject, pick bullish or bearish, and enter your dollar amount.
-          </p>
+    <section aria-label="Trade composer" className="nb-card p-5 sm:p-6">
+      {adminMode && (
+        <div className="mb-4 flex items-center justify-between rounded-2xl border-2 border-[#141414] bg-[var(--lilac-soft)] px-3.5 py-2 text-xs font-bold">
+          <span>MarketSim Contract</span>
+          <a
+            href={etherscanAddressUrl(marketSimAddress)}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 font-mono underline"
+          >
+            {truncateHex(marketSimAddress, 6, 4)}
+            <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+          </a>
         </div>
-
-        {adminMode && (
-          <div className="nb-card-sm bg-[var(--surface-muted)] px-3 py-1.5 text-xs">
-            <div className="font-bold uppercase text-[var(--ink-muted)]">MarketSim</div>
-            <a
-              href={etherscanAddressUrl(marketSimAddress)}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 font-mono font-bold underline"
-            >
-              {truncateHex(marketSimAddress, 6, 4)}
-              <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-            </a>
-          </div>
-        )}
-      </div>
+      )}
 
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        {/* Step 1: Topic */}
         <TopicCombobox
           value={topic}
           onChange={(nextTopic) => {
@@ -260,16 +249,20 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
           inputRef={topicInputRef}
         />
 
-        {/* Doom vs Bloom Stance */}
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-bold">Which way do you lean?</legend>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {/* Step 2: DOOM vs BLOOM Character Cards */}
+        <fieldset className="space-y-2.5">
+          <legend className="font-display text-sm font-bold tracking-tight">
+            2. Doom or Bloom?
+          </legend>
+
+          <div className="grid grid-cols-2 gap-3">
+            {/* DOOM Card */}
             <label
               htmlFor="stance-doom"
-              className={`flex cursor-pointer items-start gap-3 border-3 border-[#111111] p-3.5 transition-transform ${
+              className={`nb-stance-card items-center px-3 pt-3 pb-3.5 text-center sm:px-4 ${
                 stance === 'doom'
-                  ? 'bg-[var(--doom)] shadow-[4px_4px_0_#111111]'
-                  : 'bg-white hover:bg-[var(--doom-soft)]'
+                  ? 'bg-[var(--doom)] shadow-[4px_4px_0_#141414]'
+                  : 'bg-[var(--doom-soft)]/70 hover:bg-[var(--doom-soft)]'
               }`}
             >
               <input
@@ -279,25 +272,42 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
                 value="doom"
                 checked={stance === 'doom'}
                 onChange={() => setStance('doom')}
-                className="mt-1 h-4 w-4 accent-[#111111]"
+                className="visually-hidden"
               />
-              <div>
-                <div className="flex items-center gap-1.5 font-bold">
-                  <Flame className="h-4 w-4" aria-hidden="true" />
-                  <span>DOOM · Bearish</span>
-                </div>
-                <p className="mt-0.5 text-xs font-medium">
-                  Downside risks, misses, or negative outcomes.
-                </p>
+
+              <div className="flex w-full items-center justify-between">
+                <span className="rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide">
+                  Bearish
+                </span>
+                {stance === 'doom' && (
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#141414] bg-[var(--solar)]"
+                  >
+                    <Check className="h-3.5 w-3.5 stroke-[3]" />
+                  </span>
+                )}
               </div>
+
+              <div className={stance === 'doom' ? 'mascot-float mt-1' : 'mt-1'}>
+                <DoomMascot variant="card" className="h-20 w-20 sm:h-24 sm:w-24" />
+              </div>
+
+              <div className="font-display mt-1 text-xl font-extrabold tracking-tight sm:text-2xl">
+                DOOM
+              </div>
+              <p className="mt-0.5 text-xs font-semibold text-[var(--ink)]/85">
+                Downside &amp; misses
+              </p>
             </label>
 
+            {/* BLOOM Card */}
             <label
               htmlFor="stance-bloom"
-              className={`flex cursor-pointer items-start gap-3 border-3 border-[#111111] p-3.5 transition-transform ${
+              className={`nb-stance-card items-center px-3 pt-3 pb-3.5 text-center sm:px-4 ${
                 stance === 'bloom'
-                  ? 'bg-[var(--bloom)] shadow-[4px_4px_0_#111111]'
-                  : 'bg-white hover:bg-[var(--bloom-soft)]'
+                  ? 'bg-[var(--bloom)] shadow-[4px_4px_0_#141414]'
+                  : 'bg-[var(--bloom-soft)]/70 hover:bg-[var(--bloom-soft)]'
               }`}
             >
               <input
@@ -307,55 +317,72 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
                 value="bloom"
                 checked={stance === 'bloom'}
                 onChange={() => setStance('bloom')}
-                className="mt-1 h-4 w-4 accent-[#111111]"
+                className="visually-hidden"
               />
-              <div>
-                <div className="flex items-center gap-1.5 font-bold">
-                  <Sprout className="h-4 w-4" aria-hidden="true" />
-                  <span>BLOOM · Bullish</span>
-                </div>
-                <p className="mt-0.5 text-xs font-medium">
-                  Upside momentum, approvals, and wins.
-                </p>
+
+              <div className="flex w-full items-center justify-between">
+                <span className="rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide">
+                  Bullish
+                </span>
+                {stance === 'bloom' && (
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#141414] bg-[var(--solar)]"
+                  >
+                    <Check className="h-3.5 w-3.5 stroke-[3]" />
+                  </span>
+                )}
               </div>
+
+              <div className={stance === 'bloom' ? 'mascot-float mt-1' : 'mt-1'}>
+                <BloomMascot variant="card" className="h-20 w-20 sm:h-24 sm:w-24" />
+              </div>
+
+              <div className="font-display mt-1 text-xl font-extrabold tracking-tight sm:text-2xl">
+                BLOOM
+              </div>
+              <p className="mt-0.5 text-xs font-semibold text-[var(--ink)]/85">
+                Upside &amp; wins
+              </p>
             </label>
           </div>
         </fieldset>
 
-        {/* Dollar Bet Amount + Wallet Status */}
-        <div className="space-y-3 border-3 border-[#111111] bg-[var(--surface-muted)] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2 font-mono font-bold">
-              <span>
-                Wallet:{' '}
-                <span className="underline">
-                  {isConnected ? formatUsd(availableUsd) : 'Not connected'}
-                </span>
-              </span>
-              {isConnected && (
-                <span className="border-l-2 border-[#111111] pl-2 text-[var(--ink-muted)]">
-                  Limits: {formatUsd(effectiveMin)} –{' '}
-                  {effectiveMax !== null ? formatUsd(effectiveMax) : 'No Max'}
-                </span>
-              )}
-            </div>
+        {/* Step 3: Amount */}
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="bet-amount-usd" className="font-display text-sm font-bold tracking-tight">
+              3. Amount (USD) <span aria-hidden="true">*</span>
+            </label>
 
-            <Link
-              href="/wallet"
-              className="inline-flex items-center gap-1 font-bold underline decoration-2"
-            >
-              Deposit / Edit Limits
-              <ArrowRight className="h-3 w-3" aria-hidden="true" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+              <span className="tabular-nums text-[var(--ink-muted)]">
+                Avail:{' '}
+                <strong className="text-[var(--ink)]">
+                  {isConnected ? formatUsd(availableUsd) : '—'}
+                </strong>
+                {isConnected && (
+                  <>
+                    {' · '}
+                    {formatUsd(effectiveMin)}–
+                    {effectiveMax !== null ? formatUsd(effectiveMax) : '∞'}
+                  </>
+                )}
+              </span>
+              <Link
+                href="/wallet"
+                className="inline-flex items-center gap-0.5 rounded-full border-[1.5px] border-[#141414] bg-[var(--peach-soft)] px-2.5 py-0.5 font-bold text-[var(--ink)] no-underline hover:bg-[var(--peach)]"
+              >
+                Wallet
+                <ArrowRight className="h-3 w-3" aria-hidden="true" />
+              </Link>
+            </div>
           </div>
 
-          <div>
-            <label htmlFor="bet-amount-usd" className="block text-sm font-bold">
-              Bet Amount (USD) <span aria-hidden="true">*</span>
-            </label>
-            <div className="relative mt-2">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
               <DollarSign
-                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]"
+                className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]"
                 aria-hidden="true"
               />
               <input
@@ -364,6 +391,8 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
                 name="amountUsd"
                 type="text"
                 inputMode="decimal"
+                autoComplete="off"
+                enterKeyHint="done"
                 required
                 value={amountUsd}
                 onChange={(e) => setAmountUsd(e.target.value)}
@@ -371,62 +400,66 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
                 aria-invalid={amountInvalid ? 'true' : 'false'}
                 aria-describedby={amountInvalid ? 'amount-error' : undefined}
                 placeholder="1"
-                className={`nb-input pl-9 font-mono ${amountInvalid ? 'user-invalid-fallback' : ''}`}
+                className={`nb-input ps-9 tabular-nums ${amountInvalid ? 'user-invalid-fallback' : ''}`}
               />
             </div>
 
-            {amountInvalid && amountValidationError && (
-              <p
-                id="amount-error"
-                className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[#991b1b]"
-              >
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {amountValidationError}
-              </p>
-            )}
-
-            <div className="mt-2.5 flex flex-wrap gap-2">
-              {USD_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => {
-                    setAmountUsd(preset);
-                    setAmountTouched(true);
-                  }}
-                  className={`cursor-pointer border-2 border-[#111111] px-3 py-1 font-mono text-xs font-bold ${
-                    amountUsd === preset
-                      ? 'bg-[var(--solar)]'
-                      : 'bg-white hover:bg-[var(--surface-muted)]'
-                  }`}
-                >
-                  ${preset}
-                </button>
-              ))}
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick amount presets">
+              {USD_PRESETS.map((preset) => {
+                const active = amountUsd === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setAmountUsd(preset);
+                      setAmountTouched(true);
+                    }}
+                    className={`nb-pill-chip min-h-[46px] px-3.5 tabular-nums ${
+                      active
+                        ? 'bg-[var(--solar)]'
+                        : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
+                    }`}
+                  >
+                    ${preset}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
+          {amountInvalid && amountValidationError && (
+            <p
+              id="amount-error"
+              className="flex items-center gap-1.5 text-xs font-bold text-[#991b1b]"
+            >
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {amountValidationError}
+            </p>
+          )}
+
           {needsDeposit && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-2 border-[#111111] bg-[var(--solar)] px-3 py-2 text-xs font-bold">
-              <span>Your Wallet balance is below {formatUsd(effectiveMin)}. Deposit crypto first.</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--solar)] px-3.5 py-2 text-xs font-bold">
+              <span>Balance below {formatUsd(effectiveMin)} min bet.</span>
               <Link
                 href="/wallet"
-                className="border-2 border-[#111111] bg-white px-2.5 py-1 font-bold no-underline hover:bg-[var(--bloom)]"
+                className="rounded-full border-2 border-[#141414] bg-[var(--surface)] px-3 py-1 font-bold text-[var(--ink)] no-underline hover:bg-[var(--bloom)]"
               >
-                Go to Wallet →
+                Deposit in Wallet →
               </Link>
             </div>
           )}
         </div>
 
-        {/* Submit */}
-        <div className="flex flex-wrap items-center gap-3 pt-1">
+        {/* Step 4: Invest Submit */}
+        <div className="pt-1">
           {!isConnected ? (
             <button
               type="button"
               onClick={handleConnect}
               disabled={isConnecting}
-              className="nb-btn w-full bg-[var(--solar)] text-base sm:w-auto"
+              className="nb-btn min-h-[52px] w-full bg-[var(--solar)] text-base"
             >
               <Wallet className="h-4 w-4" aria-hidden="true" />
               {isConnecting ? 'Connecting Wallet…' : 'Connect Wallet to Invest'}
@@ -436,7 +469,7 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
               type="button"
               onClick={() => switchChainAsync({ chainId: sepolia.id })}
               disabled={isSwitching}
-              className="nb-btn w-full bg-[var(--solar)] text-base sm:w-auto"
+              className="nb-btn min-h-[52px] w-full bg-[var(--solar)] text-base"
             >
               <AlertTriangle className="h-4 w-4" aria-hidden="true" />
               {isSwitching ? 'Switching Network…' : 'Switch to Sepolia'}
@@ -445,7 +478,7 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
             <button
               type="submit"
               disabled={isBusy}
-              className={`nb-btn w-full text-base sm:w-auto ${
+              className={`nb-btn font-display min-h-[52px] w-full text-base ${
                 stance === 'doom' ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
               }`}
             >
@@ -456,25 +489,29 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
               )}
               {isBusy
                 ? statusLabel
-                : `Back ${trimmedTopic || 'Topic'} (${stance.toUpperCase()}) · $${amountUsd || '0'}`}
+                : `Invest $${amountUsd || '0'} · ${stance.toUpperCase()} on ${trimmedTopic || 'Topic'}`}
             </button>
           )}
         </div>
 
-        {/* Status / Error */}
+        {/* Transaction Feedback */}
         <div aria-live="polite" className="space-y-2">
           {statusLabel && phase === 'done' && (
-            <div className="flex items-center gap-2 border-2 border-[#111111] bg-[var(--bloom-soft)] px-3.5 py-2.5 text-sm font-bold">
-              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="flex items-center gap-3 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] px-3.5 py-2.5 text-sm font-bold">
+              {stance === 'doom' ? (
+                <DoomMascot variant="badge" className="h-8 w-8 shrink-0" />
+              ) : (
+                <BloomMascot variant="badge" className="h-8 w-8 shrink-0" />
+              )}
               <span>{statusLabel}</span>
             </div>
           )}
           {errorMsg && (
             <div
               role="alert"
-              className="flex items-start gap-2 border-2 border-[#111111] bg-[var(--doom-soft)] px-3.5 py-2.5 text-sm font-bold text-[#7f1d1d]"
+              className="flex items-center gap-3 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] px-3.5 py-2.5 text-sm font-bold text-[#7f1d1d]"
             >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <DoomMascot variant="badge" mood="oops" className="h-8 w-8 shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}

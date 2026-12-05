@@ -5,6 +5,7 @@ import { useConnection } from 'wagmi';
 import { ActiveTradeTracker } from '@/components/ActiveTradeTracker';
 import { useAppState } from '@/components/AppContext';
 import { DepositCard, type SubmittedDepositNotice } from '@/components/DepositCard';
+import { DaisyDoodle } from '@/components/Mascots';
 import { fetchDashboardSnapshot } from '@/lib/supabase';
 
 export default function InvestPage() {
@@ -50,17 +51,20 @@ export default function InvestPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
-          Back your conviction in one click.
-        </h1>
-        <p className="max-w-2xl text-sm font-medium text-[var(--ink-muted)] sm:text-base">
-          Pick a topic, choose Doom or Bloom, and enter a dollar amount to open a position.
-        </p>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="inline-flex items-center gap-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
+            <span>Invest in Your Conviction</span>
+            <DaisyDoodle className="h-6 w-6 shrink-0" />
+          </h1>
+          <p className="mt-0.5 text-sm font-medium text-[var(--ink-muted)]">
+            Topic → Doom or Bloom → Amount → Invest
+          </p>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="lg:col-span-7">
           <DepositCard adminMode={adminMode} onThesisSubmitted={handleThesisSubmitted} />
         </div>

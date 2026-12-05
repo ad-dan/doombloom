@@ -77,7 +77,7 @@ export function AdminPositionDetails({
   };
 
   return (
-    <details className="mt-1 border-t-2 border-dashed border-[#111111] pt-3">
+    <details className="mt-1 border-t-2 border-dashed border-[#141414]/30 pt-3">
       <summary className="nb-admin-summary flex cursor-pointer items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[var(--ink-muted)] hover:text-[var(--ink)]">
         <ChevronRight className="nb-admin-chevron h-4 w-4 shrink-0" aria-hidden="true" />
         <span>Admin: Underlying Bets &amp; Settle ({legs.length})</span>
@@ -85,7 +85,7 @@ export function AdminPositionDetails({
 
       <div className="mt-3 space-y-3 text-xs">
         <div className="flex flex-wrap items-center gap-1.5 font-mono">
-          <span className="border border-[#111111] bg-[var(--surface-muted)] px-1.5 py-0.5 font-bold">
+          <span className="rounded-full border border-[#141414] bg-[var(--surface-muted)] px-2 py-0.5 font-bold">
             User {truncateHex(thesis.user_address, 6, 4)}
           </span>
           {thesis.deposit_tx_hash ? (
@@ -93,13 +93,13 @@ export function AdminPositionDetails({
               href={etherscanTxUrl(thesis.deposit_tx_hash)}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-0.5 border border-[#111111] bg-[var(--surface-muted)] px-1.5 py-0.5 font-bold underline"
+              className="inline-flex items-center gap-0.5 rounded-full border border-[#141414] bg-[var(--surface-muted)] px-2 py-0.5 font-bold underline"
             >
               Deposit
               <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
             </a>
           ) : (
-            <span className="border border-[#111111] bg-[var(--surface-muted)] px-1.5 py-0.5 font-bold">
+            <span className="rounded-full border border-[#141414] bg-[var(--surface-muted)] px-2 py-0.5 font-bold">
               Wallet USD
             </span>
           )}
@@ -108,7 +108,7 @@ export function AdminPositionDetails({
               href={etherscanTxUrl(thesis.swap_tx_hash)}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-0.5 border border-[#111111] bg-[var(--sky)] px-1.5 py-0.5 font-bold underline"
+              className="inline-flex items-center gap-0.5 rounded-full border border-[#141414] bg-[var(--sky-soft)] px-2 py-0.5 font-bold underline"
             >
               Uniswap
               <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
@@ -119,7 +119,7 @@ export function AdminPositionDetails({
               href={etherscanTxUrl(thesis.position_tx_hash)}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-0.5 border border-[#111111] bg-[var(--bloom)] px-1.5 py-0.5 font-bold underline"
+              className="inline-flex items-center gap-0.5 rounded-full border border-[#141414] bg-[var(--bloom-soft)] px-2 py-0.5 font-bold underline"
             >
               OpenPos
               <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
@@ -130,7 +130,7 @@ export function AdminPositionDetails({
         {settleBanner && (
           <div
             aria-live="polite"
-            className="flex flex-wrap items-center justify-between gap-2 border-2 border-[#111111] bg-[var(--bloom-soft)] px-2.5 py-2 font-bold"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] px-3 py-2 font-bold"
           >
             <span className="inline-flex items-center gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -144,7 +144,7 @@ export function AdminPositionDetails({
                   href={etherscanTxUrl(settleBanner.settlementTxHash)}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 border border-[#111111] bg-white px-1.5 py-0.5 underline"
+                  className="inline-flex items-center gap-0.5 rounded-full border border-[#141414] bg-[var(--surface)] px-2 py-0.5 underline"
                 >
                   Tx {truncateHex(settleBanner.settlementTxHash)}
                   <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
@@ -155,7 +155,7 @@ export function AdminPositionDetails({
                   href={etherscanTxUrl(settleBanner.reputationTxHash)}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 border border-[#111111] bg-[var(--solar)] px-1.5 py-0.5 underline"
+                  className="inline-flex items-center gap-0.5 rounded-full border border-[#141414] bg-[var(--solar)] px-2 py-0.5 underline"
                 >
                   ERC-8004
                   <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
@@ -168,14 +168,14 @@ export function AdminPositionDetails({
         {errorMsg && (
           <div
             role="alert"
-            className="border-2 border-[#111111] bg-[var(--doom-soft)] px-2.5 py-2 font-bold text-[#7f1d1d]"
+            className="rounded-xl border-2 border-[#141414] bg-[var(--doom-soft)] px-3 py-2 font-bold text-[#7f1d1d]"
           >
             {errorMsg}
           </div>
         )}
 
         {legs.length === 0 ? (
-          <p className="border border-dashed border-[#111111] bg-[var(--surface-muted)] p-2.5 font-medium text-[var(--ink-muted)]">
+          <p className="rounded-xl border border-dashed border-[#141414] bg-[var(--surface-muted)] p-2.5 font-medium text-[var(--ink-muted)]">
             No underlying market legs recorded for this conviction.
           </p>
         ) : (
@@ -193,7 +193,7 @@ export function AdminPositionDetails({
               return (
                 <li
                   key={pos.id}
-                  className="space-y-2 border-2 border-[#111111] bg-[var(--surface-muted)] p-2.5"
+                  className="space-y-2 rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/60 p-3"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <a
@@ -220,7 +220,7 @@ export function AdminPositionDetails({
                       {formatUsd(collateral)} ({shares.toFixed(2)} sh)
                     </span>
                     <span
-                      className={`border border-[#111111] px-1.5 py-0.5 font-bold ${
+                      className={`rounded-full border border-[#141414] px-2 py-0.5 font-bold ${
                         pnl >= 0 ? 'bg-[var(--bloom-soft)]' : 'bg-[var(--doom-soft)]'
                       }`}
                     >
@@ -234,7 +234,7 @@ export function AdminPositionDetails({
                         type="button"
                         onClick={() => handleSettle(pos, 'auto')}
                         disabled={isSettling}
-                        className="cursor-pointer border-2 border-[#111111] bg-[var(--solar)] px-2 py-1 text-xs font-bold shadow-[2px_2px_0_#111111] disabled:opacity-50"
+                        className="cursor-pointer rounded-full border-2 border-[#141414] bg-[var(--solar)] px-2.5 py-1 text-xs font-bold shadow-[2px_2px_0_#141414] disabled:opacity-50"
                       >
                         {isSettling ? (
                           <Loader2 className="mr-1 inline h-3 w-3 animate-spin" aria-hidden="true" />
@@ -247,7 +247,7 @@ export function AdminPositionDetails({
                         type="button"
                         onClick={() => handleSettle(pos, 'win')}
                         disabled={isSettling}
-                        className="cursor-pointer border-2 border-[#111111] bg-[var(--bloom)] px-2 py-1 text-xs font-bold disabled:opacity-50"
+                        className="cursor-pointer rounded-full border-2 border-[#141414] bg-[var(--bloom)] px-2.5 py-1 text-xs font-bold disabled:opacity-50"
                       >
                         Win
                       </button>
@@ -255,7 +255,7 @@ export function AdminPositionDetails({
                         type="button"
                         onClick={() => handleSettle(pos, 'lose')}
                         disabled={isSettling}
-                        className="cursor-pointer border-2 border-[#111111] bg-[var(--doom)] px-2 py-1 text-xs font-bold disabled:opacity-50"
+                        className="cursor-pointer rounded-full border-2 border-[#141414] bg-[var(--doom)] px-2.5 py-1 text-xs font-bold disabled:opacity-50"
                       >
                         Lose
                       </button>

@@ -83,11 +83,14 @@ const ADMIN_STORAGE_KEY = 'doomorbloom_admin_mode';
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
-  const { address, isConnected } = useConnection();
+  const { address, isConnected, status } = useConnection();
   const { mutateAsync: signMessageAsync } = useSignMessage();
-  const siweInFlightRef = useRef<Promise<string> | null>(null);
+  const siweInFlightRef = useRef<{ address: string; promise: Promise<string> } | null>(null);
+  const autoPromptedAddressesRef = useRef<Set<string>>(new Set());
   const addressRef = useRef<string | undefined>(address);
   addressRef.current = address;
+  const isConnectedRef = useRef(isConnected);
+  isConnectedRef.current = isConnected;
   const walletLoadedRef = useRef(false);
 
   const [adminMode, setAdminModeState] = useState(false);
@@ -224,27 +227,63 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       return stored.token;
     }
 
-    if (siweInFlightRef.current) {
-      return siweInFlightRef.current;
+    const targetAddress = address;
+    const targetNormalized = targetAddress.toLowerCase();
+    if (siweInFlightRef.current?.address === targetNormalized) {
+      return siweInFlightRef.current.promise;
     }
 
     setIsSigningIn(true);
     const promise = authenticateWithSiwe({
-      address,
-      signMessageAsync: ({ message }) => signMessageAsync({ message }),
+      address: targetAddress,
+      signMessageAsync: ({ message }) =>
+        signMessageAsync({ account: targetAddress, message }),
     })
       .then((session) => {
-        setSiweToken(session.token);
+        if (
+          isConnectedRef.current &&
+          addressRef.current?.toLowerCase() === targetNormalized
+        ) {
+          setSiweToken(session.token);
+        }
         return session.token;
       })
       .finally(() => {
-        setIsSigningIn(false);
-        siweInFlightRef.current = null;
+        if (siweInFlightRef.current?.promise === promise) {
+          siweInFlightRef.current = null;
+          setIsSigningIn(false);
+        }
       });
 
-    siweInFlightRef.current = promise;
+    siweInFlightRef.current = { address: targetNormalized, promise };
     return promise;
   }, [address, isConnected, signMessageAsync]);
+
+  useEffect(() => {
+    if (status === 'disconnected') {
+      autoPromptedAddressesRef.current.clear();
+      siweInFlightRef.current = null;
+      setIsSigningIn(false);
+      return;
+    }
+
+    if (status !== 'connected' || !address) {
+      return;
+    }
+
+    const normalizedAddress = address.toLowerCase();
+    if (getStoredSiweSession(address)) {
+      autoPromptedAddressesRef.current.add(normalizedAddress);
+      return;
+    }
+
+    if (autoPromptedAddressesRef.current.has(normalizedAddress)) {
+      return;
+    }
+
+    autoPromptedAddressesRef.current.add(normalizedAddress);
+    void ensureSiweSession().catch(() => undefined);
+  }, [address, ensureSiweSession, status]);
 
   const signOutSiwe = useCallback(() => {
     clearStoredSiweSession(address);

@@ -8,17 +8,15 @@ import {
   CheckCircle2,
   Compass,
   Globe,
+  Loader2,
   LogOut,
-  Menu,
   Shield,
-  ShieldAlert,
   SlidersHorizontal,
   Wallet,
-  X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { formatEther } from 'viem';
 import {
   useBalance,
@@ -30,20 +28,18 @@ import {
 } from 'wagmi';
 import { sepolia } from 'wagmi/chains';
 import { useAppState } from '@/components/AppContext';
+import { BrandDuoAvatar, DaisyDoodle } from '@/components/Mascots';
 import { etherscanAddressUrl, formatUsd, truncateHex } from '@/lib/format';
 import { isActiveConvictionLifecycle, summarizeConviction } from '@/lib/positions';
 
 interface NavItem {
   href: string;
   label: string;
-  description: string;
   badge?: string;
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const drawerRef = useRef<HTMLDialogElement | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const {
     adminMode,
@@ -55,7 +51,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     walletSummary,
     siweToken,
     isSigningIn,
-    ensureSiweSession,
     signOutSiwe,
   } = useAppState();
 
@@ -81,63 +76,24 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [address, isConnected, positions, theses]);
 
   const userNav: NavItem[] = [
-    {
-      href: '/',
-      label: 'Invest',
-      description: 'Back a topic in $',
-    },
+    { href: '/', label: 'Invest' },
     {
       href: '/positions',
       label: 'Positions',
-      description: 'Your topics & P&L',
       badge: openPositionsCount > 0 ? String(openPositionsCount) : undefined,
     },
     {
       href: '/wallet',
       label: 'Wallet',
-      description: 'Deposit, limits & withdraw',
       badge: isConnected && walletSummary ? formatUsd(walletSummary.availableUsd) : undefined,
     },
   ];
 
   const adminNav: NavItem[] = [
-    {
-      href: '/agents',
-      label: 'Agent Brain',
-      description: 'Live 4-agent logs',
-    },
-    {
-      href: '/guardrails',
-      label: 'Guardrails',
-      description: 'Bloxchain security',
-    },
-    {
-      href: '/explorer',
-      label: 'ENSv2 & x402',
-      description: 'Identity & paywall',
-    },
+    { href: '/agents', label: 'Agent Brain' },
+    { href: '/guardrails', label: 'Guardrails' },
+    { href: '/explorer', label: 'ENSv2 & x402' },
   ];
-
-  const openDrawer = () => {
-    const dialog = drawerRef.current;
-    if (!dialog) return;
-    if (!dialog.open) {
-      dialog.showModal();
-      setDrawerOpen(true);
-    }
-  };
-
-  const closeDrawer = () => {
-    const dialog = drawerRef.current;
-    if (dialog?.open) {
-      dialog.close();
-    }
-    setDrawerOpen(false);
-  };
-
-  useEffect(() => {
-    closeDrawer();
-  }, [pathname]);
 
   const handleConnect = async () => {
     const injectedConnector = connectors[0];
@@ -154,348 +110,248 @@ export function AppShell({ children }: { children: ReactNode }) {
     switch (href) {
       case '/':
         return <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />;
-      case '/wallet':
-        return <Wallet className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case '/positions':
         return <Briefcase className="h-4 w-4 shrink-0" aria-hidden="true" />;
+      case '/wallet':
+        return <Wallet className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case '/agents':
-        return <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />;
+        return <Bot className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
       case '/guardrails':
-        return <Shield className="h-4 w-4 shrink-0" aria-hidden="true" />;
+        return <Shield className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
       default:
-        return <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />;
+        return <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
     }
   };
 
-  const renderSidebarInner = (isMobileDrawer = false) => (
-    <div className="flex h-full flex-col justify-between gap-6 p-4">
-      <div className="space-y-6">
-        {/* Brand */}
-        <div className="flex items-start justify-between gap-2 border-b-3 border-[#111111] pb-4">
-          <Link href="/" className="group block no-underline">
-            <div className="flex items-center gap-1.5">
-              <span className="nb-badge bg-[var(--doom)]">DOOM</span>
-              <span className="font-mono text-[11px] font-bold">OR</span>
-              <span className="nb-badge bg-[var(--bloom)]">BLOOM</span>
-            </div>
-            <p className="mt-2 text-xs font-bold uppercase tracking-wide text-[var(--ink-muted)]">
-              Conviction Markets
-            </p>
+  return (
+    <div className="flex min-h-screen flex-col">
+      {/* Compact Single-Row Top Header */}
+      <header className="sticky top-0 z-30 border-b-[2.5px] border-[#141414] bg-[var(--bg-canvas)]">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2.5 px-4 py-2.5 sm:gap-3 sm:px-6">
+          {/* Brand */}
+          <Link
+            href="/"
+            className="group flex shrink-0 items-center gap-2 no-underline sm:gap-2.5"
+          >
+            <BrandDuoAvatar className="h-8 w-8 shrink-0 transition-transform group-hover:rotate-[-4deg] sm:h-9 sm:w-9" />
+            <span className="font-display flex items-center gap-1 text-base font-extrabold tracking-tight text-[var(--ink)] sm:text-xl">
+              <span>DoomOrBloom</span>
+              <DaisyDoodle className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+            </span>
           </Link>
 
-          {isMobileDrawer && (
-            <button
-              type="button"
-              onClick={closeDrawer}
-              aria-label="Close navigation menu"
-              className="flex h-10 w-10 cursor-pointer items-center justify-center border-2 border-[#111111] bg-white shadow-[2px_2px_0_#111111]"
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-
-        {/* Consumer Routes */}
-        <nav aria-label={isMobileDrawer ? 'Mobile navigation' : 'Primary navigation'}>
-          <div className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-            App
-          </div>
-          <ul className="space-y-2">
-            {userNav.map((item) => {
-              const current = pathname === item.href;
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    aria-current={current ? 'page' : undefined}
-                    className={`nb-nav-link flex items-center justify-between gap-3 border-3 border-[#111111] px-3.5 py-2.5 transition-transform ${
-                      current
-                        ? 'bg-[var(--solar)] shadow-[4px_4px_0_#111111]'
-                        : 'bg-white hover:-translate-x-0.5 hover:-translate-y-0.5 hover:bg-[var(--surface-muted)] hover:shadow-[3px_3px_0_#111111]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
+          {/* Primary Navigation (inline dark pill rail on desktop, floating bottom dock on mobile) */}
+          <nav
+            aria-label="Primary"
+            className="fixed inset-x-4 bottom-3 z-40 flex justify-center md:static md:inset-auto"
+          >
+            <ul className="flex w-full max-w-sm items-center justify-between gap-1 rounded-full border-[2.5px] border-[#141414] bg-[var(--nav-dark)] p-1 shadow-[4px_4px_0_#141414] md:w-auto md:max-w-none md:justify-start md:shadow-[3px_3px_0_#141414]">
+              {userNav.map((item) => {
+                const current = pathname === item.href;
+                return (
+                  <li key={item.href} className="flex-1 md:flex-initial">
+                    <Link
+                      href={item.href}
+                      aria-current={current ? 'page' : undefined}
+                      className={`nb-nav-pill flex min-h-[40px] items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold no-underline transition-colors sm:px-4 sm:text-sm ${
+                        current
+                          ? 'border-2 border-[#141414] bg-[var(--surface)] text-[var(--ink)]'
+                          : 'border-2 border-transparent text-[#FAF2E4] hover:bg-white/12'
+                      }`}
+                    >
                       {renderNavIcon(item.href)}
-                      <div>
-                        <div className="text-sm font-bold leading-tight">{item.label}</div>
-                        <div className="text-[11px] font-medium text-[var(--ink-muted)]">
-                          {item.description}
-                        </div>
-                      </div>
-                    </div>
-                    {item.badge && (
-                      <span className="nb-badge bg-white font-mono">{item.badge}</span>
+                      <span>{item.label}</span>
+                      {item.badge && (
+                        <span
+                          className={`rounded-full border-[1.5px] border-[#141414] px-1.5 py-0.5 text-[10px] font-extrabold leading-none tabular-nums ${
+                            item.href === '/wallet'
+                              ? 'bg-[var(--bloom)] text-[var(--ink)]'
+                              : 'bg-[var(--solar)] text-[var(--ink)]'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+
+          {/* Right Wallet & Mode Controls */}
+          <div className="flex shrink-0 items-center gap-2">
+            {!isConnected ? (
+              <button
+                type="button"
+                onClick={handleConnect}
+                disabled={isConnecting}
+                className="nb-btn bg-[var(--solar)] px-3.5 text-xs sm:text-sm"
+              >
+                <Wallet className="h-4 w-4" aria-hidden="true" />
+                <span>{isConnecting ? 'Connecting…' : 'Connect'}</span>
+              </button>
+            ) : chainId !== sepolia.id ? (
+              <button
+                type="button"
+                onClick={() => switchChainAsync({ chainId: sepolia.id })}
+                className="nb-btn bg-[var(--doom)] px-3.5 text-xs sm:text-sm"
+              >
+                Switch Sepolia
+              </button>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <Link
+                  href="/wallet"
+                  className={`hidden items-center gap-1.5 rounded-full border-2 border-[#141414] px-3 py-1.5 text-xs font-bold tabular-nums no-underline shadow-[2px_2px_0_#141414] sm:inline-flex ${
+                    (walletSummary?.availableUsd ?? 0) > 0
+                      ? 'bg-[var(--bloom)]'
+                      : 'bg-[var(--solar)]'
+                  }`}
+                >
+                  <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{walletSummary ? formatUsd(walletSummary.availableUsd) : '$0.00'}</span>
+                </Link>
+
+                {siweToken ? (
+                  <span
+                    title="Signed in for 0-popup betting"
+                    className="hidden items-center gap-1 rounded-full border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-1.5 text-[11px] font-bold md:inline-flex"
+                  >
+                    <CheckCircle2 className="h-3 w-3 text-[#15803d]" aria-hidden="true" />
+                    <span>{truncateHex(address, 5, 4)}</span>
+                    {walletEthBal && (
+                      <span className="border-s border-[#141414]/25 ps-1.5 font-mono text-[10px] text-[var(--ink-muted)]">
+                        {Number(formatEther(walletEthBal.value)).toFixed(2)} ETH
+                      </span>
                     )}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+                  </span>
+                ) : isSigningIn ? (
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#141414] bg-[var(--sky)] px-2.5 py-1.5 text-[11px] font-bold"
+                  >
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                    <span className="hidden sm:inline">Signing in…</span>
+                  </span>
+                ) : (
+                  <span className="hidden rounded-full border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-1.5 font-mono text-[11px] font-bold md:inline-flex">
+                    {truncateHex(address, 5, 4)}
+                  </span>
+                )}
 
-          {/* Admin / Hackathon Routes */}
-          {adminMode && (
-            <div className="mt-6 border-t-2 border-dashed border-[#111111] pt-4">
-              <div className="mb-2 flex items-center justify-between px-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                  Admin &amp; Protocol
-                </span>
-                <span className="border border-[#111111] bg-[var(--solar)] px-1.5 py-0.5 font-mono text-[10px] font-bold">
-                  DEMO
-                </span>
+                <button
+                  type="button"
+                  onClick={handleDisconnect}
+                  aria-label="Disconnect wallet"
+                  title="Disconnect wallet"
+                  className="nb-icon-btn bg-[var(--surface)] hover:bg-[var(--doom-soft)]"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                </button>
               </div>
-              <ul className="space-y-2">
-                {adminNav.map((item) => {
-                  const current = pathname === item.href;
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        aria-current={current ? 'page' : undefined}
-                        className={`nb-nav-link flex items-center gap-2.5 border-3 border-[#111111] px-3.5 py-2.5 transition-transform ${
-                          current
-                            ? 'bg-[var(--sky)] shadow-[4px_4px_0_#111111]'
-                            : 'bg-white hover:-translate-x-0.5 hover:-translate-y-0.5 hover:bg-[var(--surface-muted)] hover:shadow-[3px_3px_0_#111111]'
-                        }`}
-                      >
-                        {renderNavIcon(item.href)}
-                        <div>
-                          <div className="text-sm font-bold leading-tight">{item.label}</div>
-                          <div className="text-[11px] font-medium text-[var(--ink-muted)]">
-                            {item.description}
-                          </div>
-                        </div>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-        </nav>
-      </div>
+            )}
 
-      {/* Sidebar Bottom: Admin Mode Toggle */}
-      <div className="space-y-3 border-t-3 border-[#111111] pt-4">
-        <div
-          className={`border-3 border-[#111111] p-3 shadow-[3px_3px_0_#111111] ${
-            adminMode ? 'bg-[var(--solar)]' : 'bg-[var(--surface-muted)]'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <div>
-                <div className="text-xs font-bold uppercase tracking-wide">Admin Mode</div>
-                <div className="text-[11px] font-medium text-[var(--ink-muted)]">
-                  {adminMode ? 'Hackathon tools active' : 'Consumer mode'}
-                </div>
-              </div>
-            </div>
             <button
               type="button"
               role="switch"
               aria-checked={adminMode}
               aria-label="Toggle Admin Mode"
+              title={adminMode ? 'Admin Mode On' : 'Admin Mode Off'}
               onClick={toggleAdminMode}
-              className={`relative inline-flex h-7 w-13 shrink-0 cursor-pointer items-center border-2 border-[#111111] transition-colors ${
-                adminMode ? 'bg-[#111111]' : 'bg-white'
+              className={`nb-icon-btn px-2.5 ${
+                adminMode
+                  ? 'bg-[var(--lilac)]'
+                  : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
               }`}
             >
-              <span
-                className={`inline-block h-4.5 w-4.5 border-2 border-[#111111] transition-transform ${
-                  adminMode
-                    ? 'translate-x-6 bg-[var(--bloom)]'
-                    : 'translate-x-1 bg-[var(--surface-muted)]'
-                }`}
-              />
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              <span className="sr-only">Admin Mode</span>
             </button>
           </div>
         </div>
+      </header>
 
-        {adminMode && health?.ok && (
-          <div className="border-2 border-[#111111] bg-white px-3 py-2 font-mono text-[11px]">
-            <div className="font-bold">Sepolia Block #{health.blockNumber}</div>
-            {health.bloxchainAccount && (
-              <a
-                href={etherscanAddressUrl(health.bloxchainAccount)}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-0.5 inline-flex items-center gap-1 underline"
-              >
-                Vault {truncateHex(health.bloxchainAccount, 6, 4)}
-                <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-              </a>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-
-  return (
-    <div className="min-h-screen lg:flex">
-      {/* Desktop Persistent Sidebar */}
-      <aside className="hidden w-72 shrink-0 border-r-3 border-[#111111] bg-white lg:sticky lg:top-0 lg:block lg:h-screen lg:overflow-y-auto">
-        {renderSidebarInner(false)}
-      </aside>
-
-      {/* Mobile Navigation Drawer (<dialog>) */}
-      <dialog
-        ref={drawerRef}
-        aria-label="Navigation menu"
-        onCancel={() => setDrawerOpen(false)}
-        onClick={(e) => {
-          if (e.target === drawerRef.current) closeDrawer();
-        }}
-        className="m-0 h-full max-h-none w-[min(20rem,86vw)] max-w-none border-r-3 border-[#111111] bg-white p-0 backdrop:bg-black/45"
-      >
-        {renderSidebarInner(true)}
-      </dialog>
-
-      {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Clean Top Header Bar */}
-        <header className="sticky top-0 z-20 border-b-3 border-[#111111] bg-[var(--bg-canvas)]/95 px-4 py-3 backdrop-blur-xs sm:px-6">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={openDrawer}
-                aria-label="Open navigation menu"
-                aria-expanded={drawerOpen}
-                className="flex h-11 w-11 cursor-pointer items-center justify-center border-3 border-[#111111] bg-white shadow-[3px_3px_0_#111111] lg:hidden"
-              >
-                <Menu className="h-5 w-5" aria-hidden="true" />
-              </button>
-
-              <Link href="/" className="font-bold tracking-tight no-underline lg:hidden">
-                DoomOrBloom
-              </Link>
-
-              <span className="nb-badge bg-white">
-                <span className="h-2 w-2 rounded-full bg-[#16a34a]" aria-hidden="true" />
-                Sepolia Testnet
-              </span>
-
-              {adminMode && (
-                <span className="nb-badge bg-[var(--solar)]">
-                  <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                  Admin Mode
-                </span>
-              )}
-            </div>
-
-            {/* Wallet Controls */}
-            <div className="flex flex-wrap items-center gap-2">
-              {!isConnected ? (
-                <button
-                  type="button"
-                  onClick={handleConnect}
-                  disabled={isConnecting}
-                  className="nb-btn bg-[var(--solar)] text-sm"
-                >
-                  <Wallet className="h-4 w-4" aria-hidden="true" />
-                  {isConnecting ? 'Connecting…' : 'Connect Wallet'}
-                </button>
-              ) : chainId !== sepolia.id ? (
-                <button
-                  type="button"
-                  onClick={() => switchChainAsync({ chainId: sepolia.id })}
-                  className="nb-btn bg-[var(--doom)] text-sm"
-                >
-                  Switch to Sepolia
-                </button>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
+      {/* Optional Non-Sticky Admin Strip (only when Admin Mode enabled) */}
+      {adminMode && (
+        <div className="border-b-2 border-[#141414] bg-[var(--lilac-soft)]">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
+            <nav aria-label="Admin" className="flex flex-wrap items-center gap-1.5">
+              <span className="nb-badge bg-[var(--lilac)] text-[10px] uppercase">Admin</span>
+              {adminNav.map((item) => {
+                const current = pathname === item.href;
+                return (
                   <Link
-                    href="/wallet"
-                    className={`nb-card-sm flex items-center gap-1.5 px-3 py-2 font-mono text-xs font-bold no-underline transition-transform hover:-translate-y-0.5 ${
-                      (walletSummary?.availableUsd ?? 0) > 0
-                        ? 'bg-[var(--bloom-soft)]'
-                        : 'bg-[var(--solar)]'
+                    key={item.href}
+                    href={item.href}
+                    aria-current={current ? 'page' : undefined}
+                    className={`inline-flex items-center gap-1.5 rounded-full border-2 border-[#141414] px-3 py-1 text-xs font-bold no-underline transition-colors ${
+                      current
+                        ? 'bg-[var(--solar)] shadow-[2px_2px_0_#141414]'
+                        : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
                     }`}
                   >
-                    <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>
-                      {walletSummary ? formatUsd(walletSummary.availableUsd) : '$0.00'}
-                    </span>
+                    {renderNavIcon(item.href)}
+                    <span>{item.label}</span>
                   </Link>
+                );
+              })}
+            </nav>
 
-                  {!siweToken ? (
-                    <button
-                      type="button"
-                      onClick={() => void ensureSiweSession().catch(() => undefined)}
-                      disabled={isSigningIn}
-                      className="flex h-10 cursor-pointer items-center gap-1.5 border-3 border-[#111111] bg-[var(--sky)] px-2.5 text-xs font-bold shadow-[3px_3px_0_#111111] hover:bg-[var(--solar)]"
-                    >
-                      {isSigningIn ? 'Signing in…' : 'Sign In (1-Click)'}
-                    </button>
-                  ) : (
-                    <span
-                      title="Signed in for 0-popup betting"
-                      className="hidden items-center gap-1 border-2 border-[#111111] bg-white px-2 py-1 font-mono text-[11px] font-bold sm:inline-flex"
-                    >
-                      <CheckCircle2 className="h-3 w-3 text-[#16a34a]" aria-hidden="true" />
-                      Active
-                    </span>
-                  )}
-
-                  <div className="nb-card-sm flex items-center gap-2 bg-white px-3 py-2 font-mono text-xs font-bold">
-                    <span>{truncateHex(address, 6, 4)}</span>
-                    {walletEthBal && (
-                      <span className="hidden border-l-2 border-[#111111] pl-2 md:inline">
-                        {Number(formatEther(walletEthBal.value)).toFixed(3)} ETH
-                      </span>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleDisconnect}
-                    aria-label="Disconnect wallet"
-                    className="flex h-10 cursor-pointer items-center gap-1.5 border-3 border-[#111111] bg-white px-2.5 text-xs font-bold shadow-[3px_3px_0_#111111] hover:bg-[var(--surface-muted)]"
+            {health?.ok && (
+              <div className="flex items-center gap-2 font-mono text-[11px] font-bold">
+                <span className="rounded-full border border-[#141414] bg-[var(--surface)] px-2 py-0.5">
+                  Sepolia #{health.blockNumber}
+                </span>
+                {health.bloxchainAccount && (
+                  <a
+                    href={etherscanAddressUrl(health.bloxchainAccount)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-0.5 underline"
                   >
-                    <LogOut className="h-4 w-4" aria-hidden="true" />
-                    <span className="hidden sm:inline">Disconnect</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </header>
-
-        {/* Sync Warning if Supabase fails */}
-        {snapshotError && (
-          <div className="mx-auto mt-4 w-full max-w-6xl px-4 sm:px-6">
-            <div
-              role="alert"
-              className="border-3 border-[#111111] bg-[var(--doom-soft)] px-4 py-2.5 text-sm font-bold text-[#7f1d1d]"
-            >
-              Sync warning: {snapshotError}
-            </div>
-          </div>
-        )}
-
-        {/* Main Page Outlet */}
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:py-8"
-        >
-          {children}
-        </main>
-
-        <footer className="border-t-2 border-[#111111]/20 px-4 py-4 text-xs font-medium text-[var(--ink-muted)] sm:px-6">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
-            <span>DoomOrBloom · Conviction Markets on Ethereum Sepolia</span>
-            {adminMode && (
-              <span className="font-mono">
-                ENSv2: {SEPOLIA_ADDRESSES.ensv2.domain} · Bloxchain + Uniswap + Polymarket Gamma
-              </span>
+                    Vault {truncateHex(health.bloxchainAccount, 6, 4)}
+                    <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                )}
+              </div>
             )}
           </div>
-        </footer>
-      </div>
+        </div>
+      )}
+
+      {/* Sync Warning if Supabase fails */}
+      {snapshotError && (
+        <div className="mx-auto mt-4 w-full max-w-5xl px-4 sm:px-6">
+          <div
+            role="alert"
+            className="rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] px-4 py-2.5 text-sm font-bold text-[#7f1d1d]"
+          >
+            Sync warning: {snapshotError}
+          </div>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto w-full max-w-5xl flex-1 px-4 pt-5 pb-24 sm:px-6 md:py-7"
+      >
+        {children}
+      </main>
+
+      <footer className="border-t-2 border-[#141414]/15 px-4 py-3 pb-24 text-xs font-semibold text-[var(--ink-muted)] sm:px-6 md:pb-4">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
+          <span>DoomOrBloom · Sepolia Conviction Markets</span>
+          {adminMode && (
+            <span className="font-mono text-[11px]">
+              ENSv2: {SEPOLIA_ADDRESSES.ensv2.domain} · Bloxchain + Uniswap + Polymarket
+            </span>
+          )}
+        </div>
+      </footer>
     </div>
   );
 }

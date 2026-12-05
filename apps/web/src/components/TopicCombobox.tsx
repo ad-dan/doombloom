@@ -34,11 +34,11 @@ const CATEGORY_COLORS: Record<TopicCategory, string> = {
   Macro: 'bg-[var(--solar)]',
   Crypto: 'bg-[var(--lilac)]',
   'Tech & AI': 'bg-[var(--sky)]',
-  Politics: 'bg-[#fde68a]',
-  Geopolitics: 'bg-[#fecaca]',
-  Business: 'bg-[#d9f99d]',
-  Culture: 'bg-[#fbcfe8]',
-  Sports: 'bg-[#fed7aa]',
+  Politics: 'bg-[var(--peach)]',
+  Geopolitics: 'bg-[var(--doom-soft)]',
+  Business: 'bg-[var(--bloom-soft)]',
+  Culture: 'bg-[var(--pink)]',
+  Sports: 'bg-[var(--peach-soft)]',
   Markets: 'bg-[var(--surface-muted)]',
 };
 
@@ -107,7 +107,6 @@ export function TopicCombobox({
   const showCustomOption = filterActive && trimmedValue.length >= 2 && !hasExactMatch;
   const totalSelectableCount = filteredTopics.length + (showCustomOption ? 1 : 0);
 
-  // Determine viewport-aware placement (flip above if too close to bottom edge)
   useEffect(() => {
     if (!isOpen) return;
     const updatePlacement = () => {
@@ -122,7 +121,6 @@ export function TopicCombobox({
     return () => window.removeEventListener('resize', updatePlacement);
   }, [isOpen]);
 
-  // Close on outside pointer down
   useEffect(() => {
     if (!isOpen) return;
     const handlePointerDown = (e: PointerEvent) => {
@@ -136,7 +134,6 @@ export function TopicCombobox({
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [isOpen]);
 
-  // Scroll highlighted option into view during keyboard navigation
   useEffect(() => {
     if (!isOpen || activeIndex < 0) return;
     optionRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' });
@@ -196,7 +193,6 @@ export function TopicCombobox({
     }
 
     if (e.key === 'Enter' && isOpen) {
-      // IME safety (modern-web-guidance: ime-safe-enter-submit)
       if (e.nativeEvent.isComposing) return;
       if (
         lastCompositionEndRef.current !== null &&
@@ -239,15 +235,15 @@ export function TopicCombobox({
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor="thesis-topic" className="block text-sm font-bold">
-          What&apos;s your conviction about? <span aria-hidden="true">*</span>
+        <label htmlFor="thesis-topic" className="font-display text-sm font-bold tracking-tight">
+          1. Pick a topic <span aria-hidden="true">*</span>
         </label>
 
-        <div className="flex items-center gap-2 text-[11px] font-medium text-[var(--ink-muted)]">
-          <span>
+        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-muted)]">
+          <span className="rounded-full border-[1.5px] border-[#141414] bg-[var(--surface-muted)] px-2.5 py-0.5 tabular-nums">
             {isLoading
-              ? 'Scanning Polymarket…'
-              : `${topics.length} live topics${updatedAt ? ` · ${formatTimeAgo(updatedAt)}` : ''}`}
+              ? 'Scanning…'
+              : `${topics.length} live${updatedAt ? ` · ${formatTimeAgo(updatedAt)}` : ''}`}
           </span>
           <button
             type="button"
@@ -257,27 +253,22 @@ export function TopicCombobox({
             title={
               source === 'llm+gamma'
                 ? 'Topics analyzed from Polymarket markets with AI'
-                : 'Topics analyzed from active Polymarket markets'
+                : 'Refresh live Polymarket topics'
             }
-            className="inline-flex min-h-[28px] cursor-pointer items-center gap-1 border-2 border-[#111111] bg-white px-2 py-0.5 text-[11px] font-bold text-[var(--ink)] hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--solar)] disabled:cursor-not-allowed disabled:opacity-60"
           >
             <RefreshCw
               className={`h-3 w-3 ${isRefreshing ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
-            <span>{isRefreshing ? 'Updating…' : 'Refresh'}</span>
           </button>
         </div>
       </div>
 
-      <p id="topic-hint" className="mt-0.5 text-xs text-[var(--ink-muted)]">
-        Pick from the live Polymarket dropdown, filter by typing, or click a top-5 trend below.
-      </p>
-
-      {/* Dropdown Input (Editable ARIA Combobox) */}
+      {/* Editable ARIA Combobox */}
       <div ref={wrapperRef} onBlur={handleWrapperBlur} className="relative mt-2">
         <div
-          className={`flex items-stretch border-3 border-[#111111] bg-white shadow-[3px_3px_0_#111111] ${
+          className={`flex items-stretch overflow-hidden rounded-[18px] border-[2.5px] border-[#141414] bg-[var(--surface)] shadow-[3px_3px_0_#141414] ${
             invalid ? 'border-[#b91c1c] bg-[#fff1f2]' : ''
           }`}
         >
@@ -314,9 +305,9 @@ export function TopicCombobox({
             onCompositionEnd={handleCompositionEnd}
             onKeyDown={handleKeyDown}
             aria-invalid={invalid ? 'true' : 'false'}
-            aria-describedby={invalid ? 'topic-hint topic-error' : 'topic-hint'}
-            placeholder="Select or type a Polymarket topic (e.g. Fed Rates, Bitcoin)"
-            className="min-h-[46px] min-w-0 flex-1 bg-transparent px-3.5 py-2.5 text-base font-medium text-[var(--ink)] placeholder:text-[#52525b] focus:outline-none"
+            aria-describedby={invalid ? 'topic-error' : undefined}
+            placeholder="Search or type a topic (e.g. Fed Rates, Bitcoin)"
+            className="min-h-[46px] min-w-0 flex-1 bg-transparent px-4 py-2 text-base font-bold text-[var(--ink)] placeholder:font-medium placeholder:text-[#6b655d] focus:outline-none"
           />
 
           <button
@@ -336,10 +327,10 @@ export function TopicCombobox({
                 inputRef.current?.focus();
               }
             }}
-            className="flex min-h-[46px] min-w-[46px] cursor-pointer items-center justify-center border-l-3 border-[#111111] bg-[var(--surface-muted)] px-3 text-[var(--ink)] hover:bg-[var(--solar)]"
+            className="flex min-h-[46px] min-w-[46px] cursor-pointer items-center justify-center border-s-[2.5px] border-[#141414] bg-[var(--solar-soft)] px-3 text-[var(--ink)] hover:bg-[var(--solar)]"
           >
             <ChevronDown
-              className={`h-5 w-5 transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
+              className={`h-4 w-4 transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
               aria-hidden="true"
             />
           </button>
@@ -351,16 +342,16 @@ export function TopicCombobox({
             id={listboxId}
             role="listbox"
             aria-label="Polymarket conviction topics"
-            className={`absolute inset-x-0 z-40 max-h-[min(19rem,46dvh)] overflow-y-auto border-3 border-[#111111] bg-white shadow-[5px_5px_0_#111111] ${
+            className={`absolute inset-x-0 z-40 max-h-[min(18rem,44dvh)] overflow-y-auto rounded-[20px] border-[2.5px] border-[#141414] bg-[var(--surface)] p-1.5 shadow-[5px_5px_0_#141414] ${
               flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
             }`}
           >
             {filteredTopics.length === 0 && !showCustomOption ? (
-              <div className="px-3.5 py-3 text-xs font-medium text-[var(--ink-muted)]">
-                No matching topics. Keep typing (at least 2 characters) to use a custom topic.
+              <div className="px-3 py-2.5 text-xs font-semibold text-[var(--ink-muted)]">
+                No matching topics. Keep typing (2+ chars) for a custom topic.
               </div>
             ) : (
-              <div className="divide-y-2 divide-[#111111]/15">
+              <div className="space-y-1">
                 {filteredTopics.map((item, idx) => {
                   const isSelected = item.topic.toLowerCase() === normalizedQuery;
                   const isActive = idx === activeIndex;
@@ -379,25 +370,23 @@ export function TopicCombobox({
                       onMouseDown={(e) => e.preventDefault()}
                       onMouseEnter={() => setActiveIndex(idx)}
                       onClick={() => selectTopic(item.topic)}
-                      className={`flex w-full cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors ${
+                      className={`flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left transition-colors ${
                         isActive
                           ? 'bg-[var(--solar)]'
                           : isSelected
                             ? 'bg-[var(--bloom-soft)]'
-                            : 'bg-white hover:bg-[var(--surface-muted)]'
+                            : 'hover:bg-[var(--surface-muted)]'
                       }`}
                     >
                       <span className="inline-flex min-w-0 items-center gap-2">
                         <span className="truncate text-sm font-bold text-[var(--ink)]">
                           {item.topic}
                         </span>
-                        {isSelected && (
-                          <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        )}
+                        {isSelected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                       </span>
 
                       <span
-                        className={`shrink-0 border border-[#111111] px-2 py-0.5 text-[11px] font-bold leading-none ${badgeBg}`}
+                        className={`shrink-0 rounded-full border-[1.5px] border-[#141414] px-2 py-0.5 text-[10px] font-bold leading-none ${badgeBg}`}
                       >
                         {item.category}
                       </span>
@@ -417,7 +406,7 @@ export function TopicCombobox({
                     onMouseDown={(e) => e.preventDefault()}
                     onMouseEnter={() => setActiveIndex(filteredTopics.length)}
                     onClick={() => selectTopic(trimmedValue)}
-                    className={`flex w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-2.5 text-left text-sm font-bold ${
+                    className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm font-bold ${
                       activeIndex === filteredTopics.length
                         ? 'bg-[var(--solar)]'
                         : 'bg-[var(--surface-muted)] hover:bg-[var(--solar)]'
@@ -427,7 +416,7 @@ export function TopicCombobox({
                       <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span className="truncate">&ldquo;{trimmedValue}&rdquo;</span>
                     </span>
-                    <span className="shrink-0 border border-[#111111] bg-white px-2 py-0.5 text-[11px] font-bold leading-none">
+                    <span className="shrink-0 rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-bold leading-none">
                       Custom
                     </span>
                   </button>
@@ -448,8 +437,8 @@ export function TopicCombobox({
         </p>
       )}
 
-      {/* Top 5 Topics Quick-Pick Buttons */}
-      <div className="mt-2.5 flex flex-wrap gap-2" aria-label="Top 5 Polymarket topics">
+      {/* Top 5 Quick-Pick Pill Chips */}
+      <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Trending Polymarket topics">
         {topTopics.slice(0, 5).map((item) => {
           const active = normalizedQuery === item.topic.toLowerCase();
           return (
@@ -458,10 +447,10 @@ export function TopicCombobox({
               type="button"
               aria-pressed={active}
               onClick={() => selectTopic(item.topic)}
-              className={`min-h-[34px] cursor-pointer border-2 border-[#111111] px-2.5 py-1 text-xs font-bold transition-colors ${
+              className={`nb-pill-chip ${
                 active
-                  ? 'bg-[var(--solar)] shadow-[2px_2px_0_#111111]'
-                  : 'bg-white hover:bg-[var(--surface-muted)]'
+                  ? 'bg-[var(--solar)]'
+                  : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
               }`}
             >
               {item.topic}
