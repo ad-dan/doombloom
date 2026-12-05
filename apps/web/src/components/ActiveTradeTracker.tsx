@@ -104,7 +104,7 @@ export function ActiveTradeTracker({
     return (
       <aside
         aria-label="Trading overview"
-        className="nb-card flex h-full flex-col justify-between bg-[var(--lilac-soft)] p-5 sm:p-6"
+        className="nb-card flex flex-col justify-between gap-5 bg-[var(--lilac-soft)] p-5 sm:p-6"
       >
         <div className="flex flex-col items-center text-center">
           <DoomBloomDuoScene />
