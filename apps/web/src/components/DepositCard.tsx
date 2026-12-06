@@ -13,6 +13,7 @@ import {
   DollarSign,
   Loader2,
   Rocket,
+  Sparkles,
   Wallet,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -204,7 +205,7 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
       case 'submitting':
         return 'Opening position…';
       case 'done':
-        return 'Submitted! Opening your position now.';
+        return 'Submitted! Fleet is matching & hedging your conviction.';
       default:
         return null;
     }
@@ -213,7 +214,11 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
   const needsDeposit = isConnected && walletSummary && availableUsd < effectiveMin;
 
   return (
-    <section aria-label="Trade composer" className="nb-card p-5 sm:p-6">
+    <section
+      aria-label="Trade composer"
+      data-conviction={stance}
+      className="nb-card p-5 sm:p-6"
+    >
       {adminMode && (
         <div className="mb-4 flex items-center justify-between rounded-2xl border-2 border-[#141414] bg-[var(--lilac-soft)] px-3.5 py-2 text-xs font-bold">
           <span>MarketSim Contract</span>
@@ -249,20 +254,37 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
           inputRef={topicInputRef}
         />
 
-        {/* Step 2: DOOM vs BLOOM Character Cards */}
+        {/* Step 2: DOOM vs BLOOM Duel Arena */}
         <fieldset className="space-y-2.5">
-          <legend className="font-display text-sm font-bold tracking-tight">
-            2. Doom or Bloom?
-          </legend>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <legend className="font-display text-sm font-extrabold tracking-tight">
+              2. Doom or Bloom?
+            </legend>
+            <span className="text-[11px] font-semibold text-[var(--ink-muted)]">
+              {stance === 'doom'
+                ? 'Bearish · Crash & Risk Hedge'
+                : 'Bullish · Upside & Growth'}
+            </span>
+          </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="relative grid grid-cols-2 gap-3 sm:gap-4">
+            {/* Floating center OR sticker bridging the duel */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-1/2 z-10 hidden -translate-x-1/2 -translate-y-1/2 sm:flex"
+            >
+              <span className="-rotate-6 rounded-full border-[2.5px] border-[#141414] bg-[var(--solar)] px-2.5 py-1 text-[11px] font-extrabold shadow-[3px_3px_0_#141414]">
+                OR
+              </span>
+            </div>
+
             {/* DOOM Card */}
             <label
               htmlFor="stance-doom"
               className={`nb-stance-card items-center px-3 pt-3 pb-3.5 text-center sm:px-4 ${
                 stance === 'doom'
-                  ? 'bg-[var(--doom)] shadow-[4px_4px_0_#141414]'
-                  : 'bg-[var(--doom-soft)]/70 hover:bg-[var(--doom-soft)]'
+                  ? 'bg-[var(--doom)] shadow-[5px_5px_0_#141414] ring-2 ring-[#141414]/15'
+                  : 'bg-[var(--doom-soft)]/65 opacity-80 hover:bg-[var(--doom-soft)] hover:opacity-100'
               }`}
             >
               <input
@@ -282,22 +304,26 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
                 {stance === 'doom' && (
                   <span
                     aria-hidden="true"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#141414] bg-[var(--solar)]"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#141414] bg-[var(--solar)] shadow-[1.5px_1.5px_0_#141414]"
                   >
                     <Check className="h-3.5 w-3.5 stroke-[3]" />
                   </span>
                 )}
               </div>
 
-              <div className={stance === 'doom' ? 'mascot-float mt-1' : 'mt-1'}>
-                <DoomMascot variant="card" className="h-20 w-20 sm:h-24 sm:w-24" />
+              <div className={stance === 'doom' ? 'mascot-float mt-1.5' : 'mt-1.5'}>
+                <DoomMascot
+                  variant="card"
+                  mood={stance === 'doom' ? 'excited' : 'default'}
+                  className="h-20 w-20 sm:h-24 sm:w-24"
+                />
               </div>
 
-              <div className="font-display mt-1 text-xl font-extrabold tracking-tight sm:text-2xl">
+              <div className="font-display mt-1 rounded-full border-2 border-[#141414] bg-[var(--surface)] px-4 py-0.5 text-base font-extrabold tracking-tight shadow-[2px_2px_0_#141414] sm:text-lg">
                 DOOM
               </div>
-              <p className="mt-0.5 text-xs font-semibold text-[var(--ink)]/85">
-                Downside &amp; misses
+              <p className="mt-1.5 text-xs font-bold text-[var(--ink)]/85">
+                Risk &amp; crash hedge
               </p>
             </label>
 
@@ -306,8 +332,8 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
               htmlFor="stance-bloom"
               className={`nb-stance-card items-center px-3 pt-3 pb-3.5 text-center sm:px-4 ${
                 stance === 'bloom'
-                  ? 'bg-[var(--bloom)] shadow-[4px_4px_0_#141414]'
-                  : 'bg-[var(--bloom-soft)]/70 hover:bg-[var(--bloom-soft)]'
+                  ? 'bg-[var(--bloom)] shadow-[5px_5px_0_#141414] ring-2 ring-[#141414]/15'
+                  : 'bg-[var(--bloom-soft)]/65 opacity-80 hover:bg-[var(--bloom-soft)] hover:opacity-100'
               }`}
             >
               <input
@@ -327,32 +353,49 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
                 {stance === 'bloom' && (
                   <span
                     aria-hidden="true"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#141414] bg-[var(--solar)]"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#141414] bg-[var(--solar)] shadow-[1.5px_1.5px_0_#141414]"
                   >
                     <Check className="h-3.5 w-3.5 stroke-[3]" />
                   </span>
                 )}
               </div>
 
-              <div className={stance === 'bloom' ? 'mascot-float mt-1' : 'mt-1'}>
-                <BloomMascot variant="card" className="h-20 w-20 sm:h-24 sm:w-24" />
+              <div className={stance === 'bloom' ? 'mascot-float mt-1.5' : 'mt-1.5'}>
+                <BloomMascot
+                  variant="card"
+                  mood={stance === 'bloom' ? 'excited' : 'default'}
+                  className="h-20 w-20 sm:h-24 sm:w-24"
+                />
               </div>
 
-              <div className="font-display mt-1 text-xl font-extrabold tracking-tight sm:text-2xl">
+              <div className="font-display mt-1 rounded-full border-2 border-[#141414] bg-[var(--surface)] px-4 py-0.5 text-base font-extrabold tracking-tight shadow-[2px_2px_0_#141414] sm:text-lg">
                 BLOOM
               </div>
-              <p className="mt-0.5 text-xs font-semibold text-[var(--ink)]/85">
-                Upside &amp; wins
+              <p className="mt-1.5 text-xs font-bold text-[var(--ink)]/85">
+                Upside &amp; growth
               </p>
             </label>
+          </div>
+
+          <div
+            className={`flex items-center gap-2 rounded-2xl border-2 border-[#141414] px-3 py-2 text-xs font-semibold ${
+              stance === 'doom' ? 'bg-[var(--doom-soft)]/60' : 'bg-[var(--bloom-soft)]/60'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {stance === 'doom'
+                ? `Bloomer & Doomer will hunt downside / hedge outcomes on "${trimmedTopic || 'this topic'}" and filter weak liquidity.`
+                : `Bloomer & Doomer will hunt bullish upside / adoption outcomes on "${trimmedTopic || 'this topic'}" and verify polarity.`}
+            </span>
           </div>
         </fieldset>
 
         {/* Step 3: Amount */}
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor="bet-amount-usd" className="font-display text-sm font-bold tracking-tight">
-              3. Amount (USD) <span aria-hidden="true">*</span>
+            <label htmlFor="bet-amount-usd" className="font-display text-sm font-extrabold tracking-tight">
+              3. Stake amount (USD) <span aria-hidden="true">*</span>
             </label>
 
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
@@ -440,7 +483,7 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
           )}
 
           {needsDeposit && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--solar)] px-3.5 py-2 text-xs font-bold">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--solar)] px-3.5 py-2 text-xs font-bold shadow-[2px_2px_0_#141414]">
               <span>Balance below {formatUsd(effectiveMin)} min bet.</span>
               <Link
                 href="/wallet"
@@ -459,7 +502,7 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
               type="button"
               onClick={handleConnect}
               disabled={isConnecting}
-              className="nb-btn min-h-[52px] w-full bg-[var(--solar)] text-base"
+              className="nb-btn min-h-[54px] w-full bg-[var(--solar)] text-base"
             >
               <Wallet className="h-4 w-4" aria-hidden="true" />
               {isConnecting ? 'Connecting Wallet…' : 'Connect Wallet to Invest'}
@@ -469,7 +512,7 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
               type="button"
               onClick={() => switchChainAsync({ chainId: sepolia.id })}
               disabled={isSwitching}
-              className="nb-btn min-h-[52px] w-full bg-[var(--solar)] text-base"
+              className="nb-btn min-h-[54px] w-full bg-[var(--solar)] text-base"
             >
               <AlertTriangle className="h-4 w-4" aria-hidden="true" />
               {isSwitching ? 'Switching Network…' : 'Switch to Sepolia'}
@@ -478,7 +521,7 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
             <button
               type="submit"
               disabled={isBusy}
-              className={`nb-btn font-display min-h-[52px] w-full text-base ${
+              className={`nb-btn font-display min-h-[54px] w-full text-base ${
                 stance === 'doom' ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
               }`}
             >
@@ -497,11 +540,11 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
         {/* Transaction Feedback */}
         <div aria-live="polite" className="space-y-2">
           {statusLabel && phase === 'done' && (
-            <div className="flex items-center gap-3 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] px-3.5 py-2.5 text-sm font-bold">
+            <div className="nb-pop flex items-center gap-3 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] px-3.5 py-2.5 text-sm font-bold shadow-[2px_2px_0_#141414]">
               {stance === 'doom' ? (
-                <DoomMascot variant="badge" className="h-8 w-8 shrink-0" />
+                <DoomMascot variant="badge" mood="excited" className="h-8 w-8 shrink-0" />
               ) : (
-                <BloomMascot variant="badge" className="h-8 w-8 shrink-0" />
+                <BloomMascot variant="badge" mood="excited" className="h-8 w-8 shrink-0" />
               )}
               <span>{statusLabel}</span>
             </div>
@@ -509,7 +552,7 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
           {errorMsg && (
             <div
               role="alert"
-              className="flex items-center gap-3 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] px-3.5 py-2.5 text-sm font-bold text-[#7f1d1d]"
+              className="nb-pop flex items-center gap-3 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] px-3.5 py-2.5 text-sm font-bold text-[#7f1d1d]"
             >
               <DoomMascot variant="badge" mood="oops" className="h-8 w-8 shrink-0" />
               <span>{errorMsg}</span>

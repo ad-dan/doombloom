@@ -12,12 +12,15 @@ export function GuardrailsView() {
       title="Bloxchain Guardrails & Security"
       description="Inspect the Shared Bloxchain Account, GuardController target/selector whitelists, and trigger live rogue-action rejection proofs on Sepolia."
     >
-      <div className="space-y-6">
-        <div className="space-y-2">
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+      <div className="nb-enter space-y-5">
+        <div>
+          <span className="nb-badge mb-1.5 bg-[var(--sky-soft)] uppercase tracking-wider">
+            On-Chain Policy Firewall
+          </span>
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
             Bloxchain Guardrails
           </h1>
-          <p className="max-w-2xl text-sm font-medium text-[var(--ink-muted)]">
+          <p className="mt-0.5 max-w-2xl text-sm font-medium text-[var(--ink-muted)]">
             Non-custodial on-chain enforcement via RuntimeRBAC and GuardController, plus live
             Allowed vs. Rejected transaction proofs.
           </p>

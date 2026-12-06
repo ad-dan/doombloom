@@ -1,7 +1,15 @@
 'use client';
 
 import type { PolymarketTopic, TopicCategory } from '@doomorbloom/shared';
-import { AlertTriangle, Check, ChevronDown, RefreshCw, Sparkles } from 'lucide-react';
+import {
+  Activity,
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  Flame,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
 import {
   useEffect,
   useId,
@@ -13,7 +21,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react';
-import { formatTimeAgo } from '@/lib/format';
+import { formatCompactUsd, formatTimeAgo } from '@/lib/format';
 
 interface TopicComboboxProps {
   value: string;
@@ -71,6 +79,11 @@ export function TopicCombobox({
   const trimmedValue = value.trim();
   const normalizedQuery = trimmedValue.toLowerCase();
 
+  const matchedTopic = useMemo(
+    () => topics.find((t) => t.topic.toLowerCase() === normalizedQuery) ?? null,
+    [normalizedQuery, topics],
+  );
+
   const filteredTopics = useMemo(() => {
     if (!filterActive || normalizedQuery.length === 0) {
       return topics;
@@ -99,11 +112,7 @@ export function TopicCombobox({
     return [...prefixMatches, ...nameMatches, ...contextMatches];
   }, [filterActive, normalizedQuery, topics]);
 
-  const hasExactMatch = useMemo(
-    () => topics.some((t) => t.topic.toLowerCase() === normalizedQuery),
-    [normalizedQuery, topics],
-  );
-
+  const hasExactMatch = Boolean(matchedTopic);
   const showCustomOption = filterActive && trimmedValue.length >= 2 && !hasExactMatch;
   const totalSelectableCount = filteredTopics.length + (showCustomOption ? 1 : 0);
 
@@ -235,12 +244,13 @@ export function TopicCombobox({
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor="thesis-topic" className="font-display text-sm font-bold tracking-tight">
-          1. Pick a topic <span aria-hidden="true">*</span>
+        <label htmlFor="thesis-topic" className="font-display text-sm font-extrabold tracking-tight">
+          1. Pick a market topic <span aria-hidden="true">*</span>
         </label>
 
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-muted)]">
-          <span className="rounded-full border-[1.5px] border-[#141414] bg-[var(--surface-muted)] px-2.5 py-0.5 tabular-nums">
+          <span className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-[#141414] bg-[var(--surface-muted)] px-2.5 py-0.5 tabular-nums">
+            <Activity className="h-3 w-3 text-[#15803d]" aria-hidden="true" />
             {isLoading
               ? 'Scanning…'
               : `${topics.length} live${updatedAt ? ` · ${formatTimeAgo(updatedAt)}` : ''}`}
@@ -307,7 +317,7 @@ export function TopicCombobox({
             aria-invalid={invalid ? 'true' : 'false'}
             aria-describedby={invalid ? 'topic-error' : undefined}
             placeholder="Search or type a topic (e.g. Fed Rates, Bitcoin)"
-            className="min-h-[46px] min-w-0 flex-1 bg-transparent px-4 py-2 text-base font-bold text-[var(--ink)] placeholder:font-medium placeholder:text-[#6b655d] focus:outline-none"
+            className="min-h-[48px] min-w-0 flex-1 bg-transparent px-4 py-2 text-base font-bold text-[var(--ink)] placeholder:font-medium placeholder:text-[#6b655d] focus:outline-none"
           />
 
           <button
@@ -327,7 +337,7 @@ export function TopicCombobox({
                 inputRef.current?.focus();
               }
             }}
-            className="flex min-h-[46px] min-w-[46px] cursor-pointer items-center justify-center border-s-[2.5px] border-[#141414] bg-[var(--solar-soft)] px-3 text-[var(--ink)] hover:bg-[var(--solar)]"
+            className="flex min-h-[48px] min-w-[48px] cursor-pointer items-center justify-center border-s-[2.5px] border-[#141414] bg-[var(--solar-soft)] px-3 text-[var(--ink)] hover:bg-[var(--solar)]"
           >
             <ChevronDown
               className={`h-4 w-4 transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
@@ -342,7 +352,7 @@ export function TopicCombobox({
             id={listboxId}
             role="listbox"
             aria-label="Polymarket conviction topics"
-            className={`absolute inset-x-0 z-40 max-h-[min(18rem,44dvh)] overflow-y-auto rounded-[20px] border-[2.5px] border-[#141414] bg-[var(--surface)] p-1.5 shadow-[5px_5px_0_#141414] ${
+            className={`absolute inset-x-0 z-40 max-h-[min(20rem,46dvh)] overflow-y-auto rounded-[20px] border-[2.5px] border-[#141414] bg-[var(--surface)] p-1.5 shadow-[5px_5px_0_#141414] ${
               flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
             }`}
           >
@@ -378,18 +388,32 @@ export function TopicCombobox({
                             : 'hover:bg-[var(--surface-muted)]'
                       }`}
                     >
-                      <span className="inline-flex min-w-0 items-center gap-2">
-                        <span className="truncate text-sm font-bold text-[var(--ink)]">
-                          {item.topic}
-                        </span>
-                        {isSelected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-sm font-bold text-[var(--ink)]">
+                            {item.topic}
+                          </span>
+                          {isSelected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                        </div>
+                        {item.summary && (
+                          <p className="truncate text-[11px] font-medium text-[var(--ink-muted)]">
+                            {item.summary}
+                          </p>
+                        )}
+                      </div>
 
-                      <span
-                        className={`shrink-0 rounded-full border-[1.5px] border-[#141414] px-2 py-0.5 text-[10px] font-bold leading-none ${badgeBg}`}
-                      >
-                        {item.category}
-                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {item.marketCount > 0 && (
+                          <span className="hidden font-mono text-[10px] font-bold text-[var(--ink-muted)] sm:inline">
+                            {item.marketCount} mkts
+                          </span>
+                        )}
+                        <span
+                          className={`rounded-full border-[1.5px] border-[#141414] px-2 py-0.5 text-[10px] font-bold leading-none ${badgeBg}`}
+                        >
+                          {item.category}
+                        </span>
+                      </div>
                     </button>
                   );
                 })}
@@ -439,7 +463,7 @@ export function TopicCombobox({
 
       {/* Top 5 Quick-Pick Pill Chips */}
       <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Trending Polymarket topics">
-        {topTopics.slice(0, 5).map((item) => {
+        {topTopics.slice(0, 5).map((item, idx) => {
           const active = normalizedQuery === item.topic.toLowerCase();
           return (
             <button
@@ -453,11 +477,64 @@ export function TopicCombobox({
                   : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
               }`}
             >
+              {idx === 0 && <Flame className="h-3 w-3 text-[#c2410c]" aria-hidden="true" />}
               {item.topic}
             </button>
           );
         })}
       </div>
+
+      {/* Live Polymarket Pulse for Selected Topic */}
+      {matchedTopic && (
+        <div className="nb-card-inset mt-3 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={`rounded-full border-[1.5px] border-[#141414] px-2 py-0.5 text-[10px] font-extrabold uppercase leading-none ${
+                  CATEGORY_COLORS[matchedTopic.category] ?? 'bg-[var(--surface-muted)]'
+                }`}
+              >
+                {matchedTopic.category}
+              </span>
+              {matchedTopic.marketCount > 0 && (
+                <span className="font-mono text-[11px] font-bold text-[var(--ink)] tabular-nums">
+                  {matchedTopic.marketCount} live markets
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 font-mono text-[11px] font-bold text-[var(--ink-muted)] tabular-nums">
+              {matchedTopic.volume24hr > 0 && (
+                <span>24h Vol {formatCompactUsd(matchedTopic.volume24hr)}</span>
+              )}
+              {matchedTopic.liquidity > 0 && (
+                <span className="hidden sm:inline">
+                  · Liq {formatCompactUsd(matchedTopic.liquidity)}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {matchedTopic.summary && (
+            <p className="mt-1.5 line-clamp-2 text-xs font-medium text-[var(--ink-muted)]">
+              {matchedTopic.summary}
+            </p>
+          )}
+
+          {matchedTopic.sampleMarkets.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {matchedTopic.sampleMarkets.slice(0, 2).map((q) => (
+                <span
+                  key={q}
+                  className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-[#141414]/30 bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ink)]"
+                >
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#16a34a]" />
+                  <span className="truncate">{q}</span>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

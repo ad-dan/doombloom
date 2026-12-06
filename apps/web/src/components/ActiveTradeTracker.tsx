@@ -2,12 +2,14 @@
 
 import type {
   AgentLogRecord,
+  AgentRole,
   PositionRecord,
   ThesisRecord,
 } from '@doomorbloom/shared';
 import {
   AlertTriangle,
   ArrowRight,
+  ArrowUpRight,
   CheckCircle2,
   Clock,
   Loader2,
@@ -16,8 +18,13 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo } from 'react';
-import { BloomMascot, DoomBloomDuoScene, DoomMascot } from '@/components/Mascots';
-import { formatTimeAgo, formatUsd } from '@/lib/format';
+import {
+  AgentAvatar,
+  BloomMascot,
+  DoomBloomDuoScene,
+  DoomMascot,
+} from '@/components/Mascots';
+import { etherscanTxUrl, formatTimeAgo, formatUsd, truncateHex } from '@/lib/format';
 import { summarizeConviction } from '@/lib/positions';
 
 interface ActiveTradeTrackerProps {
@@ -26,6 +33,18 @@ interface ActiveTradeTrackerProps {
   logs: AgentLogRecord[];
   adminMode: boolean;
 }
+
+const FLEET_BLUEPRINT: Array<{
+  role: AgentRole;
+  name: string;
+  task: string;
+  tint: string;
+}> = [
+  { role: 'scout', name: 'Bloomer', task: 'Scan Polymarket', tint: 'bg-[var(--bloom-soft)]' },
+  { role: 'critic', name: 'Doomer', task: 'Polarity Audit', tint: 'bg-[var(--solar-soft)]' },
+  { role: 'trader', name: 'Zoomer', task: 'Allocate & Sign', tint: 'bg-[var(--sky-soft)]' },
+  { role: 'warden', name: 'Boomer', task: 'Bloxchain Guard', tint: 'bg-[var(--lilac-soft)]' },
+];
 
 export function ActiveTradeTracker({
   activeThesis,
@@ -43,59 +62,89 @@ export function ActiveTradeTracker({
     [activeThesis, positions],
   );
 
-  const steps = useMemo(() => {
+  const relayStages = useMemo(() => {
     if (!activeThesis) return [];
-    const hasReview =
-      thesisLogs.some(
-        (l) =>
-          l.event_type === 'gamma_scan' ||
-          l.event_type === 'llm_mapping' ||
-          l.event_type === 'critic_audit',
-      ) ||
-      activeThesis.status === 'swapping' ||
-      activeThesis.status === 'active' ||
-      activeThesis.status === 'settled';
-    const isLive =
-      activeThesis.status === 'active' || activeThesis.status === 'settled';
+
+    const findLatest = (types: AgentLogRecord['event_type'][]) =>
+      thesisLogs.find((l) => types.includes(l.event_type)) ?? null;
+
+    const scoutLog = findLatest(['llm_mapping', 'gamma_scan']);
+    const criticLog = findLatest(['critic_audit']);
+    const traderLog = findLatest(['uniswap_swap']);
+    const wardenLog = findLatest(['bloxchain_allowed', 'bloxchain_rejected', 'settlement']);
+
+    const isLive = activeThesis.status === 'active' || activeThesis.status === 'settled';
+    const isSwapping = activeThesis.status === 'swapping';
     const isFailed = activeThesis.status === 'failed';
+
+    const criticVerdict =
+      typeof criticLog?.metadata?.verdict === 'string' ? criticLog.metadata.verdict : null;
+
+    const scoutDone = Boolean(scoutLog) || isSwapping || isLive;
+    const criticDone = Boolean(criticLog) || isSwapping || isLive;
+    const traderDone = Boolean(traderLog) || isLive;
+    const wardenDone = isLive;
 
     return [
       {
-        title: 'Conviction review',
-        subtitle: isFailed
-          ? 'Stopped during review'
-          : hasReview
-            ? 'Markets matched'
-            : 'Scanning markets…',
-        done: hasReview || isLive,
+        role: 'scout' as AgentRole,
+        name: 'Bloomer · Scout',
+        subtitle: scoutLog?.message ?? (scoutDone ? 'Matched live Polymarket legs' : 'Scanning Polymarket Gamma…'),
+        done: scoutDone,
+        active: !isFailed && !scoutDone && (activeThesis.status === 'queued' || activeThesis.status === 'analyzing'),
         failed: false,
-        active:
-          !isFailed &&
-          (activeThesis.status === 'queued' || activeThesis.status === 'analyzing'),
+        badge: null as string | null,
+        txHash: scoutLog?.tx_hash ?? null,
       },
       {
-        title: 'Stake allocation',
-        subtitle: isFailed
-          ? 'Returned to Wallet'
-          : isLive
-            ? 'Funded from Wallet'
-            : activeThesis.status === 'swapping'
-              ? 'Finalizing order…'
-              : 'Waiting for review…',
-        done: isLive,
-        failed: isFailed,
-        active: activeThesis.status === 'swapping',
+        role: 'critic' as AgentRole,
+        name: 'Doomer · Critic',
+        subtitle:
+          criticLog?.message ??
+          (isFailed && !criticDone
+            ? 'Halted during audit'
+            : criticDone
+              ? 'Adversarial polarity audit complete'
+              : 'Waiting for candidate markets…'),
+        done: criticDone,
+        active: !isFailed && scoutDone && !criticDone,
+        failed: isFailed && criticVerdict === 'REJECTED',
+        badge: criticVerdict,
+        txHash: criticLog?.tx_hash ?? null,
       },
       {
-        title: isFailed ? 'Refunded' : 'Position live',
-        subtitle: isFailed
-          ? 'Full stake returned'
-          : isLive
-            ? 'Tracking in Positions'
-            : 'Opening shortly…',
-        done: isLive,
+        role: 'trader' as AgentRole,
+        name: 'Zoomer · Trader',
+        subtitle:
+          traderLog?.message ??
+          (isFailed
+            ? 'Stake returned to Wallet'
+            : traderDone
+              ? 'Allocated & signed meta-transaction'
+              : isSwapping
+                ? 'Routing & signing order…'
+                : 'Waiting for audit sign-off…'),
+        done: traderDone,
+        active: !isFailed && isSwapping,
         failed: isFailed,
+        badge: null,
+        txHash: traderLog?.tx_hash ?? activeThesis.swap_tx_hash ?? null,
+      },
+      {
+        role: 'warden' as AgentRole,
+        name: 'Boomer · Warden',
+        subtitle:
+          wardenLog?.message ??
+          (isFailed
+            ? 'Full stake refunded safely'
+            : wardenDone
+              ? 'GuardController verified · Position live'
+              : 'Standing by for execution…'),
+        done: wardenDone,
         active: false,
+        failed: isFailed,
+        badge: wardenDone ? 'GUARDED' : null,
+        txHash: wardenLog?.tx_hash ?? activeThesis.position_tx_hash ?? null,
       },
     ];
   }, [activeThesis, thesisLogs]);
@@ -103,8 +152,8 @@ export function ActiveTradeTracker({
   if (!activeThesis || !summary) {
     return (
       <aside
-        aria-label="Trading overview"
-        className="nb-card flex flex-col justify-between gap-5 bg-[var(--lilac-soft)] p-5 sm:p-6"
+        aria-label="4-agent execution pipeline"
+        className="nb-card flex h-full flex-col justify-between gap-4 bg-[var(--lilac-soft)] p-5 sm:p-6"
       >
         <div className="flex flex-col items-center text-center">
           <DoomBloomDuoScene />
@@ -112,22 +161,36 @@ export function ActiveTradeTracker({
             Ready when you are
           </h2>
           <p className="mt-1 text-xs font-semibold text-[var(--ink-muted)]">
-            Topic → Doom or Bloom → Amount → Invest
+            Every conviction runs through a 4-agent pipeline before touching on-chain funds.
           </p>
 
-          <div className="mt-4 flex flex-wrap justify-center gap-1.5">
-            {['1. Pick topic', '2. Back side', '3. Track P&L'].map((step) => (
-              <span
-                key={step}
-                className="rounded-full border-2 border-[#141414] bg-[var(--surface)] px-3 py-1 text-xs font-bold shadow-[2px_2px_0_#141414]"
+          {/* Mini 4-Agent Blueprint Cards matching cover.png */}
+          <div className="mt-4 grid w-full grid-cols-2 gap-2 text-left">
+            {FLEET_BLUEPRINT.map((agent) => (
+              <div
+                key={agent.role}
+                className={`flex items-center gap-2 rounded-2xl border-2 border-[#141414] px-2.5 py-2 shadow-[2px_2px_0_#141414] ${agent.tint}`}
               >
-                {step}
-              </span>
+                <AgentAvatar role={agent.role} className="h-8 w-8 shrink-0" />
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-extrabold">{agent.name}</div>
+                  <div className="truncate text-[10px] font-semibold text-[var(--ink-muted)]">
+                    {agent.task}
+                  </div>
+                </div>
+              </div>
             ))}
           </div>
         </div>
 
-        <div className="mt-5">
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--nav-dark)] px-3.5 py-2.5 text-xs font-bold text-[#FAF2E4]">
+            <span>Bloxchain Smart Account</span>
+            <span className="rounded-full border border-[#141414] bg-[var(--bloom)] px-2.5 py-0.5 text-[10px] font-extrabold text-[var(--ink)]">
+              Whitelist Enforced
+            </span>
+          </div>
+
           <Link href="/positions" className="nb-btn w-full bg-[var(--solar)] text-sm no-underline">
             <TrendingUp className="h-4 w-4" aria-hidden="true" />
             View Positions
@@ -165,7 +228,7 @@ export function ActiveTradeTracker({
     >
       <div>
         <div
-          className={`flex items-center justify-between gap-3 rounded-2xl border-2 border-[#141414] p-3.5 ${
+          className={`flex items-center justify-between gap-3 rounded-2xl border-2 border-[#141414] p-3.5 shadow-[2px_2px_0_#141414] ${
             isDoom ? 'bg-[var(--doom-soft)]' : 'bg-[var(--bloom-soft)]'
           }`}
         >
@@ -186,8 +249,8 @@ export function ActiveTradeTracker({
               )}
             </div>
             <div className="min-w-0">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-[var(--ink-muted)]">
-                Latest Position
+              <div className="text-[11px] font-extrabold uppercase tracking-wide text-[var(--ink-muted)]">
+                Latest Run
               </div>
               <h2 id="tracker-heading" className="truncate text-lg font-extrabold tracking-tight">
                 {activeThesis.topic}
@@ -208,40 +271,72 @@ export function ActiveTradeTracker({
           </div>
 
           <span className={`nb-badge shrink-0 uppercase ${statusBadge.className}`}>
+            {isOpening && <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />}
             {statusBadge.label}
           </span>
         </div>
 
-        <ol className="mt-4 space-y-2">
-          {steps.map((step, idx) => (
+        {/* Connected 4-Agent Relay */}
+        <ol className="relative mt-4 space-y-2.5">
+          {relayStages.map((stage) => (
             <li
-              key={step.title}
-              className={`flex items-center gap-3 rounded-2xl border-2 border-[#141414] px-3.5 py-2.5 ${
-                step.failed
+              key={stage.role}
+              className={`relative flex items-start gap-2.5 rounded-2xl border-2 border-[#141414] px-3 py-2.5 transition-colors ${
+                stage.failed
                   ? 'bg-[var(--doom-soft)]'
-                  : step.done
-                    ? 'bg-[var(--bloom-soft)]'
-                    : step.active
-                      ? 'bg-[var(--solar)]'
-                      : 'bg-[var(--surface-muted)]/60'
+                  : stage.done
+                    ? 'bg-[var(--bloom-soft)]/70'
+                    : stage.active
+                      ? 'bg-[var(--solar-soft)] shadow-[2px_2px_0_#141414]'
+                      : 'bg-[var(--surface-muted)]/45 opacity-80'
               }`}
             >
-              <div className="shrink-0">
-                {step.failed ? (
-                  <AlertTriangle className="h-4 w-4 text-[#991b1b]" aria-hidden="true" />
-                ) : step.done ? (
-                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                ) : step.active ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Clock className="h-4 w-4 text-[var(--ink-muted)]" aria-hidden="true" />
-                )}
-              </div>
+              <AgentAvatar role={stage.role} className="mt-0.5 h-8 w-8 shrink-0" />
+
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-bold leading-tight">
-                  {idx + 1}. {step.title}
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="text-xs font-extrabold">{stage.name}</span>
+                  <div className="flex items-center gap-1">
+                    {stage.badge && (
+                      <span
+                        className={`rounded-full border border-[#141414] px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase ${
+                          stage.badge === 'REJECTED'
+                            ? 'bg-[var(--doom)]'
+                            : stage.badge === 'ADJUSTED'
+                              ? 'bg-[var(--solar)]'
+                              : 'bg-[var(--bloom)]'
+                        }`}
+                      >
+                        {stage.badge}
+                      </span>
+                    )}
+                    {stage.failed ? (
+                      <AlertTriangle className="h-3.5 w-3.5 text-[#991b1b]" aria-hidden="true" />
+                    ) : stage.done ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[#15803d]" aria-hidden="true" />
+                    ) : stage.active ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Clock className="h-3.5 w-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                    )}
+                  </div>
                 </div>
-                <div className="text-xs font-medium text-[var(--ink-muted)]">{step.subtitle}</div>
+
+                <p className="mt-0.5 line-clamp-2 text-[11px] font-medium leading-snug text-[var(--ink-muted)]">
+                  {stage.subtitle}
+                </p>
+
+                {stage.txHash && (
+                  <a
+                    href={etherscanTxUrl(stage.txHash)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-1 inline-flex items-center gap-0.5 rounded-full border border-[#141414] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-bold underline"
+                  >
+                    Tx {truncateHex(stage.txHash, 6, 4)}
+                    <ArrowUpRight className="h-2.5 w-2.5" aria-hidden="true" />
+                  </a>
+                )}
               </div>
             </li>
           ))}
@@ -258,7 +353,7 @@ export function ActiveTradeTracker({
         {adminMode && (
           <Link href="/agents" className="nb-btn bg-[var(--lilac-soft)] text-sm no-underline">
             <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            Logs
+            Brain
           </Link>
         )}
       </div>

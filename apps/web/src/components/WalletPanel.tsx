@@ -11,6 +11,7 @@ import {
 } from '@doomorbloom/shared';
 import {
   ArrowDownLeft,
+  ArrowRight,
   ArrowUpRight,
   CheckCircle2,
   Coins,
@@ -19,9 +20,10 @@ import {
   ShieldCheck,
   Sliders,
   Wallet,
+  Zap,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
 import {
   erc20Abi,
   formatEther,
@@ -43,7 +45,12 @@ import {
 } from 'wagmi';
 import { sepolia } from 'wagmi/chains';
 import { useAppState } from '@/components/AppContext';
-import { BloomMascot, DoomBloomDuoScene, DoomMascot } from '@/components/Mascots';
+import {
+  BloomMascot,
+  DoomBloomDuoScene,
+  DoomMascot,
+  TokenIcon,
+} from '@/components/Mascots';
 import { etherscanTxUrl, formatTimeAgo, formatUsd, truncateHex } from '@/lib/format';
 
 const ERC20_PERMIT_READ_ABI = [
@@ -100,6 +107,25 @@ export function WalletPanel() {
     ? walletSummary.supportedAssets
     : SUPPORTED_DEPOSIT_ASSETS;
 
+  const [vaultTab, setVaultTab] = useState<'deposit' | 'withdraw'>('deposit');
+  const depositTabRef = useRef<HTMLButtonElement | null>(null);
+  const withdrawTabRef = useRef<HTMLButtonElement | null>(null);
+
+  const handleVaultTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      const nextTab =
+        e.key === 'Home'
+          ? 'deposit'
+          : e.key === 'End'
+            ? 'withdraw'
+            : vaultTab === 'deposit'
+              ? 'withdraw'
+              : 'deposit';
+      setVaultTab(nextTab);
+      (nextTab === 'deposit' ? depositTabRef : withdrawTabRef).current?.focus();
+    }
+  };
   const [selectedSymbol, setSelectedSymbol] = useState<string>(assets[0]?.symbol ?? 'ETH');
   const selectedAsset = useMemo(
     () => assets.find((a) => a.symbol === selectedSymbol) ?? assets[0],
@@ -605,9 +631,23 @@ export function WalletPanel() {
   const availableUsd = walletSummary?.availableUsd ?? 0;
   const lockedUsd = walletSummary?.lockedUsd ?? 0;
   const withdrawableUsd = walletSummary?.withdrawableUsd ?? 0;
-  const minBetDisplay =
-    walletSummary?.account.min_bet_usd ?? walletSummary?.protocolMinBetUsd ?? PROTOCOL_MIN_BET_USD;
+  const totalVaultUsd = availableUsd + lockedUsd;
+  const availPct = totalVaultUsd > 0 ? Math.round((availableUsd / totalVaultUsd) * 100) : 100;
+
+  const protocolMin = walletSummary?.protocolMinBetUsd ?? PROTOCOL_MIN_BET_USD;
+  const minBetDisplay = walletSummary?.account.min_bet_usd ?? protocolMin;
   const maxBetDisplay = walletSummary?.account.max_bet_usd;
+
+  const sliderMaxBound = 25;
+  const sliderMinBound = protocolMin;
+  const parsedMaxVal = maxBetInput.trim() === '' ? sliderMaxBound : Number(maxBetInput);
+  const sliderValue = Number.isFinite(parsedMaxVal)
+    ? Math.max(sliderMinBound, Math.min(sliderMaxBound, parsedMaxVal))
+    : sliderMaxBound;
+  const sliderProgressPct =
+    sliderMaxBound > sliderMinBound
+      ? ((sliderValue - sliderMinBound) / (sliderMaxBound - sliderMinBound)) * 100
+      : 100;
 
   if (!isConnected) {
     return (
@@ -632,7 +672,7 @@ export function WalletPanel() {
 
   return (
     <div className="space-y-5">
-      {/* Top Balance Tiles */}
+      {/* Smart Vault Summary Strip */}
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
         <div className="nb-card bg-[var(--bloom)] p-4">
           <div className="flex items-center justify-between">
@@ -658,31 +698,49 @@ export function WalletPanel() {
           <div className="mt-0.5 text-xs font-semibold text-[var(--ink)]/80">Ready to invest</div>
         </div>
 
-        <div className="nb-card bg-[var(--sky)] p-4">
-          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink)]/80">
-            Locked in Orders
+        <div className="nb-card flex flex-col justify-between bg-[var(--sky)] p-4">
+          <div>
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink)]/80">
+              Locked in Orders
+            </div>
+            <div className="font-display mt-1 text-3xl font-extrabold tabular-nums">
+              {formatUsd(lockedUsd)}
+            </div>
           </div>
-          <div className="font-display mt-1 text-3xl font-extrabold tabular-nums">
-            {formatUsd(lockedUsd)}
-          </div>
-          <div className="mt-0.5 text-xs font-semibold text-[var(--ink)]/80">
-            Reserved while opening
+
+          <div className="mt-2 space-y-1">
+            <div className="flex justify-between text-[10px] font-extrabold uppercase tabular-nums">
+              <span>{availPct}% Free</span>
+              <span>{100 - availPct}% Reserved</span>
+            </div>
+            <div
+              className="flex h-2 overflow-hidden rounded-full border border-[#141414] bg-[var(--surface)]"
+              aria-hidden="true"
+            >
+              <div className="bg-[var(--bloom)]" style={{ width: `${availPct}%` }} />
+            </div>
           </div>
         </div>
 
-        <div className="nb-card bg-[var(--lilac)] p-4">
-          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink)]/80">
-            Bet Limits
+        <div className="nb-card flex flex-col justify-between bg-[var(--lilac)] p-4">
+          <div>
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink)]/80">
+              Bet Guardrails
+            </div>
+            <div className="font-display mt-1 text-2xl font-extrabold tabular-nums">
+              {formatUsd(minBetDisplay)} –{' '}
+              {maxBetDisplay !== null && maxBetDisplay !== undefined
+                ? formatUsd(maxBetDisplay)
+                : 'No Max'}
+            </div>
           </div>
-          <div className="font-display mt-1 text-2xl font-extrabold tabular-nums">
-            {formatUsd(minBetDisplay)} –{' '}
-            {maxBetDisplay !== null && maxBetDisplay !== undefined
-              ? formatUsd(maxBetDisplay)
-              : 'No Max'}
-          </div>
-          <div className="mt-1 text-xs font-semibold">
-            <Link href="/" className="font-bold text-[var(--ink)] underline">
-              Use on Invest →
+          <div className="mt-2 text-xs font-semibold">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 rounded-full border border-[#141414] bg-[var(--surface)] px-2.5 py-0.5 font-bold text-[var(--ink)] no-underline hover:bg-[var(--solar)]"
+            >
+              Use on Invest
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
             </Link>
           </div>
         </div>
@@ -697,214 +755,242 @@ export function WalletPanel() {
         </div>
       )}
 
-      {/* Main 2-Column Workspace */}
+      {/* Main 2-Column Workspace: Unified Deposit/Withdraw Console + Guardrails */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left: Deposit Crypto */}
-        <section aria-labelledby="deposit-heading" className="nb-card p-5 lg:col-span-6">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#141414] bg-[var(--pink)] shadow-[2px_2px_0_#141414]">
-                <Coins className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div>
-                <h2 id="deposit-heading" className="text-lg font-extrabold tracking-tight">
-                  Deposit Crypto
-                </h2>
-                <p className="text-xs font-medium text-[var(--ink-muted)]">
-                  Auto-converts to USD balance
-                </p>
-              </div>
+        {/* Left: Tabbed Vault Console */}
+        <section aria-label="Vault deposits and withdrawals" className="nb-card p-5 lg:col-span-7">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div
+              className="nb-tab-rail"
+              role="tablist"
+              aria-label="Vault action"
+              onKeyDown={handleVaultTabKeyDown}
+            >
+              <button
+                ref={depositTabRef}
+                type="button"
+                id="tab-deposit"
+                role="tab"
+                aria-selected={vaultTab === 'deposit'}
+                tabIndex={vaultTab === 'deposit' ? 0 : -1}
+                onClick={() => setVaultTab('deposit')}
+                className="nb-tab inline-flex items-center gap-1.5"
+              >
+                <ArrowDownLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                Deposit
+              </button>
+              <button
+                ref={withdrawTabRef}
+                type="button"
+                id="tab-withdraw"
+                role="tab"
+                aria-selected={vaultTab === 'withdraw'}
+                tabIndex={vaultTab === 'withdraw' ? 0 : -1}
+                onClick={() => setVaultTab('withdraw')}
+                className="nb-tab inline-flex items-center gap-1.5"
+              >
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                Withdraw ({formatUsd(withdrawableUsd)})
+              </button>
             </div>
+
             {adminMode && (
               <span className="nb-badge bg-[var(--sky)] text-[10px]">Permit / Swap</span>
             )}
           </div>
 
-          <form onSubmit={handleDeposit} className="space-y-4">
-            <fieldset>
-              <legend className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                Token
-              </legend>
-              <div className="mt-1.5 grid grid-cols-3 gap-2">
-                {assets.map((asset) => {
-                  const selected = selectedAsset?.symbol === asset.symbol;
-                  return (
-                    <label
-                      key={asset.symbol}
-                      htmlFor={`wallet-asset-${asset.symbol}`}
-                      className={`nb-radio-pill flex min-h-[42px] cursor-pointer items-center justify-center rounded-full border-2 border-[#141414] px-3 text-sm font-bold transition-colors ${
-                        selected
-                          ? 'bg-[var(--sky)] shadow-[2px_2px_0_#141414]'
-                          : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
-                      }`}
-                    >
-                      <input
-                        id={`wallet-asset-${asset.symbol}`}
-                        type="radio"
-                        name="wallet-asset"
-                        value={asset.symbol}
-                        checked={selected}
-                        onChange={() => handleSelectAsset(asset)}
-                        className="visually-hidden"
-                      />
-                      <span>{asset.symbol}</span>
-                    </label>
-                  );
-                })}
-              </div>
-              <div className="mt-2 flex items-center justify-between text-xs font-semibold text-[var(--ink-muted)]">
-                <span className="tabular-nums">Wallet: {selectedMetaMaskBalance}</span>
-                {selectedAsset?.symbol === 'USDC' && (
-                  <a
-                    href="https://faucet.circle.com/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-0.5 font-bold text-[var(--ink)] underline"
-                  >
-                    Get Sepolia USDC
-                    <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-                  </a>
-                )}
-              </div>
-            </fieldset>
-
-            <div>
-              <label
-                htmlFor="wallet-deposit-amount"
-                className="block text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]"
-              >
-                Amount ({selectedAsset?.symbol})
-              </label>
-              <input
-                id="wallet-deposit-amount"
-                type="text"
-                inputMode="decimal"
-                value={depositAmount}
-                onChange={(e) => setDepositAmount(e.target.value)}
-                placeholder={selectedAsset ? depositPresetsFor(selectedAsset)[0] : '0.01'}
-                className="nb-input mt-1.5 tabular-nums"
-              />
-              {selectedAsset && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {depositPresetsFor(selectedAsset).map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setDepositAmount(preset)}
-                      className={`nb-pill-chip min-h-[34px] px-3 text-xs tabular-nums ${
-                        depositAmount === preset
-                          ? 'bg-[var(--solar)]'
-                          : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
-                      }`}
-                    >
-                      {preset} {selectedAsset.symbol}
-                    </button>
-                  ))}
+          {/* Deposit Tab Panel */}
+          <div role="tabpanel" aria-labelledby="tab-deposit" hidden={vaultTab !== 'deposit'}>
+            <form onSubmit={handleDeposit} className="space-y-4">
+              <fieldset>
+                <legend className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                  Select Deposit Asset
+                </legend>
+                <div className="mt-1.5 grid grid-cols-3 gap-2">
+                  {assets.map((asset) => {
+                    const selected = selectedAsset?.symbol === asset.symbol;
+                    return (
+                      <label
+                        key={asset.symbol}
+                        htmlFor={`wallet-asset-${asset.symbol}`}
+                        className={`nb-radio-pill flex min-h-[46px] cursor-pointer items-center justify-center gap-2 rounded-full border-2 border-[#141414] px-3 text-sm font-bold transition-colors ${
+                          selected
+                            ? 'bg-[var(--sky)] shadow-[2px_2px_0_#141414]'
+                            : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
+                        }`}
+                      >
+                        <input
+                          id={`wallet-asset-${asset.symbol}`}
+                          type="radio"
+                          name="wallet-asset"
+                          value={asset.symbol}
+                          checked={selected}
+                          onChange={() => handleSelectAsset(asset)}
+                          className="visually-hidden"
+                        />
+                        <TokenIcon symbol={asset.symbol} className="h-5 w-5 shrink-0" />
+                        <span>{asset.symbol}</span>
+                      </label>
+                    );
+                  })}
                 </div>
-              )}
-            </div>
-
-            {/* USD Conversion Pill */}
-            <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/60 px-3.5 py-2.5 text-xs font-bold">
-              {isQuoting ? (
-                <span className="flex items-center gap-1.5">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  Quoting Uniswap USD value…
-                </span>
-              ) : quoteError ? (
-                <span className="text-[#991b1b]">{quoteError}</span>
-              ) : depositQuote ? (
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--ink-muted)]">Estimated Credit</span>
-                  <span className="text-sm font-extrabold tabular-nums">
-                    ≈ {formatUsd(depositQuote.estimatedUsd)} USDC
-                  </span>
-                </div>
-              ) : (
-                <span className="text-[var(--ink-muted)]">Enter amount to preview credit.</span>
-              )}
-            </div>
-
-            {isWrongChain ? (
-              <button
-                type="button"
-                onClick={() => switchChainAsync({ chainId: sepolia.id })}
-                disabled={isSwitching}
-                className="nb-btn w-full bg-[var(--solar)] text-sm"
-              >
-                {isSwitching ? 'Switching…' : 'Switch to Sepolia'}
-              </button>
-            ) : (
-              <button
-                type="submit"
-                disabled={isDepositingBusy}
-                className="nb-btn w-full bg-[var(--bloom)] text-sm"
-              >
-                {isDepositingBusy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <ArrowDownLeft className="h-4 w-4" aria-hidden="true" />
-                )}
-                {depositButtonLabel}
-              </button>
-            )}
-
-            {depositNotice && (
-              <div className="flex items-center gap-2.5 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] px-3.5 py-2.5 text-xs font-bold">
-                <BloomMascot variant="badge" mood="excited" className="h-8 w-8 shrink-0" />
-                <div className="min-w-0">
-                  <p>{depositNotice}</p>
-                  {lastDepositHash && (
+                <div className="mt-2 flex items-center justify-between text-xs font-semibold text-[var(--ink-muted)]">
+                  <span className="tabular-nums">Wallet: {selectedMetaMaskBalance}</span>
+                  {selectedAsset?.symbol === 'USDC' && (
                     <a
-                      href={etherscanTxUrl(lastDepositHash)}
+                      href="https://faucet.circle.com/"
                       target="_blank"
                       rel="noreferrer"
-                      className="mt-0.5 inline-flex items-center gap-1 font-mono underline"
+                      className="inline-flex items-center gap-0.5 font-bold text-[var(--ink)] underline"
                     >
-                      Tx {truncateHex(lastDepositHash)}
+                      Get Sepolia USDC
                       <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                     </a>
                   )}
                 </div>
-              </div>
-            )}
+              </fieldset>
 
-            {depositError && (
-              <div
-                role="alert"
-                className="flex items-center gap-2.5 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] px-3.5 py-2.5 text-xs font-bold text-[#7f1d1d]"
-              >
-                <DoomMascot variant="badge" mood="oops" className="h-8 w-8 shrink-0" />
-                <span>{depositError}</span>
+              <div>
+                <label
+                  htmlFor="wallet-deposit-amount"
+                  className="block text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]"
+                >
+                  Amount ({selectedAsset?.symbol})
+                </label>
+                <input
+                  id="wallet-deposit-amount"
+                  type="text"
+                  inputMode="decimal"
+                  value={depositAmount}
+                  onChange={(e) => setDepositAmount(e.target.value)}
+                  placeholder={selectedAsset ? depositPresetsFor(selectedAsset)[0] : '0.01'}
+                  className="nb-input mt-1.5 tabular-nums"
+                />
+                {selectedAsset && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {depositPresetsFor(selectedAsset).map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setDepositAmount(preset)}
+                        className={`nb-pill-chip min-h-[34px] px-3 text-xs tabular-nums ${
+                          depositAmount === preset
+                            ? 'bg-[var(--solar)]'
+                            : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
+                        }`}
+                      >
+                        {preset} {selectedAsset.symbol}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
-          </form>
-        </section>
 
-        {/* Right Column: Withdraw + Bet Guardrails */}
-        <div className="space-y-5 lg:col-span-6">
-          {/* Withdraw USDC */}
-          <section aria-labelledby="withdraw-heading" className="nb-card p-5">
-            <div className="mb-3.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#141414] bg-[var(--sky)] shadow-[2px_2px_0_#141414]">
-                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div>
-                  <h2 id="withdraw-heading" className="text-lg font-extrabold tracking-tight">
-                    Withdraw USDC
-                  </h2>
-                  <p className="text-xs font-medium text-[var(--ink-muted)]">
-                    Send unlocked balance to wallet
-                  </p>
+              {/* Route & USD Conversion Pill */}
+              <div className="nb-card-inset px-3.5 py-2.5 text-xs font-bold">
+                {selectedAsset?.swapToUsdc && (
+                  <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-[var(--ink-muted)]">
+                    <span className="rounded-full border border-[#141414]/40 bg-[var(--surface)] px-2 py-0.5 text-[var(--ink)]">
+                      {selectedAsset.symbol}
+                    </span>
+                    <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                    <span className="rounded-full border border-[#141414]/40 bg-[var(--pink-soft)] px-2 py-0.5 text-[var(--ink)]">
+                      Uniswap Trading API
+                    </span>
+                    <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                    <span className="rounded-full border border-[#141414]/40 bg-[var(--sky-soft)] px-2 py-0.5 text-[var(--ink)]">
+                      USDC Vault
+                    </span>
+                  </div>
+                )}
+
+                {isQuoting ? (
+                  <span className="flex items-center gap-1.5">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    Quoting Uniswap USD value…
+                  </span>
+                ) : quoteError ? (
+                  <span className="text-[#991b1b]">{quoteError}</span>
+                ) : depositQuote ? (
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--ink-muted)]">Estimated Credit</span>
+                    <span className="text-sm font-extrabold tabular-nums">
+                      ≈ {formatUsd(depositQuote.estimatedUsd)} USDC
+                    </span>
+                  </div>
+                ) : (
+                  <span className="text-[var(--ink-muted)]">Enter amount to preview credit.</span>
+                )}
+              </div>
+
+              {isWrongChain ? (
+                <button
+                  type="button"
+                  onClick={() => switchChainAsync({ chainId: sepolia.id })}
+                  disabled={isSwitching}
+                  className="nb-btn w-full bg-[var(--solar)] text-sm"
+                >
+                  {isSwitching ? 'Switching…' : 'Switch to Sepolia'}
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={isDepositingBusy}
+                  className="nb-btn w-full bg-[var(--bloom)] text-sm"
+                >
+                  {isDepositingBusy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Coins className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  {depositButtonLabel}
+                </button>
+              )}
+
+              {depositNotice && (
+                <div className="nb-pop flex items-center gap-2.5 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] px-3.5 py-2.5 text-xs font-bold">
+                  <BloomMascot variant="badge" mood="excited" className="h-8 w-8 shrink-0" />
+                  <div className="min-w-0">
+                    <p>{depositNotice}</p>
+                    {lastDepositHash && (
+                      <a
+                        href={etherscanTxUrl(lastDepositHash)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-0.5 inline-flex items-center gap-1 font-mono underline"
+                      >
+                        Tx {truncateHex(lastDepositHash)}
+                        <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
                 </div>
-              </div>
-              <span className="nb-badge bg-[var(--bloom-soft)] tabular-nums">
-                {formatUsd(withdrawableUsd)}
-              </span>
-            </div>
+              )}
 
-            <form onSubmit={handleWithdraw} className="space-y-3.5">
+              {depositError && (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2.5 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] px-3.5 py-2.5 text-xs font-bold text-[#7f1d1d]"
+                >
+                  <DoomMascot variant="badge" mood="oops" className="h-8 w-8 shrink-0" />
+                  <span>{depositError}</span>
+                </div>
+              )}
+            </form>
+          </div>
+
+          {/* Withdraw Tab Panel */}
+          <div role="tabpanel" aria-labelledby="tab-withdraw" hidden={vaultTab !== 'withdraw'}>
+            <form onSubmit={handleWithdraw} className="space-y-4">
+              <div className="nb-card-inset flex items-center justify-between gap-2 px-3.5 py-2.5">
+                <span className="text-xs font-bold text-[var(--ink-muted)]">
+                  Withdrawable USDC Balance
+                </span>
+                <span className="nb-badge bg-[var(--bloom)] tabular-nums">
+                  {formatUsd(withdrawableUsd)}
+                </span>
+              </div>
+
               <div>
                 <div className="flex items-center justify-between text-xs font-bold">
                   <label
@@ -962,7 +1048,7 @@ export function WalletPanel() {
               </button>
 
               {withdrawNotice && (
-                <div className="flex items-center gap-2.5 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] px-3.5 py-2.5 text-xs font-bold">
+                <div className="nb-pop flex items-center gap-2.5 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] px-3.5 py-2.5 text-xs font-bold">
                   <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <div className="min-w-0">
                     <p>{withdrawNotice}</p>
@@ -991,10 +1077,12 @@ export function WalletPanel() {
                 </div>
               )}
             </form>
-          </section>
+          </div>
+        </section>
 
-          {/* Bet Size Guardrails */}
-          <section aria-labelledby="limits-heading" className="nb-card p-5">
+        {/* Right: Bet Size Guardrails with Native Range Slider */}
+        <section aria-labelledby="limits-heading" className="nb-card flex flex-col justify-between p-5 lg:col-span-5">
+          <div>
             <div className="mb-3.5 flex items-center gap-2.5">
               <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#141414] bg-[var(--solar)] shadow-[2px_2px_0_#141414]">
                 <Sliders className="h-4 w-4" aria-hidden="true" />
@@ -1004,12 +1092,51 @@ export function WalletPanel() {
                   Bet Guardrails
                 </h2>
                 <p className="text-xs font-medium text-[var(--ink-muted)]">
-                  Min &amp; max order bounds in USD
+                  Cap agent stake sizes per conviction
                 </p>
               </div>
             </div>
 
-            <form onSubmit={handleSaveLimits} className="space-y-3.5">
+            <form onSubmit={handleSaveLimits} className="space-y-4">
+              {/* Max Bet Slider */}
+              <div className="nb-card-inset p-3">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <label htmlFor="max-bet-slider">Quick Max Cap</label>
+                  <span className="rounded-full border border-[#141414] bg-[var(--solar)] px-2 py-0.5 font-mono text-[11px] font-extrabold tabular-nums">
+                    {maxBetInput.trim() === '' ? 'No limit' : formatUsd(Number(maxBetInput) || sliderValue)}
+                  </span>
+                </div>
+                <input
+                  id="max-bet-slider"
+                  type="range"
+                  min={sliderMinBound}
+                  max={sliderMaxBound}
+                  step={0.5}
+                  value={sliderValue}
+                  aria-valuetext={
+                    maxBetInput.trim() === ''
+                      ? 'No maximum bet cap'
+                      : `${formatUsd(sliderValue)} maximum bet`
+                  }
+                  onChange={(e) => {
+                    setLimitsDirty(true);
+                    setMaxBetInput(e.target.value);
+                  }}
+                  className="nb-range mt-1"
+                  style={
+                    {
+                      '--slider-progress': `${sliderProgressPct}%`,
+                      '--slider-fill-color': 'var(--solar)',
+                    } as CSSProperties
+                  }
+                />
+                <div className="flex justify-between font-mono text-[10px] font-bold text-[var(--ink-muted)]">
+                  <span>{formatUsd(sliderMinBound)}</span>
+                  <span>$12.50</span>
+                  <span>$25+</span>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label
@@ -1021,7 +1148,7 @@ export function WalletPanel() {
                   <input
                     id="min-bet-usd"
                     type="number"
-                    min={walletSummary?.protocolMinBetUsd ?? PROTOCOL_MIN_BET_USD}
+                    min={protocolMin}
                     step="0.1"
                     value={minBetInput}
                     onChange={(e) => {
@@ -1042,7 +1169,7 @@ export function WalletPanel() {
                   <input
                     id="max-bet-usd"
                     type="number"
-                    min={walletSummary?.protocolMinBetUsd ?? PROTOCOL_MIN_BET_USD}
+                    min={protocolMin}
                     step="0.5"
                     placeholder="No limit"
                     value={maxBetInput}
@@ -1091,7 +1218,7 @@ export function WalletPanel() {
               </button>
 
               {limitsNotice && (
-                <div className="flex items-center gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] px-3.5 py-2 text-xs font-bold">
+                <div className="nb-pop flex items-center gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] px-3.5 py-2 text-xs font-bold">
                   <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{limitsNotice}</span>
                 </div>
@@ -1105,15 +1232,15 @@ export function WalletPanel() {
                 </div>
               )}
             </form>
-          </section>
-        </div>
+          </div>
+        </section>
       </div>
 
       {/* Wallet Activity Table */}
       <section aria-labelledby="ledger-heading" className="nb-card p-5">
         <div className="mb-3.5 flex items-center justify-between gap-2">
           <h2 id="ledger-heading" className="text-lg font-extrabold tracking-tight">
-            Activity
+            Activity Ledger
           </h2>
           {walletSummary && walletSummary.transactions.length > 0 && (
             <span className="nb-badge bg-[var(--surface-muted)] tabular-nums">
@@ -1155,6 +1282,19 @@ function WalletTransactionsTable({
     }
   };
 
+  const typeIcon = (type: WalletTransactionRecord['type']) => {
+    switch (type) {
+      case 'deposit':
+      case 'winnings_credit':
+      case 'bet_refund':
+        return <ArrowDownLeft className="h-3 w-3 shrink-0" aria-hidden="true" />;
+      case 'withdrawal':
+        return <ArrowUpRight className="h-3 w-3 shrink-0" aria-hidden="true" />;
+      default:
+        return <Zap className="h-3 w-3 shrink-0" aria-hidden="true" />;
+    }
+  };
+
   const labelFor = (tx: WalletTransactionRecord) => {
     switch (tx.type) {
       case 'deposit':
@@ -1171,7 +1311,12 @@ function WalletTransactionsTable({
   };
 
   return (
-    <div className="nb-table-wrapper">
+    <div
+      tabIndex={0}
+      role="region"
+      aria-labelledby="ledger-heading"
+      className="nb-table-wrapper"
+    >
       <table className="nb-table">
         <thead>
           <tr>
@@ -1190,9 +1335,17 @@ function WalletTransactionsTable({
             return (
               <tr key={tx.id}>
                 <td data-label="Type">
-                  <span className={`nb-badge ${badgeStyle(tx.type)}`}>{labelFor(tx)}</span>
+                  <span className={`nb-badge ${badgeStyle(tx.type)}`}>
+                    {typeIcon(tx.type)}
+                    {labelFor(tx)}
+                  </span>
                 </td>
-                <td data-label="Amount" className="text-sm font-extrabold tabular-nums">
+                <td
+                  data-label="Amount"
+                  className={`text-sm font-extrabold tabular-nums ${
+                    isCredit ? 'text-[#14532d]' : 'text-[var(--ink)]'
+                  }`}
+                >
                   {isCredit ? '+' : '-'}
                   {formatUsd(tx.usd_amount)}
                 </td>

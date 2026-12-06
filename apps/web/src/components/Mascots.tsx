@@ -1,3 +1,4 @@
+import type { AgentRole } from '@doomorbloom/shared';
 import type { SVGProps } from 'react';
 
 interface MascotProps {
@@ -156,8 +157,8 @@ export function DoomMascot({
           <circle cx="105" cy="39" r="3" fill="#FFE074" stroke="#141414" strokeWidth="2" />
         </>
       )}
-      {variant === 'hero' && (
-        <circle cx="19" cy="82" r="3.2" fill="#FFB5E8" stroke="#141414" strokeWidth="2" />
+      {(variant === 'hero' || mood === 'excited') && (
+        <circle cx="19" cy="82" r="3.4" fill="#FFB5E8" stroke="#141414" strokeWidth="2" />
       )}
     </svg>
   );
@@ -222,7 +223,12 @@ export function BloomMascot({
         </g>
 
         {/* Subtle plush petal creases */}
-        <path d="M32 20V24M41.5 27.5L38 29M37.5 39L35.5 36M26.5 39L28.5 36M22.5 27.5L26 29" stroke="#141414" strokeWidth="2" strokeLinecap="round" />
+        <path
+          d="M32 20V24M41.5 27.5L38 29M37.5 39L35.5 36M26.5 39L28.5 36M22.5 27.5L26 29"
+          stroke="#141414"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
 
         {/* Butter-yellow center + pastel pink inner cushion */}
         <circle cx="32" cy="31.5" r="10.5" fill="#FFE074" stroke="#141414" strokeWidth="2.8" />
@@ -362,6 +368,197 @@ export function BloomMascot({
           strokeLinejoin="round"
         />
       )}
+    </svg>
+  );
+}
+
+/**
+ * Collectible kawaii-brutalist sticker portraits for each of the 4 autonomous agents:
+ * Bloomer (scout), Doomer (critic), Zoomer (trader), Boomer (warden).
+ */
+export function AgentAvatar({
+  role,
+  className = 'h-9 w-9',
+  decorative = true,
+}: {
+  role: AgentRole;
+  className?: string;
+  decorative?: boolean;
+}) {
+  const ariaProps: SVGProps<SVGSVGElement> = decorative
+    ? { 'aria-hidden': true }
+    : { role: 'img', 'aria-label': `${role} agent badge` };
+
+  if (role === 'scout') {
+    // Bloomer: lime blossom sticker on cream-mint circle
+    return (
+      <svg viewBox="0 0 64 64" fill="none" className={className} {...ariaProps}>
+        <circle cx="32" cy="32" r="29" fill="#EBF9C8" stroke="#141414" strokeWidth="3.2" />
+        <g stroke="#141414" strokeWidth="5.2" strokeLinejoin="round">
+          <circle cx="32" cy="19" r="8.5" />
+          <circle cx="43.5" cy="27.5" r="8.5" />
+          <circle cx="39" cy="40.5" r="8.5" />
+          <circle cx="25" cy="40.5" r="8.5" />
+          <circle cx="20.5" cy="27.5" r="8.5" />
+        </g>
+        <g fill="#C4EC6B">
+          <circle cx="32" cy="19" r="8.5" />
+          <circle cx="43.5" cy="27.5" r="8.5" />
+          <circle cx="39" cy="40.5" r="8.5" />
+          <circle cx="25" cy="40.5" r="8.5" />
+          <circle cx="20.5" cy="27.5" r="8.5" />
+        </g>
+        <circle cx="32" cy="31" r="8.5" fill="#FFE074" stroke="#141414" strokeWidth="2.6" />
+        <circle cx="32" cy="31" r="3.6" fill="#FFB5E8" stroke="#141414" strokeWidth="1.8" />
+        <path
+          d="M50 12L51.8 8L53.6 12L57.6 13.8L53.6 15.6L51.8 19.6L50 15.6L46 13.8L50 12Z"
+          fill="#FFB5E8"
+          stroke="#141414"
+          strokeWidth="1.8"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+
+  if (role === 'critic') {
+    // Doomer: coral spirit flame + audit spark on warm solar-peach circle
+    return (
+      <svg viewBox="0 0 64 64" fill="none" className={className} {...ariaProps}>
+        <circle cx="32" cy="32" r="29" fill="#FFF4C6" stroke="#141414" strokeWidth="3.2" />
+        <path
+          d="M32 51C21.5 51 15.5 43.5 16.5 34C17 27 20 21.5 23 17.5C22.5 21.5 24.5 24.5 27 25C26.5 18 31.5 12 37.5 10.5C35.8 15.8 38 19.5 41 20.5C43.5 17.5 46.8 16.8 49 19C46.8 23 46.8 26.8 49 29.5C51.8 33.5 52.5 39 50.5 44C48.5 49 41.5 51 32 51Z"
+          fill="#FF7657"
+          stroke="#141414"
+          strokeWidth="2.8"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M32 47C26.5 47 23.5 43 24 37.5C24.5 32 28.5 27.5 32 24C35.5 27.5 39.5 32 40 37.5C40.5 43 37.5 47 32 47Z"
+          fill="#FFE074"
+          stroke="#141414"
+          strokeWidth="2.2"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M22.5 37.5C22 34.5 23 31.8 24.5 30"
+          stroke="#FFFDF8"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+        />
+        <circle cx="15" cy="18" r="3" fill="#FF7657" stroke="#141414" strokeWidth="2" />
+      </svg>
+    );
+  }
+
+  if (role === 'trader') {
+    // Zoomer: electric lightning bolt + twin swap arcs on sky-blue circle
+    return (
+      <svg viewBox="0 0 64 64" fill="none" className={className} {...ariaProps}>
+        <circle cx="32" cy="32" r="29" fill="#DCF3FB" stroke="#141414" strokeWidth="3.2" />
+        <path
+          d="M15 24C19 16 27 12 36 13.5"
+          stroke="#141414"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+        />
+        <path
+          d="M49 40C45 48 37 52 28 50.5"
+          stroke="#141414"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+        />
+        <path
+          d="M35.5 11L21 34H31.5L28 53L44 29H33L35.5 11Z"
+          fill="#FFE074"
+          stroke="#141414"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        <circle cx="48" cy="17" r="3.4" fill="#FFB5E8" stroke="#141414" strokeWidth="2" />
+      </svg>
+    );
+  }
+
+  // Boomer (warden): lilac vault shield + bloom checkmark lock on soft lilac circle
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} {...ariaProps}>
+      <circle cx="32" cy="32" r="29" fill="#EBE4FF" stroke="#141414" strokeWidth="3.2" />
+      <path
+        d="M32 12L49 18.5V31.5C49 42 41.5 49.5 32 53C22.5 49.5 15 42 15 31.5V18.5L32 12Z"
+        fill="#B9A3FE"
+        stroke="#141414"
+        strokeWidth="3"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M32 18L43 22.2V31C43 38.2 38 43.4 32 46C26 43.4 21 38.2 21 31V22.2L32 18Z"
+        fill="#C4EC6B"
+        stroke="#141414"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M27.5 32L30.8 35.4L37.5 28"
+        stroke="#141414"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Crisp neo-brutalist token icons for ETH, WETH, and USDC.
+ */
+export function TokenIcon({
+  symbol,
+  className = 'h-5 w-5',
+}: {
+  symbol: string;
+  className?: string;
+}) {
+  const upper = symbol.toUpperCase();
+  if (upper === 'USDC') {
+    return (
+      <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+        <circle cx="16" cy="16" r="14" fill="#85D3EE" stroke="#141414" strokeWidth="2.4" />
+        <path
+          d="M16 7.5V24.5M19.5 11.8C19.5 10.4 17.9 9.5 16 9.5C14 9.5 12.5 10.6 12.5 12.2C12.5 14 14.2 14.8 16 15.4C17.8 16 19.6 16.8 19.6 19C19.6 20.8 18 22 16 22C13.9 22 12.4 20.9 12.4 19.3"
+          stroke="#141414"
+          strokeWidth="2.3"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  const isWeth = upper === 'WETH';
+  return (
+    <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+      <circle
+        cx="16"
+        cy="16"
+        r="14"
+        fill={isWeth ? '#FFB5E8' : '#FFE074'}
+        stroke="#141414"
+        strokeWidth="2.4"
+      />
+      <path
+        d="M16 6.5L22.5 16.5L16 20.2L9.5 16.5L16 6.5Z"
+        fill="#FFFDF8"
+        stroke="#141414"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M16 21.8L22.2 18.2L16 25.5L9.8 18.2L16 21.8Z"
+        fill={isWeth ? '#B9A3FE' : '#F9C97C'}
+        stroke="#141414"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }

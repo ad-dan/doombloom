@@ -13,12 +13,15 @@ export function ExplorerView() {
       title="ENSv2 Identity & x402 Explorer"
       description="Inspect live Sepolia ENSv2 + ERC-8004 agent resolution and test the interactive HTTP 402 Sepolia USDC paywall."
     >
-      <div className="space-y-6">
-        <div className="space-y-2">
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+      <div className="nb-enter space-y-6">
+        <div>
+          <span className="nb-badge mb-1.5 bg-[var(--bloom-soft)] uppercase tracking-wider">
+            On-Chain Agent Identity &amp; Commerce
+          </span>
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
             ENSv2 &amp; x402 Explorer
           </h1>
-          <p className="max-w-2xl text-sm font-medium text-[var(--ink-muted)]">
+          <p className="mt-0.5 max-w-2xl text-sm font-medium text-[var(--ink-muted)]">
             Live client-side ENSv2 subname resolution via UniversalResolverV2 and machine-to-machine
             HTTP 402 payment testing.
           </p>

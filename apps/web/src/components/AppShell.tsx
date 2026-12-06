@@ -36,6 +36,7 @@ interface NavItem {
   href: string;
   label: string;
   badge?: string;
+  mobileOnlyBadge?: boolean;
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -86,6 +87,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       href: '/wallet',
       label: 'Wallet',
       badge: isConnected && walletSummary ? formatUsd(walletSummary.availableUsd) : undefined,
+      mobileOnlyBadge: true,
     },
   ];
 
@@ -126,14 +128,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col">
       {/* Compact Single-Row Top Header */}
-      <header className="sticky top-0 z-30 border-b-[2.5px] border-[#141414] bg-[var(--bg-canvas)]">
+      <header className="sticky top-0 z-30 border-b-[2.5px] border-[#141414] bg-[var(--bg-canvas)]/92 backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2.5 px-4 py-2.5 sm:gap-3 sm:px-6">
           {/* Brand */}
           <Link
             href="/"
             className="group flex shrink-0 items-center gap-2 no-underline sm:gap-2.5"
           >
-            <BrandDuoAvatar className="h-8 w-8 shrink-0 transition-transform group-hover:rotate-[-4deg] sm:h-9 sm:w-9" />
+            <BrandDuoAvatar className="h-8 w-8 shrink-0 transition-transform group-hover:rotate-[-5deg] sm:h-9 sm:w-9" />
             <span className="font-display flex items-center gap-1 text-base font-extrabold tracking-tight text-[var(--ink)] sm:text-xl">
               <span>DoomOrBloom</span>
               <DaisyDoodle className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
@@ -164,6 +166,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                       {item.badge && (
                         <span
                           className={`rounded-full border-[1.5px] border-[#141414] px-1.5 py-0.5 text-[10px] font-extrabold leading-none tabular-nums ${
+                            item.mobileOnlyBadge ? 'sm:hidden ' : ''
+                          }${
                             item.href === '/wallet'
                               ? 'bg-[var(--bloom)] text-[var(--ink)]'
                               : 'bg-[var(--solar)] text-[var(--ink)]'
@@ -180,7 +184,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
 
           {/* Right Wallet & Mode Controls */}
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {!isConnected ? (
               <button
                 type="button"
@@ -203,7 +207,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               <div className="flex items-center gap-1.5">
                 <Link
                   href="/wallet"
-                  className={`hidden items-center gap-1.5 rounded-full border-2 border-[#141414] px-3 py-1.5 text-xs font-bold tabular-nums no-underline shadow-[2px_2px_0_#141414] sm:inline-flex ${
+                  title="Open Vault & Deposit"
+                  className={`hidden items-center gap-1.5 rounded-full border-2 border-[#141414] px-3 py-1.5 text-xs font-extrabold tabular-nums no-underline shadow-[2px_2px_0_#141414] transition-transform hover:-translate-y-0.5 sm:inline-flex ${
                     (walletSummary?.availableUsd ?? 0) > 0
                       ? 'bg-[var(--bloom)]'
                       : 'bg-[var(--solar)]'
@@ -216,12 +221,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {siweToken ? (
                   <span
                     title="Signed in for 0-popup betting"
-                    className="hidden items-center gap-1 rounded-full border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-1.5 text-[11px] font-bold md:inline-flex"
+                    className="hidden items-center gap-1.5 rounded-full border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-1.5 text-[11px] font-bold shadow-[2px_2px_0_#141414] md:inline-flex"
                   >
-                    <CheckCircle2 className="h-3 w-3 text-[#15803d]" aria-hidden="true" />
-                    <span>{truncateHex(address, 5, 4)}</span>
+                    <CheckCircle2 className="h-3.5 w-3.5 text-[#15803d]" aria-hidden="true" />
+                    <span className="font-mono">{truncateHex(address, 5, 4)}</span>
                     {walletEthBal && (
-                      <span className="border-s border-[#141414]/25 ps-1.5 font-mono text-[10px] text-[var(--ink-muted)]">
+                      <span className="border-s border-[#141414]/20 ps-1.5 font-mono text-[10px] text-[var(--ink-muted)]">
                         {Number(formatEther(walletEthBal.value)).toFixed(2)} ETH
                       </span>
                     )}
@@ -258,16 +263,18 @@ export function AppShell({ children }: { children: ReactNode }) {
               role="switch"
               aria-checked={adminMode}
               aria-label="Toggle Admin Mode"
-              title={adminMode ? 'Admin Mode On' : 'Admin Mode Off'}
+              title={adminMode ? 'Inspector Mode On' : 'Inspector Mode Off'}
               onClick={toggleAdminMode}
-              className={`nb-icon-btn px-2.5 ${
+              className={`nb-icon-btn gap-1.5 px-2.5 sm:px-3 ${
                 adminMode
                   ? 'bg-[var(--lilac)]'
                   : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
               }`}
             >
-              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-              <span className="sr-only">Admin Mode</span>
+              <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="hidden text-xs font-extrabold lg:inline">
+                {adminMode ? 'Dev On' : 'Dev'}
+              </span>
             </button>
           </div>
         </div>
@@ -275,10 +282,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Optional Non-Sticky Admin Strip (only when Admin Mode enabled) */}
       {adminMode && (
-        <div className="border-b-2 border-[#141414] bg-[var(--lilac-soft)]">
+        <div className="border-b-[2.5px] border-[#141414] bg-[var(--lilac-soft)]">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
             <nav aria-label="Admin" className="flex flex-wrap items-center gap-1.5">
-              <span className="nb-badge bg-[var(--lilac)] text-[10px] uppercase">Admin</span>
+              <span className="nb-badge bg-[var(--lilac)] text-[10px] uppercase">
+                Inspector
+              </span>
               {adminNav.map((item) => {
                 const current = pathname === item.href;
                 return (
@@ -286,7 +295,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     key={item.href}
                     href={item.href}
                     aria-current={current ? 'page' : undefined}
-                    className={`inline-flex items-center gap-1.5 rounded-full border-2 border-[#141414] px-3 py-1 text-xs font-bold no-underline transition-colors ${
+                    className={`nb-pill-chip min-h-[32px] px-3 text-xs no-underline ${
                       current
                         ? 'bg-[var(--solar)] shadow-[2px_2px_0_#141414]'
                         : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
@@ -301,7 +310,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             {health?.ok && (
               <div className="flex items-center gap-2 font-mono text-[11px] font-bold">
-                <span className="rounded-full border border-[#141414] bg-[var(--surface)] px-2 py-0.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-0.5">
+                  <span className="nb-pulse-ring inline-block h-2 w-2 rounded-full bg-[#16a34a]" />
                   Sepolia #{health.blockNumber}
                 </span>
                 {health.bloxchainAccount && (
@@ -309,7 +319,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     href={etherscanAddressUrl(health.bloxchainAccount)}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-0.5 underline"
+                    className="inline-flex items-center gap-0.5 rounded-full border-2 border-[#141414] bg-[var(--solar-soft)] px-2.5 py-0.5 no-underline hover:bg-[var(--solar)]"
                   >
                     Vault {truncateHex(health.bloxchainAccount, 6, 4)}
                     <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
@@ -326,7 +336,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="mx-auto mt-4 w-full max-w-5xl px-4 sm:px-6">
           <div
             role="alert"
-            className="rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] px-4 py-2.5 text-sm font-bold text-[#7f1d1d]"
+            className="nb-card-sm bg-[var(--doom-soft)] px-4 py-2.5 text-sm font-bold text-[#7f1d1d]"
           >
             Sync warning: {snapshotError}
           </div>
@@ -342,9 +352,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         {children}
       </main>
 
-      <footer className="border-t-2 border-[#141414]/15 px-4 py-3 pb-24 text-xs font-semibold text-[var(--ink-muted)] sm:px-6 md:pb-4">
+      <footer className="border-t-2 border-[#141414]/15 bg-[var(--bg-canvas)]/70 px-4 py-3.5 pb-24 text-xs font-semibold text-[var(--ink-muted)] sm:px-6 md:pb-4">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
-          <span>DoomOrBloom · Sepolia Conviction Markets</span>
+          <span className="inline-flex items-center gap-2">
+            <span>DoomOrBloom · Sepolia Conviction Markets</span>
+            {health?.ok && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#141414]/30 bg-[var(--bloom-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--ink)]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#16a34a]" />
+                Fleet Online
+              </span>
+            )}
+          </span>
           {adminMode && (
             <span className="font-mono text-[11px]">
               ENSv2: {SEPOLIA_ADDRESSES.ensv2.domain} · Bloxchain + Uniswap + Polymarket

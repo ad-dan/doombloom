@@ -9,6 +9,7 @@ import {
 } from '@doomorbloom/shared';
 import {
   AlertTriangle,
+  ArrowRight,
   ArrowUpRight,
   CheckCircle2,
   Coins,
@@ -183,15 +184,42 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
 
   const isBusy = stepStatus !== 'idle';
 
+  const handshakeSteps = [
+    {
+      label: '1. Request',
+      sub: 'GET /x402/thesis',
+      done: Boolean(challenge402 || thesisResponse),
+      active: stepStatus === 'probing',
+    },
+    {
+      label: '2. 402 Gate',
+      sub: '0.10 USDC Terms',
+      done: Boolean(challenge402 || thesisResponse),
+      active: false,
+    },
+    {
+      label: '3. Sepolia Pay',
+      sub: 'ERC-20 Transfer',
+      done: Boolean(paidTxHash && (stepStatus === 'verifying' || thesisResponse)),
+      active: stepStatus === 'paying' || stepStatus === 'confirming',
+    },
+    {
+      label: '4. 200 OK',
+      sub: 'Thesis Unlocked',
+      done: Boolean(thesisResponse),
+      active: stepStatus === 'verifying',
+    },
+  ];
+
   return (
     <section aria-labelledby="x402-heading" className="nb-card p-5 sm:p-6">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b-3 border-[#111111] pb-4">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b-2 border-[#141414]/15 pb-4">
         <div>
           <span className="nb-badge bg-[var(--solar)]">HTTP 402 AGENT PAYWALL</span>
-          <h2 id="x402-heading" className="mt-2 text-2xl font-bold tracking-tight">
+          <h2 id="x402-heading" className="mt-2 text-2xl font-extrabold tracking-tight">
             Interactive Sepolia <code className="font-mono">x402</code> Explorer
           </h2>
-          <p className="mt-1 text-sm text-[var(--ink-muted)]">
+          <p className="mt-1 text-sm font-medium text-[var(--ink-muted)]">
             Machine-to-machine intelligence endpoint (<code className="font-mono font-bold">GET /api/x402/thesis</code>):
             returns <code className="font-mono font-bold">402 Payment Required</code> until paid
             with <code className="font-mono font-bold">0.10 Sepolia USDC</code> to the shared
@@ -199,9 +227,11 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
           </p>
         </div>
 
-        <div className="nb-card-sm bg-[var(--surface-muted)] px-3 py-2 font-mono text-xs">
-          <div className="font-bold uppercase text-[var(--ink-muted)]">Your Sepolia USDC</div>
-          <div className="mt-0.5 font-bold">
+        <div className="nb-card-sm bg-[var(--sky-soft)] px-3.5 py-2 font-mono text-xs">
+          <div className="font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+            Your Sepolia USDC
+          </div>
+          <div className="mt-0.5 text-sm font-extrabold">
             {isConnected && typeof usdcBal === 'bigint'
               ? `${Number(formatUnits(usdcBal, 6)).toFixed(2)} USDC`
               : 'Connect MetaMask'}
@@ -209,10 +239,38 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
         </div>
       </div>
 
+      {/* 4-Step Handshake Stepper */}
+      <div className="nb-card-inset mb-5 grid grid-cols-2 gap-2 p-3 sm:grid-cols-4">
+        {handshakeSteps.map((st, idx) => (
+          <div key={st.label} className="flex items-center gap-1.5">
+            <div
+              className={`flex-1 rounded-xl border-2 border-[#141414] px-2.5 py-2 text-xs ${
+                st.done
+                  ? 'bg-[var(--bloom-soft)] font-bold'
+                  : st.active
+                    ? 'bg-[var(--solar)] font-bold shadow-[2px_2px_0_#141414]'
+                    : 'bg-[var(--surface)] opacity-75'
+              }`}
+            >
+              <div className="font-extrabold">{st.label}</div>
+              <div className="truncate font-mono text-[10px] text-[var(--ink-muted)]">
+                {st.sub}
+              </div>
+            </div>
+            {idx < 3 && (
+              <ArrowRight
+                className="hidden h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)] sm:block"
+                aria-hidden="true"
+              />
+            )}
+          </div>
+        ))}
+      </div>
+
       {/* Controls */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="sm:col-span-2">
-          <label htmlFor="x402-topic" className="block text-sm font-bold uppercase tracking-wide">
+          <label htmlFor="x402-topic" className="block text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
             Query Topic
           </label>
           <input
@@ -226,7 +284,9 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
         </div>
 
         <div>
-          <span className="block text-sm font-bold uppercase tracking-wide">Stance</span>
+          <span className="block text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+            Stance
+          </span>
           <div className="mt-1.5 grid grid-cols-2 gap-2">
             {(['doom', 'bloom'] as const).map((s) => (
               <button
@@ -234,12 +294,12 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
                 type="button"
                 onClick={() => setStance(s)}
                 aria-pressed={stance === s}
-                className={`min-h-[48px] cursor-pointer border-3 border-[#111111] font-bold uppercase ${
+                className={`nb-pill-chip min-h-[48px] text-xs font-extrabold uppercase ${
                   stance === s
                     ? s === 'doom'
-                      ? 'bg-[var(--doom)] shadow-[3px_3px_0_#111111]'
-                      : 'bg-[var(--bloom)] shadow-[3px_3px_0_#111111]'
-                    : 'bg-white'
+                      ? 'bg-[var(--doom)]'
+                      : 'bg-[var(--bloom)]'
+                    : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
                 }`}
               >
                 {s}
@@ -254,7 +314,7 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
           type="button"
           onClick={handleProbeOnly}
           disabled={isBusy}
-          className="nb-btn bg-white text-sm"
+          className="nb-btn bg-[var(--surface)] text-sm"
         >
           {stepStatus === 'probing' ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -288,7 +348,7 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
       {errorMsg && (
         <div
           role="alert"
-          className="mt-4 flex items-start gap-2 border-2 border-[#111111] bg-[var(--doom-soft)] px-3.5 py-2.5 text-sm font-bold text-[#7f1d1d]"
+          className="mt-4 flex items-start gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] px-3.5 py-2.5 text-sm font-bold text-[#7f1d1d]"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{errorMsg}</span>
@@ -298,10 +358,10 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
       {/* 402 Challenge + 200 Unlocked Output */}
       <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
         {raw402Payload && (
-          <div className="border-2 border-[#111111] bg-[#111111] p-4 text-[#f4f4f5]">
+          <div className="rounded-2xl border-2 border-[#141414] bg-[var(--nav-dark)] p-4 text-[#f4f4f5] shadow-[3px_3px_0_#141414]">
             <div className="mb-2 flex items-center justify-between text-xs font-bold uppercase text-[var(--solar)]">
               <span>HTTP 402 Payment Required</span>
-              <span>eip155:11155111 · 0.10 USDC</span>
+              <span className="font-mono">eip155:11155111 · 0.10 USDC</span>
             </div>
             <pre className="max-h-64 overflow-auto font-mono text-[11px] leading-relaxed">
               {raw402Payload}
@@ -310,10 +370,10 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
         )}
 
         {thesisResponse && (
-          <div className="border-3 border-[#111111] bg-[var(--bloom-soft)] p-4 shadow-[4px_4px_0_#111111]">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#111111] pb-2">
-              <div className="flex items-center gap-1.5 font-bold">
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+          <div className="nb-pop rounded-2xl border-[2.5px] border-[#141414] bg-[var(--bloom-soft)] p-4 shadow-[4px_4px_0_#141414]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#141414]/20 pb-2.5">
+              <div className="flex items-center gap-1.5 font-extrabold">
+                <CheckCircle2 className="h-4 w-4 text-[#15803d]" aria-hidden="true" />
                 <span>HTTP 200 OK · Unlocked via x402</span>
               </div>
               {paidTxHash && (
@@ -321,7 +381,7 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
                   href={etherscanTxUrl(paidTxHash)}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 border border-[#111111] bg-white px-2 py-0.5 font-mono text-xs font-bold underline"
+                  className="inline-flex items-center gap-1 rounded-full border border-[#141414] bg-[var(--surface)] px-2.5 py-0.5 font-mono text-xs font-bold underline"
                 >
                   Payment Tx: {truncateHex(paidTxHash)}
                   <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
@@ -330,7 +390,8 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
             </div>
 
             <div className="mt-2.5 text-xs font-bold">
-              Doomer Audit Verdict: <span className="nb-badge bg-[var(--solar)]">{thesisResponse.audit.verdict}</span>
+              Doomer Audit Verdict:{' '}
+              <span className="nb-badge bg-[var(--solar)]">{thesisResponse.audit.verdict}</span>
             </div>
             <p className="mt-1.5 text-xs font-medium">{thesisResponse.audit.summary}</p>
 
@@ -338,7 +399,7 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
               {thesisResponse.markets.map((m) => (
                 <li
                   key={m.conditionId}
-                  className="border-2 border-[#111111] bg-white p-2.5 text-xs"
+                  className="nb-card-sm p-2.5 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2 font-bold">
                     <span>{m.question}</span>
@@ -363,8 +424,8 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
 
       {/* Verified x402 Receipts Ledger */}
       {receipts.length > 0 && (
-        <div className="mt-5 border-2 border-[#111111] bg-[var(--surface-muted)] p-4">
-          <h3 className="flex items-center gap-1.5 text-sm font-bold uppercase tracking-wide">
+        <div className="nb-card-inset mt-5 p-4">
+          <h3 className="flex items-center gap-1.5 text-sm font-extrabold uppercase tracking-wide">
             <Coins className="h-4 w-4" aria-hidden="true" />
             Verified x402 Payment Receipts (Anti-Replay Ledger)
           </h3>
@@ -372,7 +433,7 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
             {receipts.slice(0, 6).map((r) => (
               <div
                 key={r.tx_hash}
-                className="flex items-center justify-between gap-2 border-2 border-[#111111] bg-white px-3 py-2 text-xs"
+                className="nb-card-sm flex items-center justify-between gap-2 px-3 py-2 text-xs"
               >
                 <div>
                   <div className="font-bold">
@@ -386,7 +447,7 @@ export function X402Tester({ receipts, onDataUpdated }: X402TesterProps) {
                   href={etherscanTxUrl(r.tx_hash)}
                   target="_blank"
                   rel="noreferrer"
-                  className="border border-[#111111] bg-[var(--solar)] px-2 py-0.5 font-mono font-bold underline"
+                  className="rounded-full border border-[#141414] bg-[var(--solar)] px-2.5 py-0.5 font-mono font-bold underline"
                 >
                   {formatUnits(BigInt(r.amount_raw || '0'), 6)} USDC
                 </a>

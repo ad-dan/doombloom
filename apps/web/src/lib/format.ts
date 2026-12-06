@@ -22,6 +22,13 @@ export function formatUsd(amount: number): string {
   return `${sign}$${Math.abs(amount).toFixed(2)}`;
 }
 
+export function formatCompactUsd(amount: number): string {
+  if (!Number.isFinite(amount) || amount <= 0) return '$0';
+  if (amount >= 1_000_000) return `$${(amount / 1_000_000).toFixed(1)}M`;
+  if (amount >= 1_000) return `$${(amount / 1_000).toFixed(0)}K`;
+  return `$${amount.toFixed(0)}`;
+}
+
 export function formatSignedUsd(amount: number): string {
   if (!Number.isFinite(amount)) return '$0.00';
   const sign = amount > 0 ? '+' : amount < 0 ? '-' : '';
