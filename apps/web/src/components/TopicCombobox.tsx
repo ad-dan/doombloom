@@ -2,7 +2,6 @@
 
 import type { PolymarketTopic, TopicCategory } from '@doomorbloom/shared';
 import {
-  Activity,
   AlertTriangle,
   Check,
   ChevronDown,
@@ -21,7 +20,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react';
-import { formatCompactUsd, formatTimeAgo } from '@/lib/format';
+import { formatTimeAgo } from '@/lib/format';
 
 interface TopicComboboxProps {
   value: string;
@@ -79,8 +78,8 @@ export function TopicCombobox({
   const trimmedValue = value.trim();
   const normalizedQuery = trimmedValue.toLowerCase();
 
-  const matchedTopic = useMemo(
-    () => topics.find((t) => t.topic.toLowerCase() === normalizedQuery) ?? null,
+  const hasExactMatch = useMemo(
+    () => topics.some((t) => t.topic.toLowerCase() === normalizedQuery),
     [normalizedQuery, topics],
   );
 
@@ -112,7 +111,6 @@ export function TopicCombobox({
     return [...prefixMatches, ...nameMatches, ...contextMatches];
   }, [filterActive, normalizedQuery, topics]);
 
-  const hasExactMatch = Boolean(matchedTopic);
   const showCustomOption = filterActive && trimmedValue.length >= 2 && !hasExactMatch;
   const totalSelectableCount = filteredTopics.length + (showCustomOption ? 1 : 0);
 
@@ -249,11 +247,12 @@ export function TopicCombobox({
         </label>
 
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-muted)]">
-          <span className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-[#141414] bg-[var(--surface-muted)] px-2.5 py-0.5 tabular-nums">
-            <Activity className="h-3 w-3 text-[#15803d]" aria-hidden="true" />
+          <span className="rounded-full border-[1.5px] border-[#141414] bg-[var(--surface-muted)] px-2.5 py-0.5 tabular-nums">
             {isLoading
-              ? 'Scanning…'
-              : `${topics.length} live${updatedAt ? ` · ${formatTimeAgo(updatedAt)}` : ''}`}
+              ? 'Loading…'
+              : updatedAt
+                ? `Updated ${formatTimeAgo(updatedAt)}`
+                : 'Trending'}
           </span>
           <button
             type="button"
@@ -388,32 +387,18 @@ export function TopicCombobox({
                             : 'hover:bg-[var(--surface-muted)]'
                       }`}
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-sm font-bold text-[var(--ink)]">
-                            {item.topic}
-                          </span>
-                          {isSelected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-                        </div>
-                        {item.summary && (
-                          <p className="truncate text-[11px] font-medium text-[var(--ink-muted)]">
-                            {item.summary}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {item.marketCount > 0 && (
-                          <span className="hidden font-mono text-[10px] font-bold text-[var(--ink-muted)] sm:inline">
-                            {item.marketCount} mkts
-                          </span>
-                        )}
-                        <span
-                          className={`rounded-full border-[1.5px] border-[#141414] px-2 py-0.5 text-[10px] font-bold leading-none ${badgeBg}`}
-                        >
-                          {item.category}
+                      <span className="inline-flex min-w-0 items-center gap-2">
+                        <span className="truncate text-sm font-bold text-[var(--ink)]">
+                          {item.topic}
                         </span>
-                      </div>
+                        {isSelected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                      </span>
+
+                      <span
+                        className={`shrink-0 rounded-full border-[1.5px] border-[#141414] px-2 py-0.5 text-[10px] font-bold leading-none ${badgeBg}`}
+                      >
+                        {item.category}
+                      </span>
                     </button>
                   );
                 })}
@@ -483,58 +468,6 @@ export function TopicCombobox({
           );
         })}
       </div>
-
-      {/* Live Polymarket Pulse for Selected Topic */}
-      {matchedTopic && (
-        <div className="nb-card-inset mt-3 p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span
-                className={`rounded-full border-[1.5px] border-[#141414] px-2 py-0.5 text-[10px] font-extrabold uppercase leading-none ${
-                  CATEGORY_COLORS[matchedTopic.category] ?? 'bg-[var(--surface-muted)]'
-                }`}
-              >
-                {matchedTopic.category}
-              </span>
-              {matchedTopic.marketCount > 0 && (
-                <span className="font-mono text-[11px] font-bold text-[var(--ink)] tabular-nums">
-                  {matchedTopic.marketCount} live markets
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-2 font-mono text-[11px] font-bold text-[var(--ink-muted)] tabular-nums">
-              {matchedTopic.volume24hr > 0 && (
-                <span>24h Vol {formatCompactUsd(matchedTopic.volume24hr)}</span>
-              )}
-              {matchedTopic.liquidity > 0 && (
-                <span className="hidden sm:inline">
-                  · Liq {formatCompactUsd(matchedTopic.liquidity)}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {matchedTopic.summary && (
-            <p className="mt-1.5 line-clamp-2 text-xs font-medium text-[var(--ink-muted)]">
-              {matchedTopic.summary}
-            </p>
-          )}
-
-          {matchedTopic.sampleMarkets.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {matchedTopic.sampleMarkets.slice(0, 2).map((q) => (
-                <span
-                  key={q}
-                  className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-[#141414]/30 bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ink)]"
-                >
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#16a34a]" />
-                  <span className="truncate">{q}</span>
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }

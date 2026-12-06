@@ -13,7 +13,6 @@ import {
   DollarSign,
   Loader2,
   Rocket,
-  Sparkles,
   Wallet,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -256,16 +255,9 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
 
         {/* Step 2: DOOM vs BLOOM Duel Arena */}
         <fieldset className="space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <legend className="font-display text-sm font-extrabold tracking-tight">
-              2. Doom or Bloom?
-            </legend>
-            <span className="text-[11px] font-semibold text-[var(--ink-muted)]">
-              {stance === 'doom'
-                ? 'Bearish · Crash & Risk Hedge'
-                : 'Bullish · Upside & Growth'}
-            </span>
-          </div>
+          <legend className="font-display text-sm font-extrabold tracking-tight">
+            2. Doom or Bloom?
+          </legend>
 
           <div className="relative grid grid-cols-2 gap-3 sm:gap-4">
             {/* Floating center OR sticker bridging the duel */}
@@ -375,19 +367,6 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
                 Upside &amp; growth
               </p>
             </label>
-          </div>
-
-          <div
-            className={`flex items-center gap-2 rounded-2xl border-2 border-[#141414] px-3 py-2 text-xs font-semibold ${
-              stance === 'doom' ? 'bg-[var(--doom-soft)]/60' : 'bg-[var(--bloom-soft)]/60'
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>
-              {stance === 'doom'
-                ? `Bloomer & Doomer will pick downside / hedge markets on "${trimmedTopic || 'this topic'}" and filter risky bets.`
-                : `Bloomer & Doomer will pick upside / growth markets on "${trimmedTopic || 'this topic'}" and filter weak bets.`}
-            </span>
           </div>
         </fieldset>
 

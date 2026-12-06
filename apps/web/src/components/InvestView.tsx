@@ -54,11 +54,8 @@ export function InvestView() {
   return (
     <div className="nb-enter space-y-5">
       {/* Editorial Cover-Style Header */}
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="nb-badge bg-[var(--solar)] uppercase tracking-wider">
-            Conviction Markets
-          </span>
           <span className="nb-badge bg-[var(--bloom-soft)]">
             <span
               className={`h-2 w-2 rounded-full border border-[#141414] ${
@@ -82,8 +79,8 @@ export function InvestView() {
           <DaisyDoodle className="ms-1.5 inline-block h-6 w-6 align-text-bottom sm:h-7 sm:w-7" />
         </h1>
 
-        <p className="max-w-2xl text-sm font-medium text-[var(--ink-muted)]">
-          Four agents find live markets, filter risk, and manage your stake automatically.
+        <p className="max-w-xl text-sm font-medium text-[var(--ink-muted)]">
+          Pick a topic, back a side, and let our agents handle the rest.
         </p>
       </div>
 
