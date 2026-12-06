@@ -8,13 +8,6 @@ import { DepositCard, type SubmittedDepositNotice } from '@/components/DepositCa
 import { DaisyDoodle } from '@/components/Mascots';
 import { fetchDashboardSnapshot } from '@/lib/supabase';
 
-const CAPABILITY_PILLS = [
-  { label: 'Polymarket Odds', dot: 'bg-[var(--doom)]', bg: 'bg-[var(--surface)]' },
-  { label: 'Uniswap Trading API', dot: 'bg-[var(--pink)]', bg: 'bg-[var(--pink-soft)]' },
-  { label: 'Bloxchain Guardrails', dot: 'bg-[var(--sky)]', bg: 'bg-[var(--sky-soft)]' },
-  { label: 'ENSv2 + ERC-8004', dot: 'bg-[var(--lilac)]', bg: 'bg-[var(--lilac-soft)]' },
-] as const;
-
 export function InvestView() {
   const { address, isConnected } = useConnection();
   const {
@@ -61,52 +54,37 @@ export function InvestView() {
   return (
     <div className="nb-enter space-y-5">
       {/* Editorial Cover-Style Header */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <span className="nb-badge bg-[var(--solar)] uppercase tracking-wider">
-              Sepolia Conviction Fleet
-            </span>
-            <span className="nb-badge bg-[var(--bloom-soft)]">
-              <span
-                className={`h-2 w-2 rounded-full border border-[#141414] ${
-                  health?.ok ? 'nb-pulse-ring bg-[#22c55e]' : 'bg-[var(--solar)]'
-                }`}
-                aria-hidden="true"
-              />
-              4 Agents Live
-            </span>
-          </div>
-
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-4xl">
-            <span>Pick a topic. Bet </span>
-            <span className="nb-sticker-word mx-0.5 -rotate-2 bg-[var(--doom)] text-[var(--ink)]">
-              Doom
-            </span>
-            <span> or </span>
-            <span className="nb-sticker-word mx-0.5 rotate-1 bg-[var(--bloom)] text-[var(--ink)]">
-              Bloom
-            </span>
-            <DaisyDoodle className="ms-1.5 inline-block h-6 w-6 align-text-bottom sm:h-7 sm:w-7" />
-          </h1>
-
-          <p className="mt-2 max-w-2xl text-sm font-medium text-[var(--ink-muted)]">
-            Four autonomous agents scan live Polymarket odds, run an adversarial risk audit,
-            route via Uniswap, and execute inside Bloxchain on-chain guardrails.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-1.5 lg:max-w-sm lg:justify-end" aria-hidden="true">
-          {CAPABILITY_PILLS.map((pill) => (
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="nb-badge bg-[var(--solar)] uppercase tracking-wider">
+            Conviction Markets
+          </span>
+          <span className="nb-badge bg-[var(--bloom-soft)]">
             <span
-              key={pill.label}
-              className={`inline-flex items-center gap-1.5 rounded-full border-2 border-[#141414] px-2.5 py-1 text-[11px] font-bold shadow-[2px_2px_0_#141414] ${pill.bg}`}
-            >
-              <span className={`h-2 w-2 rounded-full border border-[#141414] ${pill.dot}`} />
-              {pill.label}
-            </span>
-          ))}
+              className={`h-2 w-2 rounded-full border border-[#141414] ${
+                health?.ok ? 'nb-pulse-ring bg-[#22c55e]' : 'bg-[var(--solar)]'
+              }`}
+              aria-hidden="true"
+            />
+            4 Agents Live
+          </span>
         </div>
+
+        <h1 className="text-2xl font-extrabold tracking-tight sm:text-4xl">
+          <span>Pick a topic. Bet </span>
+          <span className="nb-sticker-word mx-0.5 -rotate-2 bg-[var(--doom)] text-[var(--ink)]">
+            Doom
+          </span>
+          <span> or </span>
+          <span className="nb-sticker-word mx-0.5 rotate-1 bg-[var(--bloom)] text-[var(--ink)]">
+            Bloom
+          </span>
+          <DaisyDoodle className="ms-1.5 inline-block h-6 w-6 align-text-bottom sm:h-7 sm:w-7" />
+        </h1>
+
+        <p className="max-w-2xl text-sm font-medium text-[var(--ink-muted)]">
+          Four agents find live markets, filter risk, and manage your stake automatically.
+        </p>
       </div>
 
       {/* Main Trading Deck + Live Agent Relay */}

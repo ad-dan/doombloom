@@ -385,8 +385,8 @@ export function DepositCard({ adminMode = false, onThesisSubmitted }: DepositCar
             <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>
               {stance === 'doom'
-                ? `Bloomer & Doomer will hunt downside / hedge outcomes on "${trimmedTopic || 'this topic'}" and filter weak liquidity.`
-                : `Bloomer & Doomer will hunt bullish upside / adoption outcomes on "${trimmedTopic || 'this topic'}" and verify polarity.`}
+                ? `Bloomer & Doomer will pick downside / hedge markets on "${trimmedTopic || 'this topic'}" and filter risky bets.`
+                : `Bloomer & Doomer will pick upside / growth markets on "${trimmedTopic || 'this topic'}" and filter weak bets.`}
             </span>
           </div>
         </fieldset>

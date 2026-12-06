@@ -40,10 +40,10 @@ const FLEET_BLUEPRINT: Array<{
   task: string;
   tint: string;
 }> = [
-  { role: 'scout', name: 'Bloomer', task: 'Scan Polymarket', tint: 'bg-[var(--bloom-soft)]' },
-  { role: 'critic', name: 'Doomer', task: 'Polarity Audit', tint: 'bg-[var(--solar-soft)]' },
-  { role: 'trader', name: 'Zoomer', task: 'Allocate & Sign', tint: 'bg-[var(--sky-soft)]' },
-  { role: 'warden', name: 'Boomer', task: 'Bloxchain Guard', tint: 'bg-[var(--lilac-soft)]' },
+  { role: 'scout', name: 'Bloomer', task: 'Find Live Markets', tint: 'bg-[var(--bloom-soft)]' },
+  { role: 'critic', name: 'Doomer', task: 'Risk & Fit Check', tint: 'bg-[var(--solar-soft)]' },
+  { role: 'trader', name: 'Zoomer', task: 'Size Your Stake', tint: 'bg-[var(--sky-soft)]' },
+  { role: 'warden', name: 'Boomer', task: 'Protect Vault', tint: 'bg-[var(--lilac-soft)]' },
 ];
 
 export function ActiveTradeTracker({
@@ -89,65 +89,70 @@ export function ActiveTradeTracker({
       {
         role: 'scout' as AgentRole,
         name: 'Bloomer · Scout',
-        subtitle: scoutLog?.message ?? (scoutDone ? 'Matched live Polymarket legs' : 'Scanning Polymarket Gamma…'),
+        subtitle:
+          (adminMode ? scoutLog?.message : null) ??
+          (scoutDone ? 'Matched live prediction markets' : 'Finding live markets…'),
         done: scoutDone,
-        active: !isFailed && !scoutDone && (activeThesis.status === 'queued' || activeThesis.status === 'analyzing'),
+        active:
+          !isFailed &&
+          !scoutDone &&
+          (activeThesis.status === 'queued' || activeThesis.status === 'analyzing'),
         failed: false,
         badge: null as string | null,
-        txHash: scoutLog?.tx_hash ?? null,
+        txHash: adminMode ? (scoutLog?.tx_hash ?? null) : null,
       },
       {
         role: 'critic' as AgentRole,
         name: 'Doomer · Critic',
         subtitle:
-          criticLog?.message ??
+          (adminMode ? criticLog?.message : null) ??
           (isFailed && !criticDone
-            ? 'Halted during audit'
+            ? 'Stopped during safety check'
             : criticDone
-              ? 'Adversarial polarity audit complete'
-              : 'Waiting for candidate markets…'),
+              ? 'Risk and alignment checks passed'
+              : 'Waiting for market matches…'),
         done: criticDone,
         active: !isFailed && scoutDone && !criticDone,
         failed: isFailed && criticVerdict === 'REJECTED',
         badge: criticVerdict,
-        txHash: criticLog?.tx_hash ?? null,
+        txHash: adminMode ? (criticLog?.tx_hash ?? null) : null,
       },
       {
         role: 'trader' as AgentRole,
         name: 'Zoomer · Trader',
         subtitle:
-          traderLog?.message ??
+          (adminMode ? traderLog?.message : null) ??
           (isFailed
-            ? 'Stake returned to Wallet'
+            ? 'Full stake returned to Wallet'
             : traderDone
-              ? 'Allocated & signed meta-transaction'
+              ? 'Stake split across best markets'
               : isSwapping
-                ? 'Routing & signing order…'
-                : 'Waiting for audit sign-off…'),
+                ? 'Placing your order…'
+                : 'Waiting for risk check…'),
         done: traderDone,
         active: !isFailed && isSwapping,
         failed: isFailed,
         badge: null,
-        txHash: traderLog?.tx_hash ?? activeThesis.swap_tx_hash ?? null,
+        txHash: adminMode ? (traderLog?.tx_hash ?? activeThesis.swap_tx_hash ?? null) : null,
       },
       {
         role: 'warden' as AgentRole,
         name: 'Boomer · Warden',
         subtitle:
-          wardenLog?.message ??
+          (adminMode ? wardenLog?.message : null) ??
           (isFailed
-            ? 'Full stake refunded safely'
+            ? 'Refunded safely to Wallet'
             : wardenDone
-              ? 'GuardController verified · Position live'
-              : 'Standing by for execution…'),
+              ? 'Safety limits verified · Position live'
+              : 'Standing by to confirm…'),
         done: wardenDone,
         active: false,
         failed: isFailed,
-        badge: wardenDone ? 'GUARDED' : null,
-        txHash: wardenLog?.tx_hash ?? activeThesis.position_tx_hash ?? null,
+        badge: wardenDone ? (adminMode ? 'GUARDED' : 'PROTECTED') : null,
+        txHash: adminMode ? (wardenLog?.tx_hash ?? activeThesis.position_tx_hash ?? null) : null,
       },
     ];
-  }, [activeThesis, thesisLogs]);
+  }, [activeThesis, adminMode, thesisLogs]);
 
   if (!activeThesis || !summary) {
     return (
@@ -161,10 +166,10 @@ export function ActiveTradeTracker({
             Ready when you are
           </h2>
           <p className="mt-1 text-xs font-semibold text-[var(--ink-muted)]">
-            Every conviction runs through a 4-agent pipeline before touching on-chain funds.
+            Every bet goes through four quick checks to find the best odds and guard your limits.
           </p>
 
-          {/* Mini 4-Agent Blueprint Cards matching cover.png */}
+          {/* Mini 4-Agent Blueprint Cards */}
           <div className="mt-4 grid w-full grid-cols-2 gap-2 text-left">
             {FLEET_BLUEPRINT.map((agent) => (
               <div
@@ -185,9 +190,9 @@ export function ActiveTradeTracker({
 
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--nav-dark)] px-3.5 py-2.5 text-xs font-bold text-[#FAF2E4]">
-            <span>Bloxchain Smart Account</span>
+            <span>{adminMode ? 'Bloxchain Smart Account' : 'Protected Vault'}</span>
             <span className="rounded-full border border-[#141414] bg-[var(--bloom)] px-2.5 py-0.5 text-[10px] font-extrabold text-[var(--ink)]">
-              Whitelist Enforced
+              {adminMode ? 'Whitelist Enforced' : 'Spend Limits Active'}
             </span>
           </div>
 

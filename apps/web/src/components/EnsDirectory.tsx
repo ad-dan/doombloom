@@ -184,7 +184,7 @@ export function EnsDirectory() {
             return (
               <article
                 key={agent.role}
-                className="nb-card-sm overflow-hidden shadow-[4px_4px_0_#141414]"
+                className="nb-card-sm flex flex-col overflow-hidden shadow-[4px_4px_0_#141414]"
               >
                 {/* Passport Header */}
                 <div className={`flex items-start justify-between gap-3 border-b-2 border-[#141414] p-4 ${colors.header}`}>
@@ -215,7 +215,7 @@ export function EnsDirectory() {
                   )}
                 </div>
 
-                <div className="p-4">
+                <div className="flex flex-1 flex-col p-4">
                   {agent.descriptionText && (
                     <p className="text-xs font-medium text-[var(--ink-muted)]">
                       {agent.descriptionText}
@@ -276,7 +276,7 @@ export function EnsDirectory() {
                     </div>
                   </dl>
 
-                  <div className="mt-3.5 flex flex-wrap gap-2">
+                  <div className="mt-auto flex flex-wrap gap-2 pt-3.5">
                     <button
                       type="button"
                       onClick={() => handleProbe(agent.role, 'card')}

@@ -127,8 +127,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col">
-      {/* Compact Single-Row Top Header */}
-      <header className="sticky top-0 z-30 border-b-[2.5px] border-[#141414] bg-[var(--bg-canvas)]/92 backdrop-blur-md">
+      {/* Compact Single-Row Top Header (avoid backdrop-filter on <md so fixed mobile bottom dock anchors to viewport) */}
+      <header className="sticky top-0 z-30 border-b-[2.5px] border-[#141414] bg-[var(--bg-canvas)] md:bg-[var(--bg-canvas)]/90 md:backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2.5 px-4 py-2.5 sm:gap-3 sm:px-6">
           {/* Brand */}
           <Link
@@ -355,7 +355,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <footer className="border-t-2 border-[#141414]/15 bg-[var(--bg-canvas)]/70 px-4 py-3.5 pb-24 text-xs font-semibold text-[var(--ink-muted)] sm:px-6 md:pb-4">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-2">
-            <span>DoomOrBloom · Sepolia Conviction Markets</span>
+            <span>DoomOrBloom · Conviction Markets</span>
             {health?.ok && (
               <span className="inline-flex items-center gap-1 rounded-full border border-[#141414]/30 bg-[var(--bloom-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--ink)]">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#16a34a]" />

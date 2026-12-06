@@ -265,7 +265,7 @@ export function PositionsBoard({
           Connect wallet to view positions
         </h2>
         <p className="mx-auto mt-1.5 max-w-md text-sm font-medium text-[var(--ink-muted)]">
-          Track every topic you backed, live Polymarket odds, matched legs, and P&amp;L.
+          Track every topic you backed, live market odds, and P&amp;L.
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
           <button
@@ -596,7 +596,7 @@ export function PositionsBoard({
                           <div className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-[var(--ink-muted)]">
                             <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
                             <span>
-                              {legs.length} Polymarket {legs.length === 1 ? 'leg' : 'legs'}
+                              {legs.length} matched {legs.length === 1 ? 'market' : 'markets'}
                             </span>
                           </div>
                         )}
@@ -695,7 +695,7 @@ export function PositionsBoard({
                       </div>
                     )}
 
-                    {/* User-Visible Matched Polymarket Legs Disclosure */}
+                    {/* User-Visible Matched Markets Disclosure */}
                     {legs.length > 0 && (
                       <details className="nb-details rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/45 px-3 py-2">
                         <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-extrabold text-[var(--ink)]">
@@ -704,7 +704,7 @@ export function PositionsBoard({
                             aria-hidden="true"
                           />
                           <span>
-                            Matched Polymarket Bets ({legs.length})
+                            Matched Markets ({legs.length})
                           </span>
                         </summary>
 

@@ -243,7 +243,7 @@ export function WalletPanel() {
       } catch (err) {
         if (controller.signal.aborted) return;
         setDepositQuote(null);
-        setQuoteError(err instanceof Error ? err.message : 'Unable to fetch Uniswap quote.');
+        setQuoteError(err instanceof Error ? err.message : 'Unable to estimate USD value.');
       } finally {
         if (!controller.signal.aborted) {
           setIsQuoting(false);
@@ -655,7 +655,7 @@ export function WalletPanel() {
         <DoomBloomDuoScene />
         <h2 className="mt-3 text-2xl font-extrabold tracking-tight">Connect your wallet</h2>
         <p className="mx-auto mt-1.5 max-w-md text-sm font-medium text-[var(--ink-muted)]">
-          Deposit ETH, WETH, or USDC on Sepolia, manage bet guardrails, and withdraw anytime.
+          Add ETH, WETH, or USDC, set bet limits, and withdraw anytime.
         </p>
         <button
           type="button"
@@ -843,7 +843,7 @@ export function WalletPanel() {
                       rel="noreferrer"
                       className="inline-flex items-center gap-0.5 font-bold text-[var(--ink)] underline"
                     >
-                      Get Sepolia USDC
+                      {adminMode ? 'Get Sepolia USDC' : 'Get Test USDC'}
                       <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                     </a>
                   )}
@@ -895,11 +895,11 @@ export function WalletPanel() {
                     </span>
                     <ArrowRight className="h-3 w-3" aria-hidden="true" />
                     <span className="rounded-full border border-[#141414]/40 bg-[var(--pink-soft)] px-2 py-0.5 text-[var(--ink)]">
-                      Uniswap Trading API
+                      {adminMode ? 'Uniswap Trading API' : 'Auto-Convert'}
                     </span>
                     <ArrowRight className="h-3 w-3" aria-hidden="true" />
                     <span className="rounded-full border border-[#141414]/40 bg-[var(--sky-soft)] px-2 py-0.5 text-[var(--ink)]">
-                      USDC Vault
+                      USD Balance
                     </span>
                   </div>
                 )}
@@ -907,7 +907,7 @@ export function WalletPanel() {
                 {isQuoting ? (
                   <span className="flex items-center gap-1.5">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    Quoting Uniswap USD value…
+                    Calculating USD credit…
                   </span>
                 ) : quoteError ? (
                   <span className="text-[#991b1b]">{quoteError}</span>

@@ -259,11 +259,11 @@ export function TopicCombobox({
             type="button"
             onClick={onRefresh}
             disabled={isRefreshing}
-            aria-label="Refresh topics from Polymarket"
+            aria-label="Refresh trending topics"
             title={
               source === 'llm+gamma'
-                ? 'Topics analyzed from Polymarket markets with AI'
-                : 'Refresh live Polymarket topics'
+                ? 'Topics analyzed from live prediction markets'
+                : 'Refresh live topics'
             }
             className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--solar)] disabled:cursor-not-allowed disabled:opacity-60"
           >
@@ -351,7 +351,7 @@ export function TopicCombobox({
           <div
             id={listboxId}
             role="listbox"
-            aria-label="Polymarket conviction topics"
+            aria-label="Live conviction topics"
             className={`absolute inset-x-0 z-40 max-h-[min(20rem,46dvh)] overflow-y-auto rounded-[20px] border-[2.5px] border-[#141414] bg-[var(--surface)] p-1.5 shadow-[5px_5px_0_#141414] ${
               flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
             }`}
@@ -462,7 +462,7 @@ export function TopicCombobox({
       )}
 
       {/* Top 5 Quick-Pick Pill Chips */}
-      <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Trending Polymarket topics">
+      <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Trending topics">
         {topTopics.slice(0, 5).map((item, idx) => {
           const active = normalizedQuery === item.topic.toLowerCase();
           return (
