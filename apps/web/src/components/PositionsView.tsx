@@ -25,7 +25,7 @@ export function PositionsView() {
             <SquiggleTrend className="h-5 w-8 shrink-0" />
           </h1>
           <p className="mt-0.5 text-sm font-medium text-[var(--ink-muted)]">
-            Live odds, matched markets, stakes, and P&amp;L across your convictions.
+            Live values, stakes, and P&amp;L across your convictions.
           </p>
         </div>
       </div>

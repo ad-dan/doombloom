@@ -228,6 +228,23 @@ export function AdminPositionDetails({
                     </span>
                   </div>
 
+                  <div className="h-1.5 overflow-hidden rounded-full bg-[var(--surface)]">
+                    <div
+                      className={`h-full ${
+                        pos.side === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
+                      }`}
+                      style={{
+                        width: `${Math.max(3, Math.min(100, Number(pos.current_price || 0) * 100))}%`,
+                      }}
+                    />
+                  </div>
+
+                  {pos.rationale && (
+                    <p className="text-[11px] font-medium leading-snug text-[var(--ink-muted)]">
+                      {pos.rationale}
+                    </p>
+                  )}
+
                   {pos.status === 'OPEN' ? (
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                       <button

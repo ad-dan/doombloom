@@ -2,9 +2,7 @@
 
 import type { PositionRecord, ThesisRecord } from '@doomorbloom/shared';
 import {
-  ArrowUpRight,
   CheckCircle2,
-  ChevronRight,
   Layers,
   Loader2,
   RefreshCw,
@@ -30,7 +28,6 @@ import {
   formatSignedUsd,
   formatTimeAgo,
   formatUsd,
-  polymarketMarketUrl,
 } from '@/lib/format';
 import {
   isActiveConvictionLifecycle,
@@ -265,7 +262,7 @@ export function PositionsBoard({
           Connect wallet to view positions
         </h2>
         <p className="mx-auto mt-1.5 max-w-md text-sm font-medium text-[var(--ink-muted)]">
-          Track every topic you backed, live market odds, and P&amp;L.
+          Track every topic you backed, live values, and P&amp;L.
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
           <button
@@ -439,7 +436,7 @@ export function PositionsBoard({
               className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
-            {isRefreshing ? 'Refreshing…' : 'Refresh Odds'}
+            {isRefreshing ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
       </div>
@@ -522,9 +519,9 @@ export function PositionsBoard({
               lifecycle === 'failed' ||
               (lifecycle === 'closed' && Math.abs(pnlUsd) < 0.005);
 
-            // Weighted implied odds across legs
+            // Weighted implied odds across legs (Dev / Admin mode only)
             const weightedOdds = (() => {
-              if (legs.length === 0) return null;
+              if (!adminMode || legs.length === 0) return null;
               let totalWeight = 0;
               let entrySum = 0;
               let currSum = 0;
@@ -592,7 +589,7 @@ export function PositionsBoard({
                         <h2 className="truncate text-lg font-extrabold leading-tight tracking-tight">
                           {thesis.topic}
                         </h2>
-                        {legs.length > 0 && (
+                        {adminMode && legs.length > 0 && (
                           <div className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-[var(--ink-muted)]">
                             <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
                             <span>
@@ -660,8 +657,8 @@ export function PositionsBoard({
                       </div>
                     </dl>
 
-                    {/* Implied Odds Progress Bar */}
-                    {weightedOdds && lifecycle !== 'failed' && (
+                    {/* Implied Odds Progress Bar (Dev / Admin only) */}
+                    {adminMode && weightedOdds && lifecycle !== 'failed' && (
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[11px] font-bold tabular-nums">
                           <span className="text-[var(--ink-muted)]">
@@ -693,78 +690,6 @@ export function PositionsBoard({
                           />
                         </div>
                       </div>
-                    )}
-
-                    {/* User-Visible Matched Markets Disclosure */}
-                    {legs.length > 0 && (
-                      <details className="nb-details rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/45 px-3 py-2">
-                        <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-extrabold text-[var(--ink)]">
-                          <ChevronRight
-                            className="nb-details-chevron h-3.5 w-3.5 shrink-0"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            Matched Markets ({legs.length})
-                          </span>
-                        </summary>
-
-                        <ul role="list" className="mt-2.5 space-y-2 border-t border-[#141414]/15 pt-2.5">
-                          {legs.map((leg) => {
-                            const legCurrPct = Math.max(
-                              3,
-                              Math.min(100, Number(leg.current_price || 0) * 100),
-                            );
-                            return (
-                              <li
-                                key={leg.id}
-                                className="rounded-xl border border-[#141414]/40 bg-[var(--surface)] p-2.5 text-xs"
-                              >
-                                <div className="flex items-start justify-between gap-2">
-                                  <a
-                                    href={polymarketMarketUrl(leg.market_slug)}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex flex-1 items-start gap-1 font-bold leading-snug text-[var(--ink)] underline decoration-1"
-                                  >
-                                    <span>{leg.question}</span>
-                                    <ArrowUpRight className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-                                  </a>
-                                  <span
-                                    className={`shrink-0 rounded-full border border-[#141414] px-2 py-0.5 font-mono text-[10px] font-extrabold ${
-                                      leg.side === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
-                                    }`}
-                                  >
-                                    {leg.side}
-                                  </span>
-                                </div>
-
-                                <div className="mt-1.5 flex items-center justify-between font-mono text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums">
-                                  <span>
-                                    {formatCents(Number(leg.entry_price))} →{' '}
-                                    {formatCents(Number(leg.current_price))}
-                                  </span>
-                                  <span>{formatUsd(Number(leg.collateral_usdc || 0))}</span>
-                                </div>
-
-                                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--surface-muted)]">
-                                  <div
-                                    className={`h-full ${
-                                      leg.side === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
-                                    }`}
-                                    style={{ width: `${legCurrPct}%` }}
-                                  />
-                                </div>
-
-                                {leg.rationale && (
-                                  <p className="mt-1.5 text-[11px] font-medium leading-snug text-[var(--ink-muted)]">
-                                    {leg.rationale}
-                                  </p>
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </details>
                     )}
 
                     {canClose && (
