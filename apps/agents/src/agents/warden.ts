@@ -1,8 +1,12 @@
 import {
   MarketSourceType,
   MarketStatus,
+  PREDICT_MARKET_ACCOUNT_SIZE,
   PositionRecord,
   PositionSide,
+  ResolverPolicyMode,
+  ResolverReputationRecord,
+  ResolverTrustSummary,
   SOLANA_ADDRESSES,
   SOLANA_CLUSTER,
   SOLANA_DEFAULT_DEVNET_RPC,
@@ -17,6 +21,8 @@ import {
   getTestUsdcMint,
 } from '@doomorbloom/shared';
 import { AddressLookupTableAccount, Keypair, PublicKey } from '@solana/web3.js';
+import { fetchJupiterPredictMarketQuote, isJupiterPredictConfigured } from '../lib/jupiter-predict.js';
+import { fetchKalshiMarketQuote } from '../lib/kalshi.js';
 import {
   DevnetPmAmmMarket,
   buildMissingFeeAtaInstructions,
@@ -24,8 +30,8 @@ import {
   createWardenPmAmmClient,
   deterministicSlugHex,
   ensureSharedAddressLookupTable,
-  fetchActiveDevnetMarkets,
   fetchMarkets,
+  filterActiveDevnetMarkets,
   getSolanaConnection,
   getWalletBalances,
   loadWardenKeypair,
@@ -33,24 +39,41 @@ import {
   marketState,
   toDevnetPmAmmMarket,
 } from '../lib/pm-amm.js';
+import { fetchLiveMarketQuote } from '../lib/polymarket.js';
+import {
+  evaluatePythThresholdOutcome,
+  fetchSpotPrice,
+  getPriceOracleMode,
+  isPythHermesKeyConfigured,
+} from '../lib/price-oracle.js';
 import {
   appendAgentLog,
   getMarketByHexId,
   getOpenPositions,
   getPositionById,
   getPositionsByThesisId,
+  getResolverReputations,
   getSupabaseClient,
   getThesisById,
   insertPositions,
   updatePositionPrice,
   updateSolMarketStatus,
   updateThesis,
+  upsertResolverReputations,
   upsertSolMarket,
   upsertThesis,
 } from '../lib/supabase.js';
+import {
+  computeResolverReputations,
+  evaluateAuthorityTrust,
+  getMinResolverTrustScore,
+  getResolverPolicyMode,
+  type RawMarketEntry,
+} from '../lib/resolver-reputation.js';
 import { TopicCatalogService, getTopicRefreshIntervalMs } from '../lib/topics.js';
 
 const MARKET_CACHE_TTL_MS = 120_000;
+const REPUTATION_SYNC_TTL_MS = 300_000;
 const POSITION_SYNC_INTERVAL_MS = 60_000;
 const DEFAULT_SEED_USDC = 10;
 
@@ -86,6 +109,14 @@ export class WardenService {
   private cachedMarkets: DevnetPmAmmMarket[] = [];
   private cachedMarketsAt = 0;
   private marketsInFlight: Promise<DevnetPmAmmMarket[]> | null = null;
+  private reputationByAuthority = new Map<string, ResolverReputationRecord>();
+  private reputationSyncedAt = 0;
+  private reputationSyncInFlight: Promise<void> | null = null;
+  private autoSettleInFlight: Promise<{
+    checked: number;
+    settledCount: number;
+    settled: Array<{ marketPda: string; question: string; side: 'yes' | 'no'; reason: string; txSig: string | null }>;
+  }> | null = null;
   private altPubkey: PublicKey | null = null;
 
   constructor() {
@@ -169,12 +200,23 @@ export class WardenService {
 
     this.marketsInFlight = (async () => {
       try {
-        const list = await fetchActiveDevnetMarkets(this.readClient, {
+        const allEntries = await this.readClient.fetchAllMarkets(PREDICT_MARKET_ACCOUNT_SIZE);
+        const list = filterActiveDevnetMarkets(this.readClient, allEntries, {
           minLiquidityUsdc: 2,
           minSecondsLeft: 300,
         });
         this.cachedMarkets = list;
         this.cachedMarketsAt = Date.now();
+
+        if (
+          forceRefresh ||
+          Date.now() - this.reputationSyncedAt >= REPUTATION_SYNC_TTL_MS ||
+          this.reputationByAuthority.size === 0
+        ) {
+          await this.syncResolverReputationFromEntries(allEntries).catch((err) => {
+            console.warn('Boomer resolver reputation sync warning:', err);
+          });
+        }
         return list;
       } finally {
         this.marketsInFlight = null;
@@ -182,6 +224,69 @@ export class WardenService {
     })();
 
     return this.marketsInFlight;
+  }
+
+  getResolverPolicyConfig(): { policyMode: ResolverPolicyMode; minTrustScore: number } {
+    return {
+      policyMode: getResolverPolicyMode(),
+      minTrustScore: getMinResolverTrustScore(),
+    };
+  }
+
+  private async syncResolverReputationFromEntries(allEntries: RawMarketEntry[]): Promise<void> {
+    if (this.reputationSyncInFlight) return this.reputationSyncInFlight;
+    this.reputationSyncInFlight = (async () => {
+      const records = await computeResolverReputations({
+        markets: allEntries,
+        wardenAuthority: this.getWardenPubkey(),
+      });
+      const nextMap = new Map<string, ResolverReputationRecord>();
+      for (const r of records) {
+        nextMap.set(r.authority_pubkey, r);
+      }
+      this.reputationByAuthority = nextMap;
+      this.reputationSyncedAt = Date.now();
+      await upsertResolverReputations(records);
+    })().finally(() => {
+      this.reputationSyncInFlight = null;
+    });
+    return this.reputationSyncInFlight;
+  }
+
+  async ensureResolverReputationLoaded(forceRefresh = false): Promise<Map<string, ResolverReputationRecord>> {
+    if (!forceRefresh && this.reputationByAuthority.size > 0) {
+      return this.reputationByAuthority;
+    }
+    if (!forceRefresh) {
+      const dbRows = await getResolverReputations(500).catch(() => [] as ResolverReputationRecord[]);
+      if (dbRows.length > 0) {
+        const map = new Map<string, ResolverReputationRecord>();
+        for (const row of dbRows) map.set(row.authority_pubkey, row);
+        this.reputationByAuthority = map;
+        return this.reputationByAuthority;
+      }
+    }
+    await this.getActiveDevnetMarkets(true);
+    return this.reputationByAuthority;
+  }
+
+  evaluateAuthority(authority: string): {
+    allowed: boolean;
+    reason?: string;
+    record: ResolverReputationRecord;
+    summary: ResolverTrustSummary;
+  } {
+    return evaluateAuthorityTrust({
+      authority,
+      reputation: this.reputationByAuthority.get(authority) ?? null,
+      wardenAuthority: this.getWardenPubkey(),
+    });
+  }
+
+  listResolverReputations(limit = 100): ResolverReputationRecord[] {
+    return Array.from(this.reputationByAuthority.values())
+      .sort((a, b) => b.trust_score - a.trust_score || b.resolved_markets - a.resolved_markets)
+      .slice(0, limit);
   }
 
   async getLookupTableForMarkets(marketPdas: PublicKey[]): Promise<AddressLookupTableAccount | null> {
@@ -227,6 +332,7 @@ export class WardenService {
   }): Promise<EnsuredPoolLeg[]> {
     const results: EnsuredPoolLeg[] = [];
     const activeDevnet = await this.getActiveDevnetMarkets().catch(() => [] as DevnetPmAmmMarket[]);
+    await this.ensureResolverReputationLoaded().catch(() => undefined);
     const devnetByPda = new Map(activeDevnet.map((m) => [m.marketPda, m]));
 
     let wardenBal: { sol: number; usdc: number } | null = null;
@@ -275,6 +381,13 @@ export class WardenService {
         if (liveAccount) {
           const decoded = toDevnetPmAmmMarket(this.readClient, pda, liveAccount);
           if (!decoded.resolved && decoded.secondsLeft >= 60) {
+            const trustCheck = this.evaluateAuthority(decoded.creatorAuthority);
+            if (!trustCheck.allowed) {
+              throw new Error(
+                `Blocked untrusted market "${decoded.question || candidatePda}": ${trustCheck.reason}`,
+              );
+            }
+
             const upserted = await upsertSolMarket({
               market_id_hex: decoded.marketIdHex,
               onchain_market_id: decoded.onchainMarketId,
@@ -292,6 +405,7 @@ export class WardenService {
               expiry_ts: decoded.expiryIso,
               pyth_feed_id: leg.pythFeedId ?? dbRow?.pyth_feed_id ?? null,
               target_price: leg.targetPrice ?? dbRow?.target_price ?? null,
+              creator_authority: decoded.creatorAuthority,
               status: 'OPEN',
               init_tx_sig: dbRow?.init_tx_sig ?? null,
             });
@@ -306,6 +420,7 @@ export class WardenService {
                 yesMint: decoded.yesMint,
                 noMint: decoded.noMint,
                 creatorAuthority: decoded.creatorAuthority,
+                resolverTrust: trustCheck.summary,
                 entryPrice: leg.side === 'YES' ? decoded.yesPrice : decoded.noPrice,
                 expiryTs: decoded.expiryIso,
               },
@@ -361,6 +476,7 @@ export class WardenService {
 
       const sourceType: MarketSourceType = leg.sourceType ?? (leg.pythFeedId ? 'CUSTOM_PYTH' : 'CUSTOM_EVENT');
       const marketIdHex = decoded.marketIdHex || deterministicSlugHex(created.marketPda);
+      const selfTrust = this.evaluateAuthority(decoded.creatorAuthority).summary;
 
       const upserted = await upsertSolMarket({
         market_id_hex: marketIdHex,
@@ -379,6 +495,7 @@ export class WardenService {
         expiry_ts: decoded.expiryIso,
         pyth_feed_id: leg.pythFeedId ?? null,
         target_price: leg.targetPrice ?? null,
+        creator_authority: decoded.creatorAuthority,
         status: 'OPEN',
         init_tx_sig: created.signature,
       });
@@ -409,6 +526,7 @@ export class WardenService {
           yesMint: decoded.yesMint,
           noMint: decoded.noMint,
           creatorAuthority: decoded.creatorAuthority,
+          resolverTrust: selfTrust,
           expiryTs: decoded.expiryIso,
         },
         marketRecord: upserted,
@@ -436,25 +554,54 @@ export class WardenService {
   }
 
   /**
-   * Polls Devnet for a confirmed transaction signature.
+   * Polls Devnet for a confirmed transaction signature via `getSignatureStatuses`,
+   * then optionally fetches token balance metadata when node transaction history is enabled.
    */
-  async waitForConfirmedTransaction(signature: string, maxAttempts = 6) {
+  async waitForConfirmedTransaction(signature: string, maxAttempts = 12) {
+    let confirmed = false;
     for (let i = 0; i < maxAttempts; i++) {
+      const statusRes = await this.connection.getSignatureStatuses([signature], {
+        searchTransactionHistory: false,
+      });
+      const status = statusRes.value[0];
+      if (status) {
+        if (status.err) {
+          throw new Error(`On-chain transaction failed: ${JSON.stringify(status.err)}`);
+        }
+        if (
+          status.confirmationStatus === 'confirmed' ||
+          status.confirmationStatus === 'finalized'
+        ) {
+          confirmed = true;
+          break;
+        }
+      }
+      if (i < maxAttempts - 1) {
+        await new Promise((r) => setTimeout(r, 900));
+      }
+    }
+
+    if (!confirmed) {
+      throw new Error(`Transaction ${signature} not confirmed on Devnet yet. Please retry in a few seconds.`);
+    }
+
+    try {
       const tx = await this.connection.getTransaction(signature, {
         commitment: 'confirmed',
         maxSupportedTransactionVersion: 0,
       });
-      if (tx) {
-        if (tx.meta?.err) {
-          throw new Error(`On-chain transaction failed: ${JSON.stringify(tx.meta.err)}`);
-        }
-        return tx;
+      if (tx?.meta?.err) {
+        throw new Error(`On-chain transaction failed: ${JSON.stringify(tx.meta.err)}`);
       }
-      if (i < maxAttempts - 1) {
-        await new Promise((r) => setTimeout(r, 1_000));
+      return tx;
+    } catch (err) {
+      // OrbitFlare Devnet nodes disable transaction history (-32011); confirmation above already succeeded.
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('-32011') || msg.toLowerCase().includes('transaction history is not available')) {
+        return null;
       }
+      throw err;
     }
-    throw new Error(`Transaction ${signature} not confirmed on Devnet yet. Please retry in a few seconds.`);
   }
 
   /**
@@ -496,12 +643,12 @@ export class WardenService {
     // Compute exact token deltas per outcome mint received by userAddress
     const mintDeltas = new Map<string, number>();
     const preByIndex = new Map<number, number>();
-    for (const pre of tx.meta?.preTokenBalances ?? []) {
+    for (const pre of tx?.meta?.preTokenBalances ?? []) {
       if (pre.owner === params.userAddress) {
         preByIndex.set(pre.accountIndex, Number(pre.uiTokenAmount.uiAmountString ?? 0));
       }
     }
-    for (const post of tx.meta?.postTokenBalances ?? []) {
+    for (const post of tx?.meta?.postTokenBalances ?? []) {
       if (post.owner === params.userAddress) {
         const before = preByIndex.get(post.accountIndex) ?? 0;
         const after = Number(post.uiTokenAmount.uiAmountString ?? 0);
@@ -666,13 +813,13 @@ export class WardenService {
     // Measure mUSDC delta received by userAddress
     const usdcMint = this.readClient.collateralMint.toBase58();
     const preByIdx = new Map<number, number>();
-    for (const pre of tx.meta?.preTokenBalances ?? []) {
+    for (const pre of tx?.meta?.preTokenBalances ?? []) {
       if (pre.owner === params.userAddress && pre.mint === usdcMint) {
         preByIdx.set(pre.accountIndex, Number(pre.uiTokenAmount.uiAmountString ?? 0));
       }
     }
     let usdcDelta = 0;
-    for (const post of tx.meta?.postTokenBalances ?? []) {
+    for (const post of tx?.meta?.postTokenBalances ?? []) {
       if (post.owner === params.userAddress && post.mint === usdcMint) {
         const before = preByIdx.get(post.accountIndex) ?? 0;
         const after = Number(post.uiTokenAmount.uiAmountString ?? 0);
@@ -717,6 +864,7 @@ export class WardenService {
   async settleMarket(params: {
     marketKey: string;
     side: 'yes' | 'no';
+    reason?: string;
   }): Promise<{
     marketPda: string;
     status: MarketStatus;
@@ -801,9 +949,16 @@ export class WardenService {
     await appendAgentLog({
       agentRole: 'warden',
       eventType: 'settlement',
-      message: `Boomer settled market ${marketPdaStr} -> ${winnerSide} (${updatedPositions} positions updated).`,
+      message: `Boomer settled market ${marketPdaStr} -> ${winnerSide} (${updatedPositions} positions updated)${
+        params.reason ? ` [${params.reason}]` : ''
+      }.`,
       txHash: resolveTxSig,
-      metadata: { marketPda: marketPdaStr, winnerSide, updatedPositions },
+      metadata: {
+        marketPda: marketPdaStr,
+        winnerSide,
+        updatedPositions,
+        ...(params.reason ? { oracleReason: params.reason } : {}),
+      },
     });
 
     return {
@@ -812,6 +967,167 @@ export class WardenService {
       resolveTxSig,
       updatedPositions,
     };
+  }
+
+  async getOracleStatus() {
+    const spotQuotes = await Promise.all(
+      ['BTC', 'ETH', 'SOL', 'GOLD'].map((sym) => fetchSpotPrice(sym).catch(() => null)),
+    );
+    return {
+      priceOracleMode: getPriceOracleMode(),
+      feeds: {
+        pmAmmDevnet: true,
+        polymarketGamma: true,
+        kalshiPublic: true,
+        jupiterPredict: isJupiterPredictConfigured(),
+        pythHermesAuthenticated: isPythHermesKeyConfigured(),
+        spotFallback: true,
+      },
+      spotQuotes: spotQuotes.filter((q): q is NonNullable<typeof q> => Boolean(q)),
+    };
+  }
+
+  private async resolveOracleOutcomeForMarket(
+    row: SolMarketRecord,
+  ): Promise<{ side: 'yes' | 'no'; reason: string } | null> {
+    if (row.source_type === 'CUSTOM_PYTH' && row.pyth_feed_id && row.target_price !== null) {
+      const evalRes = await evaluatePythThresholdOutcome({
+        pythFeedId: row.pyth_feed_id,
+        targetPrice: Number(row.target_price),
+        question: row.question,
+      }).catch(() => null);
+      if (evalRes) {
+        return {
+          side: evalRes.side,
+          reason: `${evalRes.symbol}=$${evalRes.spotPrice.toFixed(2)} vs $${Number(
+            row.target_price,
+          ).toFixed(2)} (${evalRes.source})`,
+        };
+      }
+    }
+
+    const extId = row.external_condition_id?.trim() ?? '';
+    if (!extId) return null;
+
+    if (extId.startsWith('kalshi:')) {
+      const kq = await fetchKalshiMarketQuote(extId).catch(() => null);
+      if (kq?.result === 'yes' || kq?.result === 'no') {
+        return { side: kq.result, reason: `Kalshi (${kq.ticker}) settled ${kq.result.toUpperCase()}` };
+      }
+      return null;
+    }
+
+    if (extId.startsWith('jup:')) {
+      const jq = await fetchJupiterPredictMarketQuote(extId).catch(() => null);
+      if (jq?.result === 'yes' || jq?.result === 'no') {
+        return { side: jq.result, reason: `Jupiter Predict (${jq.marketId}) settled ${jq.result.toUpperCase()}` };
+      }
+      return null;
+    }
+
+    if (extId.startsWith('0x')) {
+      const pq = await fetchLiveMarketQuote({ conditionId: extId }).catch(() => null);
+      if (pq?.closed) {
+        if (pq.yesPrice >= 0.98) {
+          return { side: 'yes', reason: 'Polymarket Gamma resolved YES' };
+        }
+        if (pq.yesPrice <= 0.02) {
+          return { side: 'no', reason: 'Polymarket Gamma resolved NO' };
+        }
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Automatically settles expired `OPEN` warden-owned Devnet pm-AMM markets whose external oracle
+   * (Pyth/spot threshold, Kalshi, Jupiter Predict, or Polymarket Gamma) has a deterministic result.
+   */
+  async autoSettleExpiredMarkets() {
+    if (this.autoSettleInFlight) return this.autoSettleInFlight;
+
+    this.autoSettleInFlight = (async () => {
+      const settled: Array<{
+        marketPda: string;
+        question: string;
+        side: 'yes' | 'no';
+        reason: string;
+        txSig: string | null;
+      }> = [];
+
+      if (!this.wardenClient || !this.wardenKeypair) {
+        return { checked: 0, settledCount: 0, settled };
+      }
+
+      const sb = getSupabaseClient();
+      const nowIso = new Date().toISOString();
+      const { data, error } = await sb
+        .from('sol_markets')
+        .select('*')
+        .eq('status', 'OPEN')
+        .lte('expiry_ts', nowIso)
+        .order('expiry_ts', { ascending: true })
+        .limit(20);
+
+      if (error || !data || data.length === 0) {
+        return { checked: 0, settledCount: 0, settled };
+      }
+
+      const rows = data as SolMarketRecord[];
+      for (const row of rows) {
+        try {
+          const pda = new PublicKey(row.market_pda);
+          const acct = await this.readClient.fetchMarket(pda);
+          if (!acct) continue;
+
+          const st = marketState(acct);
+          if (st.resolved && st.winner) {
+            const res = await this.settleMarket({
+              marketKey: row.market_pda,
+              side: st.winner,
+              reason: 'Synced already-resolved on-chain market',
+            });
+            settled.push({
+              marketPda: row.market_pda,
+              question: row.question,
+              side: st.winner,
+              reason: 'On-chain resolved',
+              txSig: res.resolveTxSig,
+            });
+            continue;
+          }
+
+          if (!st.expired || !acct.authority.equals(this.wardenKeypair.publicKey)) {
+            continue;
+          }
+
+          const outcome = await this.resolveOracleOutcomeForMarket(row);
+          if (!outcome) continue;
+
+          const res = await this.settleMarket({
+            marketKey: row.market_pda,
+            side: outcome.side,
+            reason: outcome.reason,
+          });
+          settled.push({
+            marketPda: row.market_pda,
+            question: row.question,
+            side: outcome.side,
+            reason: outcome.reason,
+            txSig: res.resolveTxSig,
+          });
+        } catch (err) {
+          console.warn(`Boomer autoSettleExpiredMarkets skipped ${row.market_pda}:`, err);
+        }
+      }
+
+      return { checked: rows.length, settledCount: settled.length, settled };
+    })().finally(() => {
+      this.autoSettleInFlight = null;
+    });
+
+    return this.autoSettleInFlight;
   }
 
   /**
@@ -904,6 +1220,9 @@ export class WardenService {
     this.positionSyncTimer = setInterval(() => {
       void this.syncOpenPositions().catch((err) => {
         console.error('Periodic position sync error:', err);
+      });
+      void this.autoSettleExpiredMarkets().catch((err) => {
+        console.error('Periodic oracle auto-settlement error:', err);
       });
     }, POSITION_SYNC_INTERVAL_MS);
   }

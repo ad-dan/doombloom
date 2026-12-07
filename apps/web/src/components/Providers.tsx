@@ -1,6 +1,7 @@
 'use client';
 
-import { ConnectionProvider, WalletProvider } from '@solana/wallet-adapter-react';
+import { createHttpOnlySolanaConnection } from '@doomorbloom/shared';
+import { ConnectionContext, WalletProvider } from '@solana/wallet-adapter-react';
 import { PhantomWalletAdapter } from '@solana/wallet-adapter-phantom';
 import { SolflareWalletAdapter } from '@solana/wallet-adapter-solflare';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -22,6 +23,10 @@ export function Providers({ children }: { children: ReactNode }) {
   );
 
   const endpoint = useMemo(() => getSolanaRpcUrl(), []);
+  const connection = useMemo(
+    () => createHttpOnlySolanaConnection(endpoint, 'confirmed'),
+    [endpoint],
+  );
   const wallets = useMemo(
     () => [new PhantomWalletAdapter(), new SolflareWalletAdapter()],
     [],
@@ -29,11 +34,11 @@ export function Providers({ children }: { children: ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ConnectionProvider endpoint={endpoint}>
+      <ConnectionContext.Provider value={{ connection }}>
         <WalletProvider wallets={wallets} autoConnect>
           <AppStateProvider>{children}</AppStateProvider>
         </WalletProvider>
-      </ConnectionProvider>
+      </ConnectionContext.Provider>
     </QueryClientProvider>
   );
 }

@@ -1,5 +1,7 @@
 import type {
   MarketSourceType,
+  ResolverReputationRecord,
+  ResolverTrustSummary,
   ScoutMarketPick,
   ThesisEntryMode,
   ThesisStance,
@@ -7,10 +9,17 @@ import type {
 import { z } from 'zod';
 import { callStructuredJson, getLlmModel, getLlmReasoningEffort } from '../lib/llm.js';
 import type { DevnetPmAmmMarket } from '../lib/pm-amm.js';
+import { evaluateAuthorityTrust } from '../lib/resolver-reputation.js';
+import { searchJupiterPredictMarkets, type JupiterPredictNormalizedMarket } from '../lib/jupiter-predict.js';
+import { searchKalshiMarkets, type KalshiNormalizedMarket } from '../lib/kalshi.js';
 import {
   searchPolymarketMarketsBatch,
   type GammaMarket,
 } from '../lib/polymarket.js';
+import {
+  generatePythThresholdCandidates,
+  type PythThresholdCandidate,
+} from '../lib/price-oracle.js';
 import { appendAgentLog } from '../lib/supabase.js';
 
 const ThesisExpansionSchema = z.object({
@@ -93,13 +102,21 @@ interface UnifiedCandidateMarket {
   yesMint?: string | null;
   noMint?: string | null;
   creatorAuthority?: string | null;
+  resolverTrust?: ResolverTrustSummary | null;
+  pythFeedId?: string | null;
+  targetPrice?: number | null;
   expiryTs?: string | null;
   retrievalSource: string;
   eventSlug?: string;
   description?: string;
 }
 
-function scoreDevnetRelevance(question: string, queries: string[], lEff: number): number {
+function scoreDevnetRelevance(
+  question: string,
+  queries: string[],
+  lEff: number,
+  trustScore = 50,
+): number {
   const qLower = question.toLowerCase();
   let keywordScore = 0;
   for (let i = 0; i < queries.length; i++) {
@@ -117,25 +134,56 @@ function scoreDevnetRelevance(question: string, queries: string[], lEff: number)
   }
   const readableBonus = isHumanReadableDevnetMarket(question) ? 15 : -20;
   const liquidityScore = Math.log10(Math.max(1, lEff) + 1) * 4;
-  return keywordScore + readableBonus + liquidityScore;
+  const trustBonus = trustScore * 0.45;
+  return keywordScore + readableBonus + liquidityScore + trustBonus;
 }
 
 function dedupeReadableDevnetCandidates(
   devnetMarkets: DevnetPmAmmMarket[],
   queries: string[],
-  limit = 34,
-): UnifiedCandidateMarket[] {
-  const ranked = devnetMarkets
-    .filter((m) => isHumanReadableDevnetMarket(m.question))
-    .map((m) => ({
+  opts?: {
+    limit?: number;
+    wardenAuthority?: string;
+    resolverReputations?: Map<string, ResolverReputationRecord>;
+  },
+): { selected: UnifiedCandidateMarket[]; filteredUntrustedCount: number } {
+  const limit = opts?.limit ?? 34;
+  let filteredUntrustedCount = 0;
+  const trustedWithMeta: Array<{
+    market: DevnetPmAmmMarket;
+    score: number;
+    resolverTrust: ResolverTrustSummary | null;
+  }> = [];
+
+  for (const m of devnetMarkets) {
+    if (!isHumanReadableDevnetMarket(m.question)) continue;
+
+    let resolverTrust: ResolverTrustSummary | null = null;
+    if (opts?.wardenAuthority) {
+      const check = evaluateAuthorityTrust({
+        authority: m.creatorAuthority,
+        reputation: opts.resolverReputations?.get(m.creatorAuthority) ?? null,
+        wardenAuthority: opts.wardenAuthority,
+      });
+      if (!check.allowed) {
+        filteredUntrustedCount += 1;
+        continue;
+      }
+      resolverTrust = check.summary;
+    }
+
+    trustedWithMeta.push({
       market: m,
-      score: scoreDevnetRelevance(m.question, queries, m.lEff),
-    }))
-    .sort((a, b) => b.score - a.score);
+      score: scoreDevnetRelevance(m.question, queries, m.lEff, resolverTrust?.trustScore ?? 50),
+      resolverTrust,
+    });
+  }
+
+  trustedWithMeta.sort((a, b) => b.score - a.score);
 
   const selected: UnifiedCandidateMarket[] = [];
   const seenQuestions = new Set<string>();
-  for (const item of ranked) {
+  for (const item of trustedWithMeta) {
     const normQ = item.market.question.toLowerCase().replace(/\s+/g, ' ').trim();
     if (seenQuestions.has(normQ)) continue;
     seenQuestions.add(normQ);
@@ -155,12 +203,13 @@ function dedupeReadableDevnetCandidates(
       yesMint: item.market.yesMint,
       noMint: item.market.noMint,
       creatorAuthority: item.market.creatorAuthority,
+      resolverTrust: item.resolverTrust,
       expiryTs: item.market.expiryIso,
-      retrievalSource: item.score > 28 ? 'devnet_pm_amm_match' : 'devnet_pm_amm_liquid',
+      retrievalSource: item.score > 45 ? 'devnet_pm_amm_match' : 'devnet_pm_amm_liquid',
     });
     if (selected.length >= limit) break;
   }
-  return selected;
+  return { selected, filteredUntrustedCount };
 }
 
 function fromGammaMarket(m: GammaMarket): UnifiedCandidateMarket {
@@ -177,6 +226,56 @@ function fromGammaMarket(m: GammaMarket): UnifiedCandidateMarket {
     retrievalSource: m.retrievalSource ?? 'gamma',
     eventSlug: m.eventSlug,
     description: m.description,
+  };
+}
+
+function fromKalshiMarket(m: KalshiNormalizedMarket): UnifiedCandidateMarket {
+  return {
+    conditionId: m.conditionId,
+    marketSlug: m.slug,
+    question: m.question,
+    yesPrice: m.yesPrice,
+    noPrice: m.noPrice,
+    liquidity: Math.round(m.liquidity),
+    volume24hr: Math.round(m.volume24hr),
+    sourceType: 'MIRRORED',
+    expiryTs: m.endDate,
+    retrievalSource: 'kalshi',
+    eventSlug: m.eventTicker,
+    description: m.eventTitle,
+  };
+}
+
+function fromJupiterPredictMarket(m: JupiterPredictNormalizedMarket): UnifiedCandidateMarket {
+  return {
+    conditionId: m.conditionId,
+    marketSlug: m.slug,
+    question: m.question,
+    yesPrice: m.yesPrice,
+    noPrice: m.noPrice,
+    liquidity: Math.round(m.liquidity),
+    volume24hr: Math.round(m.volume24hr),
+    sourceType: 'MIRRORED',
+    expiryTs: m.endDate,
+    retrievalSource: `jupiter_${m.provider}`,
+    description: m.eventTitle,
+  };
+}
+
+function fromPythCandidate(m: PythThresholdCandidate): UnifiedCandidateMarket {
+  return {
+    conditionId: m.conditionId,
+    marketSlug: m.marketSlug,
+    question: m.question,
+    yesPrice: m.yesPrice,
+    noPrice: m.noPrice,
+    liquidity: 500,
+    volume24hr: 1_000,
+    sourceType: 'CUSTOM_PYTH',
+    pythFeedId: m.pythFeedId,
+    targetPrice: m.targetPrice,
+    expiryTs: m.expiryTs,
+    retrievalSource: `pyth_${m.oracleSource}`,
   };
 }
 
@@ -218,6 +317,9 @@ function heuristicFallbackPicks(
       yesMint: m.yesMint ?? null,
       noMint: m.noMint ?? null,
       creatorAuthority: m.creatorAuthority ?? null,
+      resolverTrust: m.resolverTrust ?? null,
+      pythFeedId: m.pythFeedId ?? null,
+      targetPrice: m.targetPrice ?? null,
       expiryTs: m.expiryTs ?? null,
     };
   });
@@ -307,6 +409,8 @@ export interface RunScoutInput {
   devnetMarkets?: DevnetPmAmmMarket[];
   catalogMarkets?: GammaMarket[];
   allowCustomMarkets?: boolean;
+  wardenAuthority?: string;
+  resolverReputations?: Map<string, ResolverReputationRecord>;
 }
 
 export interface RunScoutOutput {
@@ -353,30 +457,66 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
     model: llmModel,
   });
 
-  // 1. Prioritize funded live Predict Devnet pm-AMM pools
-  const devnetPool =
+  // 1. Prioritize funded live Predict Devnet pm-AMM pools (filtered by resolver trust policy)
+  const devnetFilterResult =
     input.devnetMarkets && input.devnetMarkets.length > 0
-      ? dedupeReadableDevnetCandidates(input.devnetMarkets, expansion.searchQueries, 34)
-      : [];
+      ? dedupeReadableDevnetCandidates(input.devnetMarkets, expansion.searchQueries, {
+          limit: 34,
+          wardenAuthority: input.wardenAuthority,
+          resolverReputations: input.resolverReputations,
+        })
+      : { selected: [], filteredUntrustedCount: 0 };
+  const devnetPool = devnetFilterResult.selected;
 
   let usedFallbackMarkets = false;
   let candidates: UnifiedCandidateMarket[] = [...devnetPool];
 
-  // 2. If few Devnet candidates matched OR custom market creation is enabled, also fetch Gamma context
+  // 2. If few Devnet candidates matched OR custom market creation is enabled, fetch Gamma, Kalshi, Jupiter (if keyed), & Pyth price-threshold candidates
+  let kalshiCount = 0;
+  let jupiterCount = 0;
+  let pythCount = 0;
   if (candidates.length < 6 || input.allowCustomMarkets) {
-    const gammaRes = await searchPolymarketMarketsBatch(expansion.searchQueries, {
-      minLiquidity: 500,
-      limit: 30,
-      catalogMarkets: input.catalogMarkets,
-    }).catch(() => ({ markets: [], usedFallback: true }));
+    const [gammaRes, kalshiRes, jupiterRes, pythRes] = await Promise.all([
+      searchPolymarketMarketsBatch(expansion.searchQueries, {
+        minLiquidity: 500,
+        limit: 24,
+        catalogMarkets: input.catalogMarkets,
+      }).catch(() => ({ markets: [] as GammaMarket[], usedFallback: true })),
+      searchKalshiMarkets(expansion.searchQueries, {
+        limit: 10,
+        minLiquidity: 25,
+      }).catch(() => [] as KalshiNormalizedMarket[]),
+      searchJupiterPredictMarkets(expansion.searchQueries, { limit: 8 }).catch(
+        () => [] as JupiterPredictNormalizedMarket[],
+      ),
+      input.allowCustomMarkets
+        ? generatePythThresholdCandidates(expansion.searchQueries, expansion.stance).catch(
+            () => [] as PythThresholdCandidate[],
+          )
+        : Promise.resolve([] as PythThresholdCandidate[]),
+    ]);
     usedFallbackMarkets = gammaRes.usedFallback;
 
     const existingConds = new Set(candidates.map((c) => c.conditionId.toLowerCase()));
-    for (const gm of gammaRes.markets.slice(0, 12)) {
-      if (!existingConds.has(gm.conditionId.toLowerCase())) {
-        candidates.push(fromGammaMarket(gm));
-        existingConds.add(gm.conditionId.toLowerCase());
-      }
+    const pushUnique = (item: UnifiedCandidateMarket): boolean => {
+      const key = item.conditionId.toLowerCase();
+      if (existingConds.has(key)) return false;
+      candidates.push(item);
+      existingConds.add(key);
+      return true;
+    };
+
+    for (const gm of gammaRes.markets.slice(0, 10)) {
+      pushUnique(fromGammaMarket(gm));
+    }
+    for (const km of kalshiRes.slice(0, 6)) {
+      if (pushUnique(fromKalshiMarket(km))) kalshiCount++;
+    }
+    for (const jm of jupiterRes.slice(0, 5)) {
+      if (pushUnique(fromJupiterPredictMarket(jm))) jupiterCount++;
+    }
+    for (const pm of pythRes.slice(0, 3)) {
+      if (pushUnique(fromPythCandidate(pm))) pythCount++;
     }
   }
 
@@ -386,7 +526,7 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
     eventType: 'gamma_scan',
     message: `Bloomer analyzed ${entryMode} thesis "${expansion.topic}" (${expansion.stance.toUpperCase()}) with queries [${expansion.searchQueries.join(
       ', ',
-    )}] -> shortlisted ${devnetPool.length} live Devnet pm-AMM pools (${candidates.length} total candidates).`,
+    )}] -> shortlisted ${devnetPool.length} trusted Devnet pm-AMM pools (${devnetFilterResult.filteredUntrustedCount} untrusted filtered) + ${kalshiCount} Kalshi + ${pythCount} Pyth (${candidates.length} total).`,
     metadata: {
       entryMode,
       topic: expansion.topic,
@@ -394,6 +534,10 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
       causalNarrative: expansion.causalNarrative,
       expandedQueries: expansion.searchQueries,
       devnetPoolCount: devnetPool.length,
+      filteredUntrustedCount: devnetFilterResult.filteredUntrustedCount,
+      kalshiCount,
+      jupiterCount,
+      pythCount,
       totalCandidates: candidates.length,
       sampleQuestions: candidates.slice(0, 6).map((c) => c.question),
     },
@@ -474,6 +618,9 @@ Return JSON: { "picks": [ { "conditionId": string, "side": "YES" | "NO", "weight
         yesMint: c.yesMint ?? null,
         noMint: c.noMint ?? null,
         creatorAuthority: c.creatorAuthority ?? null,
+        resolverTrust: c.resolverTrust ?? null,
+        pythFeedId: c.pythFeedId ?? null,
+        targetPrice: c.targetPrice ?? null,
         expiryTs: c.expiryTs ?? null,
       };
     });

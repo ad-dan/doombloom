@@ -2,6 +2,7 @@ import { createClient, type RealtimeChannel, type SupabaseClient } from '@supaba
 import type {
   AgentLogRecord,
   PositionRecord,
+  ResolverReputationRecord,
   SolMarketRecord,
   ThesisRecord,
 } from '@doomorbloom/shared';
@@ -28,30 +29,37 @@ export interface DashboardSnapshot {
   positions: PositionRecord[];
   logs: AgentLogRecord[];
   markets: SolMarketRecord[];
+  resolvers: ResolverReputationRecord[];
 }
 
 export async function fetchDashboardSnapshot(userAddress?: string): Promise<DashboardSnapshot> {
   const sb = getSupabaseBrowserClient();
   if (!sb) {
-    return { theses: [], positions: [], logs: [], markets: [] };
+    return { theses: [], positions: [], logs: [], markets: [], resolvers: [] };
   }
 
   const normalizedUser = userAddress?.trim() || null;
 
-  const [thesesRes, positionsRes, logsRes, marketsRes, userThesesRes] = await Promise.all([
-    sb.from('sol_theses').select('*').order('created_at', { ascending: false }).limit(60),
-    sb.from('sol_positions').select('*').order('updated_at', { ascending: false }).limit(150),
-    sb.from('sol_agent_logs').select('*').order('created_at', { ascending: false }).limit(120),
-    sb.from('sol_markets').select('*').order('updated_at', { ascending: false }).limit(200),
-    normalizedUser
-      ? sb
-          .from('sol_theses')
-          .select('*')
-          .eq('user_address', normalizedUser)
-          .order('created_at', { ascending: false })
-          .limit(100)
-      : Promise.resolve({ data: null, error: null }),
-  ]);
+  const [thesesRes, positionsRes, logsRes, marketsRes, resolversRes, userThesesRes] =
+    await Promise.all([
+      sb.from('sol_theses').select('*').order('created_at', { ascending: false }).limit(60),
+      sb.from('sol_positions').select('*').order('updated_at', { ascending: false }).limit(150),
+      sb.from('sol_agent_logs').select('*').order('created_at', { ascending: false }).limit(120),
+      sb.from('sol_markets').select('*').order('updated_at', { ascending: false }).limit(200),
+      sb
+        .from('sol_resolver_reputation')
+        .select('*')
+        .order('trust_score', { ascending: false })
+        .limit(200),
+      normalizedUser
+        ? sb
+            .from('sol_theses')
+            .select('*')
+            .eq('user_address', normalizedUser)
+            .order('created_at', { ascending: false })
+            .limit(100)
+        : Promise.resolve({ data: null, error: null }),
+    ]);
 
   if (thesesRes.error) throw new Error(thesesRes.error.message);
   if (positionsRes.error) throw new Error(positionsRes.error.message);
@@ -94,6 +102,7 @@ export async function fetchDashboardSnapshot(userAddress?: string): Promise<Dash
     positions: mergedPositions,
     logs: (logsRes.data ?? []) as AgentLogRecord[],
     markets: (marketsRes.data ?? []) as SolMarketRecord[],
+    resolvers: resolversRes.error ? [] : ((resolversRes.data ?? []) as ResolverReputationRecord[]),
   };
 }
 
@@ -101,6 +110,7 @@ export function subscribeToDashboardRealtime(callbacks: {
   onThesisChange: (record: ThesisRecord) => void;
   onPositionChange: (record: PositionRecord) => void;
   onMarketChange: (record: SolMarketRecord) => void;
+  onResolverChange?: (record: ResolverReputationRecord) => void;
   onAgentLogInsert: (record: AgentLogRecord) => void;
   onStatus?: (status: string) => void;
 }): () => void {
@@ -133,6 +143,15 @@ export function subscribeToDashboardRealtime(callbacks: {
       (payload) => {
         if (payload.new && typeof payload.new === 'object') {
           callbacks.onMarketChange(payload.new as SolMarketRecord);
+        }
+      },
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'sol_resolver_reputation' },
+      (payload) => {
+        if (payload.new && typeof payload.new === 'object') {
+          callbacks.onResolverChange?.(payload.new as ResolverReputationRecord);
         }
       },
     )

@@ -9,6 +9,7 @@ import {
   Loader2,
   Menu,
   MessageSquareText,
+  ShieldCheck,
   SlidersHorizontal,
   Wallet,
   X,
@@ -28,7 +29,7 @@ import {
 import { isActiveConvictionLifecycle, summarizeConviction } from '@/lib/positions';
 
 interface NavItem {
-  id: 'thesis' | 'doblo' | 'portfolio' | 'agents';
+  id: 'thesis' | 'doblo' | 'portfolio' | 'agents' | 'rep';
   href: string;
   label: string;
   subtitle: string;
@@ -47,6 +48,7 @@ function isNavCurrent(item: NavItem, pathname: string): boolean {
       pathname === '/portfolio'
     );
   }
+  if (item.id === 'rep') return pathname === '/rep' || pathname.startsWith('/rep/');
   return pathname === '/agents' || pathname.startsWith('/agents/');
 }
 
@@ -56,6 +58,9 @@ function getRouteMeta(pathname: string): { label: string; tint: string } {
   }
   if (pathname === '/positions' || pathname.startsWith('/positions/') || pathname === '/portfolio') {
     return { label: 'Portfolio · Live Positions', tint: 'bg-[var(--sky-soft)]' };
+  }
+  if (pathname === '/rep' || pathname.startsWith('/rep/')) {
+    return { label: 'Rep · Eligible Resolvers', tint: 'bg-[var(--peach-soft)]' };
   }
   if (pathname === '/agents' || pathname.startsWith('/agents/')) {
     return { label: 'Agents · 4-Agent Brain', tint: 'bg-[var(--lilac-soft)]' };
@@ -129,6 +134,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         activeBg: 'bg-[var(--lilac)]',
         liveDot: Boolean(health?.ok),
       },
+      {
+        id: 'rep',
+        href: '/rep',
+        label: 'Rep',
+        subtitle: 'Trusted resolvers',
+        activeBg: 'bg-[var(--peach)]',
+      },
     ],
     [health?.ok, openPositionsCount],
   );
@@ -141,6 +153,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         return <Flame className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case 'portfolio':
         return <Briefcase className="h-4 w-4 shrink-0" aria-hidden="true" />;
+      case 'rep':
+        return <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case 'agents':
       default:
         return <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />;

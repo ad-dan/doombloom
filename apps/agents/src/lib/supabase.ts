@@ -7,6 +7,7 @@ import type {
   PositionRecord,
   PositionSide,
   PositionStatus,
+  ResolverReputationRecord,
   SolMarketRecord,
   ThesisEntryMode,
   ThesisLegBlueprint,
@@ -212,19 +213,88 @@ export async function upsertSolMarket(
   input: Omit<SolMarketRecord, 'id' | 'created_at' | 'updated_at'>,
 ): Promise<SolMarketRecord> {
   const sb = getSupabaseClient();
-  const { data, error } = await sb
+  const payload = {
+    ...input,
+    updated_at: new Date().toISOString(),
+  };
+  let { data, error } = await sb
     .from('sol_markets')
-    .upsert(
-      {
-        ...input,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'market_id_hex' },
-    )
+    .upsert(payload, { onConflict: 'market_id_hex' })
     .select('*')
     .single();
+  if (error && error.message.includes('creator_authority')) {
+    const { creator_authority: _ignored, ...legacyPayload } = payload;
+    ({ data, error } = await sb
+      .from('sol_markets')
+      .upsert(legacyPayload, { onConflict: 'market_id_hex' })
+      .select('*')
+      .single());
+  }
   if (error) throw new Error(`Supabase upsertSolMarket error: ${error.message}`);
   return data as SolMarketRecord;
+}
+
+let warnedMissingReputationTable = false;
+
+function isMissingReputationTableError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('sol_resolver_reputation') &&
+    (lower.includes('does not exist') ||
+      lower.includes('schema cache') ||
+      lower.includes('pgrst205') ||
+      lower.includes('42p01'))
+  );
+}
+
+export async function upsertResolverReputations(
+  rows: ResolverReputationRecord[],
+): Promise<void> {
+  if (rows.length === 0) return;
+  const sb = getSupabaseClient();
+  const nowIso = new Date().toISOString();
+  const payload = rows.map((r) => ({
+    ...r,
+    updated_at: nowIso,
+  }));
+
+  for (let i = 0; i < payload.length; i += 200) {
+    const chunk = payload.slice(i, i + 200);
+    const { error } = await sb
+      .from('sol_resolver_reputation')
+      .upsert(chunk, { onConflict: 'authority_pubkey' });
+    if (error) {
+      if (isMissingReputationTableError(error.message)) {
+        if (!warnedMissingReputationTable) {
+          warnedMissingReputationTable = true;
+          console.warn(
+            'Supabase table sol_resolver_reputation missing (run 20261207_resolver_reputation.sql); using in-memory resolver reputation.',
+          );
+        }
+        return;
+      }
+      throw new Error(`Supabase upsertResolverReputations error: ${error.message}`);
+    }
+  }
+}
+
+export async function getResolverReputations(
+  limit = 200,
+): Promise<ResolverReputationRecord[]> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('sol_resolver_reputation')
+    .select('*')
+    .order('trust_score', { ascending: false })
+    .order('resolved_markets', { ascending: false })
+    .limit(limit);
+  if (error) {
+    if (isMissingReputationTableError(error.message)) {
+      return [];
+    }
+    throw new Error(`Supabase getResolverReputations error: ${error.message}`);
+  }
+  return (data ?? []) as ResolverReputationRecord[];
 }
 
 export async function updateSolMarketStatus(

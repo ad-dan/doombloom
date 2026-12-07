@@ -12,6 +12,7 @@ import {
   PREDICT_PM_AMM_PROGRAM_ID,
   PREDICT_PROTOCOL_DAO,
   SOLANA_DEFAULT_DEVNET_RPC,
+  createHttpOnlySolanaConnection,
   fetchMarkets,
   marketState,
   minOutput,
@@ -69,7 +70,7 @@ export interface DevnetPmAmmMarket {
 
 export function getSolanaConnection(): Connection {
   const rpcUrl = process.env.SOLANA_RPC_URL?.trim() || SOLANA_DEFAULT_DEVNET_RPC;
-  return new Connection(rpcUrl, 'confirmed');
+  return createHttpOnlySolanaConnection(rpcUrl, 'confirmed');
 }
 
 export function getProgramIds(): { programId: PublicKey; usdcMint: PublicKey } {
@@ -210,13 +211,13 @@ export function toDevnetPmAmmMarket(
   };
 }
 
-export async function fetchActiveDevnetMarkets(
+export function filterActiveDevnetMarkets(
   client: PmAmmSdkTypes.PmAmmClient,
+  all: Array<{ publicKey: PublicKey; account: PmAmmSdkTypes.MarketAccount }>,
   opts?: { minLiquidityUsdc?: number; minSecondsLeft?: number },
-): Promise<DevnetPmAmmMarket[]> {
+): DevnetPmAmmMarket[] {
   const minLiq = opts?.minLiquidityUsdc ?? 2;
   const minSecs = opts?.minSecondsLeft ?? 300;
-  const all = await client.fetchAllMarkets(PREDICT_MARKET_ACCOUNT_SIZE);
   const now = Math.floor(Date.now() / 1000);
   const out: DevnetPmAmmMarket[] = [];
 
@@ -238,6 +239,14 @@ export async function fetchActiveDevnetMarkets(
 
   out.sort((a, b) => b.lEff - a.lEff);
   return out;
+}
+
+export async function fetchActiveDevnetMarkets(
+  client: PmAmmSdkTypes.PmAmmClient,
+  opts?: { minLiquidityUsdc?: number; minSecondsLeft?: number },
+): Promise<DevnetPmAmmMarket[]> {
+  const all = await client.fetchAllMarkets(PREDICT_MARKET_ACCOUNT_SIZE);
+  return filterActiveDevnetMarkets(client, all, opts);
 }
 
 export async function getWalletBalances(

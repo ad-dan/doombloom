@@ -2,6 +2,7 @@ import {
   PREDICT_DEVNET_USDC_MINT,
   PREDICT_PM_AMM_PROGRAM_ID,
   SOLANA_DEFAULT_DEVNET_RPC,
+  confirmSignatureByPolling,
 } from '@doomorbloom/shared';
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
@@ -16,9 +17,27 @@ import {
 } from '@solana/web3.js';
 
 export function getSolanaRpcUrl(): string {
-  return (
-    process.env.NEXT_PUBLIC_SOLANA_RPC_URL?.trim() || SOLANA_DEFAULT_DEVNET_RPC
-  );
+  if (typeof window === 'undefined') {
+    const serverUrl = process.env.SOLANA_RPC_URL?.trim();
+    if (serverUrl && /^https?:\/\//i.test(serverUrl)) return serverUrl;
+    const publicUrl = process.env.NEXT_PUBLIC_SOLANA_RPC_URL?.trim();
+    if (publicUrl && /^https?:\/\//i.test(publicUrl)) return publicUrl;
+    return SOLANA_DEFAULT_DEVNET_RPC;
+  }
+
+  const configured = process.env.NEXT_PUBLIC_SOLANA_RPC_URL?.trim();
+  // Route browser calls through the same-origin /api/rpc proxy so OrbitFlare keys stay server-side
+  // and browsers never hit OrbitFlare's 400 response on CORS OPTIONS preflight.
+  if (
+    !configured ||
+    configured.startsWith('/') ||
+    /orbitflare\.com/i.test(configured) ||
+    configured === SOLANA_DEFAULT_DEVNET_RPC
+  ) {
+    const proxyPath = configured?.startsWith('/') ? configured : '/api/rpc';
+    return `${window.location.origin}${proxyPath}`;
+  }
+  return configured;
 }
 
 export function getPublicPmAmmProgramId(): string {
@@ -99,7 +118,16 @@ export async function executePreparedVersionedTxs(params: {
   for (const encoded of params.serializedTxs) {
     const vtx = deserializeVersionedTx(encoded);
     const sig = await params.sendTransaction(vtx, params.connection);
-    await params.connection.confirmTransaction(sig, 'confirmed');
+    const confirmation = await confirmSignatureByPolling(
+      params.connection,
+      sig,
+      'confirmed',
+    );
+    if (confirmation.value.err) {
+      throw new Error(
+        `Transaction ${sig} failed on Devnet: ${JSON.stringify(confirmation.value.err)}`,
+      );
+    }
     signatures.push(sig);
   }
 

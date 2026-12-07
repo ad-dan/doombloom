@@ -16,7 +16,15 @@ import {
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAppState } from '@/components/AppContext';
 import { AgentAvatar } from '@/components/Mascots';
-import { formatCents, formatUsd, solanaExplorerTxUrl, truncateAddress } from '@/lib/format';
+import {
+  formatCents,
+  formatMarketSourceLabel,
+  formatResolverTrustBadge,
+  formatUsd,
+  solanaExplorerAddressUrl,
+  solanaExplorerTxUrl,
+  truncateAddress,
+} from '@/lib/format';
 import { executePreparedVersionedTxs } from '@/lib/solana';
 
 export interface PendingPreparedTrade {
@@ -50,6 +58,7 @@ export function TradeConfirmDialog({
     usdcBalance,
     mintTestUsdc,
     isMintingFaucet,
+    resolversByAuthority,
     refreshSnapshot,
     refreshBalances,
     setSelectedThesisId,
@@ -154,6 +163,12 @@ export function TradeConfirmDialog({
   const isFade = prepared.action === 'FADE';
   const isDoom = prepared.stance === 'doom';
   const insufficientUsdc = usdcBalance !== null && usdcBalance < amountUsd;
+  const hasExternalScoredLeg = prepared.quoteSummary.some((leg) => {
+    const auth = leg.creatorAuthority ?? leg.resolverTrust?.authority ?? null;
+    const tier =
+      leg.resolverTrust?.tier ?? (auth ? resolversByAuthority.get(auth)?.tier : undefined);
+    return tier && tier !== 'SELF' && tier !== 'VERIFIED';
+  });
 
   return (
     <dialog
@@ -251,45 +266,84 @@ export function TradeConfirmDialog({
         </div>
 
         <ul className="space-y-2">
-          {prepared.quoteSummary.map((leg) => (
-            <li
-              key={`${leg.marketPda}-${leg.side}`}
-              className="rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/60 p-3"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <p className="flex-1 text-xs font-extrabold leading-snug">{leg.question}</p>
-                <div className="flex shrink-0 items-center gap-1">
-                  <span className="rounded-full border border-[#141414] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-bold">
-                    {leg.sourceType === 'MIRRORED' ? 'MIRRORED' : 'PM-AMM'}
+          {prepared.quoteSummary.map((leg) => {
+            const auth = leg.creatorAuthority ?? leg.resolverTrust?.authority ?? null;
+            const trustBadge = formatResolverTrustBadge({
+              trust: leg.resolverTrust,
+              reputation: auth ? resolversByAuthority.get(auth) ?? null : null,
+              authority: auth,
+            });
+            return (
+              <li
+                key={`${leg.marketPda}-${leg.side}`}
+                className="rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/60 p-3"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <p className="flex-1 text-xs font-extrabold leading-snug">{leg.question}</p>
+                  <div className="flex shrink-0 flex-wrap items-center gap-1">
+                    <span className="rounded-full border border-[#141414] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-bold">
+                      {formatMarketSourceLabel(leg.sourceType, leg.conditionId)}
+                    </span>
+                    <span
+                      title={trustBadge.detail}
+                      className={`rounded-full border border-[#141414] px-2 py-0.5 font-mono text-[10px] font-extrabold ${trustBadge.bgClass}`}
+                    >
+                      {trustBadge.label}
+                    </span>
+                    <span
+                      className={`rounded-full border border-[#141414] px-2 py-0.5 font-mono text-[10px] font-extrabold ${
+                        leg.side === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
+                      }`}
+                    >
+                      BUY {leg.side}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] font-bold text-[var(--ink-muted)]">
+                  <span>
+                    {formatUsd(leg.collateralUsdc)} → ~{leg.estimatedShares.toFixed(2)} {leg.side} shares
                   </span>
-                  <span
-                    className={`rounded-full border border-[#141414] px-2 py-0.5 font-mono text-[10px] font-extrabold ${
-                      leg.side === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
-                    }`}
-                  >
-                    BUY {leg.side}
+                  <span>
+                    Odds {formatCents(leg.entryPrice)} · Min {leg.minSharesOut.toFixed(2)} sh
                   </span>
                 </div>
-              </div>
 
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] font-bold text-[var(--ink-muted)]">
-                <span>
-                  {formatUsd(leg.collateralUsdc)} → ~{leg.estimatedShares.toFixed(2)} {leg.side} shares
-                </span>
-                <span>
-                  Odds {formatCents(leg.entryPrice)} · Min {leg.minSharesOut.toFixed(2)} sh
-                </span>
-              </div>
-
-              {leg.needsLiquiditySeed && (
-                <div className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-[#141414] bg-[var(--lilac-soft)] px-2 py-0.5 text-[10px] font-bold">
-                  <Sparkles className="h-3 w-3" aria-hidden="true" />
-                  Includes initial LP seed + swap in same tx
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-[var(--ink-muted)]">
+                  <span>{trustBadge.detail}</span>
+                  {trustBadge.authority && (
+                    <a
+                      href={solanaExplorerAddressUrl(trustBadge.authority)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-0.5 font-mono font-bold underline"
+                    >
+                      Resolver {truncateAddress(trustBadge.authority, 4, 4)}
+                      <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  )}
                 </div>
-              )}
-            </li>
-          ))}
+
+                {leg.needsLiquiditySeed && (
+                  <div className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-[#141414] bg-[var(--lilac-soft)] px-2 py-0.5 text-[10px] font-bold">
+                    <Sparkles className="h-3 w-3" aria-hidden="true" />
+                    Includes initial LP seed + swap in same tx
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
+
+        {hasExternalScoredLeg && (
+          <div className="flex items-start gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--sky-soft)] p-3 text-xs font-semibold">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#0369a1]" aria-hidden="true" />
+            <span>
+              One or more legs trade on reputation-scored external Devnet pools. Settlement depends on
+              their on-chain resolver authority rather than Boomer.
+            </span>
+          </div>
+        )}
       </div>
 
       {prepared.simulationWarning && (

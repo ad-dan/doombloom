@@ -23,6 +23,8 @@ import { AgentAvatar, BloomMascot, DoomMascot } from '@/components/Mascots';
 import type { PendingPreparedTrade } from '@/components/TradeConfirmDialog';
 import {
   formatCents,
+  formatMarketSourceLabel,
+  formatResolverTrustBadge,
   formatTimeAgo,
   formatUsd,
   solanaExplorerTxUrl,
@@ -77,6 +79,7 @@ export function SocialConvictionFeed({
     theses,
     positions,
     marketsByKey,
+    resolversByAuthority,
     selectedThesisId,
     setSelectedThesisId,
     isLoadingSnapshot,
@@ -394,6 +397,25 @@ export function SocialConvictionFeed({
                       <ul className="space-y-1.5">
                         {blueprintLegs.map((leg, idx) => {
                           const odds = resolveLiveLegPrice(leg, marketsByKey);
+                          const marketRow =
+                            (leg.marketPda ? marketsByKey.get(leg.marketPda) : undefined) ??
+                            (leg.marketIdHex ? marketsByKey.get(leg.marketIdHex) : undefined) ??
+                            (leg.conditionId ? marketsByKey.get(leg.conditionId) : undefined);
+                          const authority =
+                            leg.creatorAuthority ??
+                            leg.resolverTrust?.authority ??
+                            marketRow?.creator_authority ??
+                            null;
+                          const trustBadge =
+                            leg.resolverTrust || authority
+                              ? formatResolverTrustBadge({
+                                  trust: leg.resolverTrust,
+                                  reputation: authority
+                                    ? resolversByAuthority.get(authority) ?? null
+                                    : null,
+                                  authority,
+                                })
+                              : null;
                           const weightPct = Math.round((leg.weightBps || 0) / 100);
                           return (
                             <li
@@ -401,7 +423,7 @@ export function SocialConvictionFeed({
                               className="flex items-center justify-between gap-2 rounded-xl border-[1.5px] border-[#141414] bg-[var(--surface-muted)]/60 px-2.5 py-2 text-xs"
                             >
                               <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <span
                                     className={`shrink-0 rounded-full border border-[#141414] px-1.5 py-0.5 font-mono text-[9px] font-extrabold ${
                                       leg.side === 'YES'
@@ -412,8 +434,16 @@ export function SocialConvictionFeed({
                                     {leg.side}
                                   </span>
                                   <span className="shrink-0 rounded-full border border-[#141414]/40 bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[9px] font-bold">
-                                    {leg.sourceType === 'MIRRORED' ? 'MIRRORED' : 'PM-AMM'}
+                                    {formatMarketSourceLabel(leg.sourceType, leg.conditionId)}
                                   </span>
+                                  {trustBadge && (
+                                    <span
+                                      title={trustBadge.detail}
+                                      className={`shrink-0 rounded-full border border-[#141414]/50 px-1.5 py-0.5 font-mono text-[9px] font-extrabold ${trustBadge.bgClass}`}
+                                    >
+                                      {trustBadge.label}
+                                    </span>
+                                  )}
                                   <span className="font-mono text-[10px] font-bold text-[var(--ink-muted)]">
                                     {weightPct}%
                                   </span>

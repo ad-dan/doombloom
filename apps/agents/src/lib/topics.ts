@@ -16,6 +16,7 @@ import {
 } from '@doomorbloom/shared';
 import { z } from 'zod';
 import { callStructuredJson, getLlmModel } from './llm.js';
+import { fetchOpenKalshiMarkets } from './kalshi.js';
 import type { GammaMarket } from './polymarket.js';
 
 const TopicCategorySchema = z.enum([
@@ -304,15 +305,38 @@ export class TopicCatalogService {
     const refreshIntervalMs = getTopicRefreshIntervalMs();
 
     try {
-      // Deep 15-minute scan: up to 600 events by 24h volume + 200 by liquidity
-      const { events, totalValidMarkets } = await fetchActivePolymarketEvents({
-        volumePages: 6,
-        liquidityPages: 2,
-        pageSize: 100,
-        concurrency: 2,
-        timeoutMs: 25_000,
-      });
-      this.cachedMarkets = flattenEventsToGammaMarkets(events);
+      // Deep 15-minute scan: up to 600 Polymarket events + open Kalshi binary markets
+      const [{ events, totalValidMarkets }, kalshiCatalog] = await Promise.all([
+        fetchActivePolymarketEvents({
+          volumePages: 6,
+          liquidityPages: 2,
+          pageSize: 100,
+          concurrency: 2,
+          timeoutMs: 25_000,
+        }),
+        fetchOpenKalshiMarkets(60).catch(() => []),
+      ]);
+      const polyCatalog = flattenEventsToGammaMarkets(events);
+      const kalshiAsGamma: GammaMarket[] = kalshiCatalog.map((km) => ({
+        id: km.ticker,
+        conditionId: km.conditionId,
+        slug: km.slug,
+        eventSlug: km.eventTicker,
+        eventTitle: km.eventTitle,
+        tags: [km.category].filter(Boolean),
+        question: km.question,
+        description: km.eventTitle,
+        outcomes: ['Yes', 'No'],
+        yesPrice: km.yesPrice,
+        noPrice: km.noPrice,
+        liquidity: km.liquidity,
+        volume24hr: km.volume24hr,
+        active: km.active,
+        closed: km.closed,
+        endDate: km.endDate,
+        retrievalSource: 'catalog',
+      }));
+      this.cachedMarkets = [...polyCatalog, ...kalshiAsGamma];
 
       const deterministic = analyzePolymarketEvents(events, DEFAULT_TOPIC_LIST_LIMIT);
 

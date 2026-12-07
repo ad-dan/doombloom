@@ -30,5 +30,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: 'hourly',
       priority: 0.7,
     },
+    {
+      url: `${siteUrl}/rep`,
+      lastModified,
+      changeFrequency: 'hourly',
+      priority: 0.7,
+    },
   ];
 }

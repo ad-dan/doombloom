@@ -166,6 +166,8 @@ export async function prepareMultiLegTradeTx(params: {
       weightBps: bp.weightBps,
       rationale: bp.rationale,
       sourceType: item.marketRecord.source_type,
+      creatorAuthority: creatorAuthority.toBase58(),
+      resolverTrust: bp.resolverTrust ?? null,
       expiryTs: bp.expiryTs ?? item.marketRecord.expiry_ts,
       needsLiquiditySeed: item.needsLiquiditySeed,
     });

@@ -7,6 +7,8 @@ const ALLOWED_GET_PATTERNS = [
   /^health$/,
   /^api\/topics$/,
   /^api\/markets$/,
+  /^api\/resolvers$/,
+  /^api\/oracles\/status$/,
 ];
 
 const ALLOWED_POST_PATTERNS = [
@@ -19,6 +21,7 @@ const ALLOWED_POST_PATTERNS = [
   /^api\/positions\/sell\/confirm$/,
   /^api\/positions\/claim\/prepare$/,
   /^api\/positions\/claim\/confirm$/,
+  /^api\/markets\/auto-settle$/,
   /^api\/markets\/[1-9A-HJ-NP-Za-km-z0-9a-fA-F:-]+\/settle$/,
 ];
 

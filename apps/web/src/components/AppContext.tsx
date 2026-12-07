@@ -4,6 +4,9 @@ import type {
   AgentLogRecord,
   PolymarketTopic,
   PositionRecord,
+  ResolverPolicyMode,
+  ResolverReputationRecord,
+  ResolversFeedResponse,
   SolMarketRecord,
   ThesisRecord,
   TopicsFeedResponse,
@@ -36,6 +39,21 @@ export interface HealthPayload {
   wardenSolBalance?: number | null;
   wardenUsdcBalance?: number | null;
   activeDevnetMarketsCount?: number;
+  resolverPolicy?: {
+    policyMode: ResolverPolicyMode;
+    minTrustScore: number;
+  };
+  oracles?: {
+    priceOracleMode: 'pyth_hermes' | 'spot_fallback';
+    feeds: {
+      pmAmmDevnet: boolean;
+      polymarketGamma: boolean;
+      kalshiPublic: boolean;
+      jupiterPredict: boolean;
+      pythHermesAuthenticated: boolean;
+      spotFallback: boolean;
+    };
+  };
 }
 
 export interface FaucetNotice {
@@ -63,6 +81,10 @@ interface AppContextValue {
   positions: PositionRecord[];
   markets: SolMarketRecord[];
   marketsByKey: Map<string, SolMarketRecord>;
+  resolvers: ResolverReputationRecord[];
+  resolversByAuthority: Map<string, ResolverReputationRecord>;
+  resolverPolicy: { policyMode: ResolverPolicyMode; minTrustScore: number };
+  refreshResolvers: (force?: boolean) => Promise<void>;
   logs: AgentLogRecord[];
   selectedThesisId: string | null;
   setSelectedThesisId: (id: string | null) => void;
@@ -108,6 +130,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [theses, setTheses] = useState<ThesisRecord[]>([]);
   const [positions, setPositions] = useState<PositionRecord[]>([]);
   const [markets, setMarkets] = useState<SolMarketRecord[]>([]);
+  const [resolvers, setResolvers] = useState<ResolverReputationRecord[]>([]);
+  const [resolverPolicy, setResolverPolicy] = useState<{
+    policyMode: ResolverPolicyMode;
+    minTrustScore: number;
+  }>({ policyMode: 'reputation', minTrustScore: 55 });
   const [logs, setLogs] = useState<AgentLogRecord[]>([]);
   const [selectedThesisId, setSelectedThesisId] = useState<string | null>(null);
   const [realtimeStatus, setRealtimeStatus] = useState<string>('CONNECTING');
@@ -218,6 +245,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setTheses(snap.theses);
       setPositions(snap.positions);
       setMarkets(snap.markets);
+      if (snap.resolvers.length > 0) {
+        setResolvers(snap.resolvers);
+      }
       setLogs(snap.logs);
       setSnapshotError(null);
       setSelectedThesisId((prev) => {
@@ -237,8 +267,30 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       if (!res.ok) return;
       const json = (await res.json()) as HealthPayload;
       setHealth(json);
+      if (json.resolverPolicy) {
+        setResolverPolicy(json.resolverPolicy);
+      }
     } catch {
       // ignore transient health check failures
+    }
+  }, []);
+
+  const refreshResolvers = useCallback(async (force = false) => {
+    try {
+      const res = await fetch(`/api/backend/api/resolvers${force ? '?refresh=1' : ''}`);
+      if (!res.ok) return;
+      const json = (await res.json()) as ResolversFeedResponse;
+      if (json.policyMode) {
+        setResolverPolicy({
+          policyMode: json.policyMode,
+          minTrustScore: json.minTrustScore ?? 55,
+        });
+      }
+      if (Array.isArray(json.resolvers) && json.resolvers.length > 0) {
+        setResolvers(json.resolvers);
+      }
+    } catch {
+      // ignore transient resolver feed failures
     }
   }, []);
 
@@ -268,6 +320,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refreshHealth();
     void refreshTopics(false);
+    void refreshResolvers();
 
     const unsubscribe = subscribeToDashboardRealtime({
       onStatus: setRealtimeStatus,
@@ -299,6 +352,17 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           return next;
         });
       },
+      onResolverChange: (record) => {
+        setResolvers((prev) => {
+          const idx = prev.findIndex(
+            (item) => item.authority_pubkey === record.authority_pubkey,
+          );
+          if (idx === -1) return [record, ...prev];
+          const next = [...prev];
+          next[idx] = record;
+          return next;
+        });
+      },
       onAgentLogInsert: (record) => {
         setLogs((prev) => {
           if (prev.some((item) => item.id === record.id)) return prev;
@@ -315,7 +379,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       unsubscribe();
       clearInterval(healthTimer);
     };
-  }, [refreshHealth, refreshTopics]);
+  }, [refreshHealth, refreshResolvers, refreshTopics]);
 
   useEffect(() => {
     const checkRefreshIfStale = () => {
@@ -362,6 +426,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     return map;
   }, [markets]);
 
+  const resolversByAuthority = useMemo(() => {
+    const map = new Map<string, ResolverReputationRecord>();
+    for (const r of resolvers) {
+      map.set(r.authority_pubkey, r);
+    }
+    return map;
+  }, [resolvers]);
+
   useEffect(() => {
     void refreshSnapshot();
   }, [walletAddress, refreshSnapshot]);
@@ -400,6 +472,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       positions,
       markets,
       marketsByKey,
+      resolvers,
+      resolversByAuthority,
+      resolverPolicy,
+      refreshResolvers,
       logs,
       selectedThesisId,
       setSelectedThesisId,
@@ -436,6 +512,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       positions,
       markets,
       marketsByKey,
+      resolvers,
+      resolversByAuthority,
+      resolverPolicy,
+      refreshResolvers,
       logs,
       selectedThesisId,
       activeThesis,

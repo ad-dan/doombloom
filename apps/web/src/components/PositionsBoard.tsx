@@ -26,6 +26,8 @@ import {
 } from '@/components/Mascots';
 import {
   formatCents,
+  formatMarketSourceLabel,
+  formatResolverTrustBadge,
   formatSignedUsd,
   formatTimeAgo,
   formatUsd,
@@ -79,12 +81,15 @@ export function PositionsBoard({
 }: PositionsBoardProps) {
   const { connection } = useConnection();
   const { sendTransaction } = useWallet();
-  const { walletAddress, setWalletDialogOpen, refreshBalances } = useAppState();
+  const { walletAddress, setWalletDialogOpen, refreshBalances, resolversByAuthority } =
+    useAppState();
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [actionFilter, setActionFilter] = useState<ActionFilter>('all');
   const [adminScope, setAdminScope] = useState<'mine' | 'all'>('all');
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isAutoSettling, setIsAutoSettling] = useState(false);
+  const [oracleNotice, setOracleNotice] = useState<{ text: string; isError?: boolean } | null>(null);
   const [busyLegKey, setBusyLegKey] = useState<string | null>(null);
   const [legFeedback, setLegFeedback] = useState<
     Record<string, { text: string; txSig?: string | null; isError?: boolean }>
@@ -197,6 +202,37 @@ export function PositionsBoard({
       await Promise.all([onDataUpdated(), refreshBalances()]);
     } finally {
       setIsRefreshing(false);
+    }
+  };
+
+  const handleAutoSettleOracles = async () => {
+    setIsAutoSettling(true);
+    setOracleNotice(null);
+    try {
+      const res = await fetch('/api/backend/api/markets/auto-settle', {
+        method: 'POST',
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        checked?: number;
+        settledCount?: number;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || `Auto-settle failed (HTTP ${res.status})`);
+      }
+      setOracleNotice({
+        text: `Oracles checked ${json.checked ?? 0} expired market(s), settled ${
+          json.settledCount ?? 0
+        }.`,
+      });
+      await Promise.all([onDataUpdated(), refreshBalances()]);
+    } catch (err) {
+      setOracleNotice({
+        text: err instanceof Error ? err.message : 'Oracle auto-settlement failed.',
+        isError: true,
+      });
+    } finally {
+      setIsAutoSettling(false);
     }
   };
 
@@ -498,6 +534,22 @@ export function PositionsBoard({
             </div>
           )}
 
+          {adminMode && (
+            <button
+              type="button"
+              onClick={() => void handleAutoSettleOracles()}
+              disabled={isAutoSettling}
+              className="nb-pill-chip min-h-[38px] bg-[var(--lilac-soft)] px-4 hover:bg-[var(--lilac)] disabled:opacity-50"
+            >
+              {isAutoSettling ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Gavel className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {isAutoSettling ? 'Checking Oracles…' : 'Auto-Settle Oracles'}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => void handleRefreshAll()}
@@ -512,6 +564,19 @@ export function PositionsBoard({
           </button>
         </div>
       </div>
+
+      {oracleNotice && (
+        <div
+          role="status"
+          className={`nb-card px-4 py-2.5 text-xs font-bold ${
+            oracleNotice.isError
+              ? 'bg-[var(--doom-soft)] text-[#7f1d1d]'
+              : 'bg-[var(--bloom-soft)] text-[#14532d]'
+          }`}
+        >
+          {oracleNotice.text}
+        </div>
+      )}
 
       {isLoadingSnapshot && summaries.length === 0 ? (
         <div className="nb-card flex flex-col items-center justify-center gap-2 bg-[var(--lilac-soft)] p-8 text-sm font-bold">
@@ -732,6 +797,18 @@ export function PositionsBoard({
                             pos.status === 'OPEN' &&
                             Boolean(pos.market_pda || pos.market_id_hex);
 
+                          const marketRow =
+                            (pos.market_pda ? marketsByKey?.get(pos.market_pda) : undefined) ??
+                            (pos.market_id_hex ? marketsByKey?.get(pos.market_id_hex) : undefined) ??
+                            (pos.condition_id ? marketsByKey?.get(pos.condition_id) : undefined);
+                          const resolverAuth = marketRow?.creator_authority ?? null;
+                          const trustBadge = resolverAuth
+                            ? formatResolverTrustBadge({
+                                reputation: resolversByAuthority.get(resolverAuth) ?? null,
+                                authority: resolverAuth,
+                              })
+                            : null;
+
                           return (
                             <li
                               key={pos.id}
@@ -741,15 +818,28 @@ export function PositionsBoard({
                                 <span className="flex-1 font-bold leading-snug">
                                   {pos.question}
                                 </span>
-                                <span
-                                  className={`shrink-0 rounded-full border border-[#141414] px-2 py-0.5 font-mono text-[10px] font-extrabold ${
-                                    pos.side === 'YES'
-                                      ? 'bg-[var(--bloom)]'
-                                      : 'bg-[var(--doom)]'
-                                  }`}
-                                >
-                                  {pos.side}
-                                </span>
+                                <div className="flex shrink-0 flex-wrap items-center gap-1">
+                                  <span className="rounded-full border border-[#141414]/40 bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[9px] font-bold">
+                                    {formatMarketSourceLabel(pos.source_type, pos.condition_id)}
+                                  </span>
+                                  {trustBadge && (
+                                    <span
+                                      title={trustBadge.detail}
+                                      className={`rounded-full border border-[#141414]/50 px-1.5 py-0.5 font-mono text-[9px] font-extrabold ${trustBadge.bgClass}`}
+                                    >
+                                      {trustBadge.label}
+                                    </span>
+                                  )}
+                                  <span
+                                    className={`rounded-full border border-[#141414] px-2 py-0.5 font-mono text-[10px] font-extrabold ${
+                                      pos.side === 'YES'
+                                        ? 'bg-[var(--bloom)]'
+                                        : 'bg-[var(--doom)]'
+                                    }`}
+                                  >
+                                    {pos.side}
+                                  </span>
+                                </div>
                               </div>
 
                               <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">

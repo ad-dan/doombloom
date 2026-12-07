@@ -6,6 +6,7 @@ import type {
 } from '@doomorbloom/shared';
 import { z } from 'zod';
 import { callStructuredJson, getLlmModel, getLlmReasoningEffort } from '../lib/llm.js';
+import { getResolverPolicyMode } from '../lib/resolver-reputation.js';
 import { appendAgentLog } from '../lib/supabase.js';
 import { normalizeWeightsTo10000 } from './scout.js';
 
@@ -44,6 +45,7 @@ export interface RunCriticInput {
   causalThesis?: string;
   candidatePicks: ScoutMarketPick[];
   markets?: Map<string, CriticMarketContext>;
+  evaluateAuthority?: (authority: string) => { allowed: boolean; reason?: string };
 }
 
 function buildFallbackCounterTake(topic: string, stance: ThesisStance): string {
@@ -78,6 +80,25 @@ export async function runCritic(input: RunCriticInput): Promise<CriticAuditResul
       rejectedIds.add(pick.conditionId);
       ruleNotes.push(`Dropped "${pick.question}": price ${pick.entryPrice} outside [0.02, 0.98].`);
       continue;
+    }
+    if (pick.creatorAuthority) {
+      if (input.evaluateAuthority) {
+        const trust = input.evaluateAuthority(pick.creatorAuthority);
+        if (!trust.allowed) {
+          rejectedIds.add(pick.conditionId);
+          ruleNotes.push(`Dropped "${pick.question}": ${trust.reason ?? 'untrusted resolver authority'}`);
+          continue;
+        }
+      } else if (
+        pick.resolverTrust?.tier === 'BLOCKED' ||
+        (getResolverPolicyMode() !== 'open' && pick.resolverTrust?.tier === 'UNTRUSTED')
+      ) {
+        rejectedIds.add(pick.conditionId);
+        ruleNotes.push(
+          `Dropped "${pick.question}": resolver ${pick.creatorAuthority.slice(0, 6)}... is ${pick.resolverTrust.tier}.`,
+        );
+        continue;
+      }
     }
     seenConditions.add(condKey);
     seenQuestions.add(normQ);

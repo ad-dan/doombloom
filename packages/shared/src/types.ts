@@ -15,6 +15,37 @@ export type PositionSide = 'YES' | 'NO';
 export type PositionStatus = 'OPEN' | 'WON' | 'LOST' | 'CLOSED';
 export type MarketSourceType = 'MIRRORED' | 'CUSTOM_PYTH' | 'CUSTOM_EVENT';
 export type MarketStatus = 'OPEN' | 'RESOLVED_YES' | 'RESOLVED_NO';
+export type ResolverTrustTier = 'SELF' | 'VERIFIED' | 'SCORED' | 'UNTRUSTED' | 'BLOCKED';
+export type ResolverPolicyMode = 'strict' | 'reputation' | 'open';
+
+export interface ResolverTrustSummary {
+  authority: string;
+  tier: ResolverTrustTier;
+  trustScore: number;
+  resolvedMarkets: number;
+  expiredMarkets: number;
+  abandonedMarkets: number;
+  oracleMismatches: number;
+}
+
+export interface ResolverReputationRecord {
+  authority_pubkey: string;
+  tier: ResolverTrustTier;
+  trust_score: number;
+  total_markets: number;
+  expired_markets: number;
+  resolved_markets: number;
+  abandoned_markets: number;
+  active_markets: number;
+  oracle_checked_markets: number;
+  oracle_mismatches: number;
+  avg_resolve_delay_secs: number | null;
+  total_active_liquidity_usdc: number;
+  last_audited_at: string;
+  notes: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
 
 export type AgentEventType =
   | 'gamma_scan'
@@ -55,6 +86,7 @@ export interface SolMarketRecord {
   expiry_ts: string;
   pyth_feed_id: string | null;
   target_price: number | null;
+  creator_authority?: string | null;
   status: MarketStatus;
   init_tx_sig: string | null;
   created_at: string;
@@ -76,6 +108,7 @@ export interface ThesisLegBlueprint {
   yesMint?: string | null;
   noMint?: string | null;
   creatorAuthority?: string | null;
+  resolverTrust?: ResolverTrustSummary | null;
   pythFeedId?: string | null;
   targetPrice?: number | null;
   expiryTs?: string | null;
@@ -165,6 +198,9 @@ export interface ScoutMarketPick {
   yesMint?: string | null;
   noMint?: string | null;
   creatorAuthority?: string | null;
+  resolverTrust?: ResolverTrustSummary | null;
+  pythFeedId?: string | null;
+  targetPrice?: number | null;
   expiryTs?: string | null;
 }
 
@@ -184,6 +220,8 @@ export interface TradeLegQuoteSummary {
   weightBps: number;
   rationale: string;
   sourceType: MarketSourceType;
+  creatorAuthority?: string | null;
+  resolverTrust?: ResolverTrustSummary | null;
   expiryTs?: string | null;
   needsLiquiditySeed?: boolean;
 }
@@ -253,4 +291,12 @@ export interface TopicsFeedResponse {
   analyzedEventsCount: number;
   analyzedMarketsCount: number;
   source: 'llm+gamma' | 'gamma' | 'fallback';
+}
+
+export interface ResolversFeedResponse {
+  policyMode: ResolverPolicyMode;
+  minTrustScore: number;
+  wardenAuthority: string;
+  resolvers: ResolverReputationRecord[];
+  updatedAt: string;
 }

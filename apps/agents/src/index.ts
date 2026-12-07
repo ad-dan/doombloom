@@ -21,6 +21,8 @@ import {
   prepareSellPositionTx,
 } from './agents/trader.js';
 import { WardenService } from './agents/warden.js';
+import { isJupiterPredictConfigured } from './lib/jupiter-predict.js';
+import { getPriceOracleMode, isPythHermesKeyConfigured } from './lib/price-oracle.js';
 import { appendAgentLog, getThesisById, upsertThesis } from './lib/supabase.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -47,6 +49,19 @@ const PubkeySchema = z.string().trim().refine((v) => {
   }
 }, 'Invalid Solana base58 public key');
 
+const ResolverTrustSchema = z
+  .object({
+    authority: z.string().min(1),
+    tier: z.enum(['SELF', 'VERIFIED', 'SCORED', 'UNTRUSTED', 'BLOCKED']),
+    trustScore: z.number(),
+    resolvedMarkets: z.number(),
+    expiredMarkets: z.number(),
+    abandonedMarkets: z.number(),
+    oracleMismatches: z.number(),
+  })
+  .nullable()
+  .optional();
+
 const LegBlueprintSchema = z.object({
   conditionId: z.string().min(1),
   marketSlug: z.string().min(1),
@@ -62,6 +77,7 @@ const LegBlueprintSchema = z.object({
   yesMint: z.string().nullable().optional(),
   noMint: z.string().nullable().optional(),
   creatorAuthority: z.string().nullable().optional(),
+  resolverTrust: ResolverTrustSchema,
   pythFeedId: z.string().nullable().optional(),
   targetPrice: z.number().nullable().optional(),
   expiryTs: z.string().nullable().optional(),
@@ -112,6 +128,8 @@ const QuoteSummarySchema = z.object({
   weightBps: z.number().positive(),
   rationale: z.string().min(1),
   sourceType: z.enum(['MIRRORED', 'CUSTOM_PYTH', 'CUSTOM_EVENT']),
+  creatorAuthority: z.string().nullable().optional(),
+  resolverTrust: ResolverTrustSchema,
   expiryTs: z.string().nullable().optional(),
   needsLiquiditySeed: z.boolean().optional(),
 });
@@ -142,9 +160,10 @@ async function draftPipeline(params: {
   isPublic: boolean;
   persistOpenThesis: boolean;
 }) {
-  const [devnetMarkets, wardenBal] = await Promise.all([
+  const [devnetMarkets, wardenBal, resolverReputations] = await Promise.all([
     warden.getActiveDevnetMarkets().catch(() => []),
     warden.getWardenBalances().catch(() => ({ sol: 0, usdc: 0, usdcRaw: 0n })),
+    warden.ensureResolverReputationLoaded().catch(() => undefined),
   ]);
 
   const allowCustomMarkets = wardenBal.usdc >= 10;
@@ -154,7 +173,10 @@ async function draftPipeline(params: {
     topic: params.topic,
     stance: params.stance,
     devnetMarkets,
+    catalogMarkets: warden.topicCatalog.getCachedMarkets(),
     allowCustomMarkets,
+    wardenAuthority: warden.getWardenPubkey(),
+    resolverReputations,
   });
 
   const criticOut = await runCritic({
@@ -164,6 +186,7 @@ async function draftPipeline(params: {
     causalThesis: scoutOut.causalNarrative,
     candidatePicks: scoutOut.picks,
     markets: scoutOut.candidatesByCondition,
+    evaluateAuthority: (auth) => warden.evaluateAuthority(auth),
   });
 
   if (criticOut.verdict === 'REJECTED' || criticOut.approvedPicks.length === 0) {
@@ -185,6 +208,9 @@ async function draftPipeline(params: {
     yesMint: p.yesMint ?? null,
     noMint: p.noMint ?? null,
     creatorAuthority: p.creatorAuthority ?? null,
+    resolverTrust: p.resolverTrust ?? null,
+    pythFeedId: p.pythFeedId ?? null,
+    targetPrice: p.targetPrice ?? null,
     expiryTs: p.expiryTs ?? null,
   }));
 
@@ -232,6 +258,18 @@ app.get('/health', async (c) => {
       wardenUsdcBalance: devnet.wardenUsdcBalance,
       activeDevnetMarketsCount: devnet.activeDevnetMarketsCount,
       altAddress: devnet.altAddress,
+      resolverPolicy: warden.getResolverPolicyConfig(),
+      oracles: {
+        priceOracleMode: getPriceOracleMode(),
+        feeds: {
+          pmAmmDevnet: true,
+          polymarketGamma: true,
+          kalshiPublic: true,
+          jupiterPredict: isJupiterPredictConfigured(),
+          pythHermesAuthenticated: isPythHermesKeyConfigured(),
+          spotFallback: true,
+        },
+      },
       agents: {
         scout: AGENT_DISPLAY_NAMES.scout,
         critic: AGENT_DISPLAY_NAMES.critic,
@@ -290,9 +328,33 @@ app.get('/api/markets', async (c) => {
         yesPrice: m.yesPrice,
         noPrice: m.noPrice,
         lEff: m.lEff,
+        creatorAuthority: m.creatorAuthority,
+        resolverTrust: warden.evaluateAuthority(m.creatorAuthority).summary,
         expiryIso: m.expiryIso,
         secondsLeft: m.secondsLeft,
       })),
+    });
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.get('/api/resolvers', async (c) => {
+  try {
+    const force = c.req.query('refresh') === '1';
+    const limit = Math.min(250, Math.max(1, Number(c.req.query('limit') ?? 120)));
+    await warden.ensureResolverReputationLoaded(force);
+    const policy = warden.getResolverPolicyConfig();
+    c.header('Cache-Control', 'no-store');
+    return c.json({
+      policyMode: policy.policyMode,
+      minTrustScore: policy.minTrustScore,
+      wardenAuthority: warden.getWardenPubkey(),
+      resolvers: warden.listResolverReputations(limit),
+      updatedAt: new Date().toISOString(),
     });
   } catch (err) {
     return c.json(
@@ -567,6 +629,31 @@ app.post('/api/positions/claim/confirm', async (c) => {
       action: 'claim',
     });
     return c.json({ ok: true, position });
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.get('/api/oracles/status', async (c) => {
+  try {
+    const status = await warden.getOracleStatus();
+    c.header('Cache-Control', 'no-store');
+    return c.json(status);
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.post('/api/markets/auto-settle', async (c) => {
+  try {
+    const result = await warden.autoSettleExpiredMarkets();
+    return c.json({ ok: true, ...result });
   } catch (err) {
     return c.json(
       { error: err instanceof Error ? err.message : String(err) },
