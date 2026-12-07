@@ -2,6 +2,8 @@ import { SOLANA_ADDRESSES } from './solana.js';
 import type { SupportedSolanaAsset } from './types.js';
 
 export const PROTOCOL_MIN_BET_USD = 0.5;
+export const PROTOCOL_MIN_STAN_USD = 1;
+export const STAN_SEED_FEE_USDC = 0; // Configurable minimum seed fee for spinning up new topic pools (0 for now)
 export const USDC_DECIMALS = 6;
 export const FAUCET_MINT_USDC_AMOUNT = 1_000;
 

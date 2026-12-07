@@ -6,6 +6,7 @@ import {
   Briefcase,
   Coins,
   Flame,
+  HeartHandshake,
   Loader2,
   Menu,
   MessageSquareText,
@@ -29,7 +30,7 @@ import {
 import { isActiveConvictionLifecycle, summarizeConviction } from '@/lib/positions';
 
 interface NavItem {
-  id: 'thesis' | 'doblo' | 'portfolio' | 'agents' | 'rep';
+  id: 'thesis' | 'doblo' | 'stan' | 'portfolio' | 'agents' | 'rep';
   href: string;
   label: string;
   subtitle: string;
@@ -41,6 +42,7 @@ interface NavItem {
 function isNavCurrent(item: NavItem, pathname: string): boolean {
   if (item.id === 'thesis') return pathname === '/';
   if (item.id === 'doblo') return pathname === '/doblo' || pathname.startsWith('/doblo/');
+  if (item.id === 'stan') return pathname === '/stan' || pathname.startsWith('/stan/');
   if (item.id === 'portfolio') {
     return (
       pathname === '/positions' ||
@@ -55,6 +57,9 @@ function isNavCurrent(item: NavItem, pathname: string): boolean {
 function getRouteMeta(pathname: string): { label: string; tint: string } {
   if (pathname === '/doblo' || pathname.startsWith('/doblo/')) {
     return { label: 'Doblo · Single Conviction', tint: 'bg-[var(--bloom-soft)]' };
+  }
+  if (pathname === '/stan' || pathname.startsWith('/stan/')) {
+    return { label: 'Stan · Topic Liquidity', tint: 'bg-[var(--pink-soft)]' };
   }
   if (pathname === '/positions' || pathname.startsWith('/positions/') || pathname === '/portfolio') {
     return { label: 'Portfolio · Live Positions', tint: 'bg-[var(--sky-soft)]' };
@@ -90,6 +95,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     mintTestUsdc,
     theses,
     positions,
+    stanPositions,
     health,
     snapshotError,
   } = useAppState();
@@ -101,6 +107,16 @@ export function AppShell({ children }: { children: ReactNode }) {
       .filter((t) => isActiveConvictionLifecycle(summarizeConviction(t, positions).lifecycle))
       .length;
   }, [positions, theses, walletAddress]);
+
+  const activeStanTopicsCount = useMemo(() => {
+    if (!walletAddress) return 0;
+    const topics = new Set(
+      stanPositions
+        .filter((s) => s.wallet_address === walletAddress && s.status === 'ACTIVE')
+        .map((s) => s.topic.trim().toLowerCase()),
+    );
+    return topics.size;
+  }, [stanPositions, walletAddress]);
 
   const navItems: NavItem[] = useMemo(
     () => [
@@ -117,6 +133,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         label: 'Doblo',
         subtitle: 'Single conviction bet',
         activeBg: 'bg-[var(--bloom)]',
+      },
+      {
+        id: 'stan',
+        href: '/stan',
+        label: 'Stan',
+        subtitle: 'Back topics · Earn fees',
+        activeBg: 'bg-[var(--pink)]',
+        badge: activeStanTopicsCount > 0 ? String(activeStanTopicsCount) : undefined,
       },
       {
         id: 'portfolio',
@@ -142,7 +166,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         activeBg: 'bg-[var(--peach)]',
       },
     ],
-    [health?.ok, openPositionsCount],
+    [activeStanTopicsCount, health?.ok, openPositionsCount],
   );
 
   const renderNavIcon = (id: NavItem['id']) => {
@@ -151,6 +175,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         return <MessageSquareText className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case 'doblo':
         return <Flame className="h-4 w-4 shrink-0" aria-hidden="true" />;
+      case 'stan':
+        return <HeartHandshake className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case 'portfolio':
         return <Briefcase className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case 'rep':
@@ -262,7 +288,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <BrandDuoAvatar className="h-10 w-10 shrink-0 transition-transform group-hover:rotate-[-5deg]" />
           <div className="min-w-0">
             <div className="font-display flex items-center gap-1 text-lg font-extrabold tracking-tight text-[var(--ink)]">
-              <span className="truncate">DoomOrBloom</span>
+              <span className="truncate">Doblo</span>
               <DaisyDoodle className="h-4 w-4 shrink-0" />
             </div>
             <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
@@ -479,7 +505,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               >
                 <BrandDuoAvatar className="h-8 w-8 shrink-0" />
                 <span className="font-display truncate text-base font-extrabold tracking-tight text-[var(--ink)]">
-                  DoomOrBloom
+                  Doblo
                 </span>
               </Link>
 
@@ -627,7 +653,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <footer className="border-t-2 border-[#141414]/15 bg-[var(--bg-canvas)]/70 px-4 py-3.5 text-xs font-semibold text-[var(--ink-muted)] sm:px-6">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2">
-              <span>DoomOrBloom · Conviction Markets</span>
+              <span>Doblo · Conviction Markets</span>
               {health?.ok && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-[#141414]/30 bg-[var(--bloom-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--ink)]">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#16a34a]" />

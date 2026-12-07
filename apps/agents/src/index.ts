@@ -7,6 +7,7 @@ import {
   AGENT_DISPLAY_NAMES,
   PREDICT_DEVNET_FAUCET_URL,
   PROTOCOL_MIN_BET_USD,
+  PROTOCOL_MIN_STAN_USD,
   type ThesisLegBlueprint,
 } from '@doomorbloom/shared';
 import { PublicKey } from '@solana/web3.js';
@@ -15,6 +16,17 @@ import { cors } from 'hono/cors';
 import { z } from 'zod';
 import { runCritic } from './agents/critic.js';
 import { runScout } from './agents/scout.js';
+import {
+  confirmStanClaim,
+  confirmStanDeposit,
+  confirmStanExit,
+  getStanOverview,
+  prepareStanClaim,
+  prepareStanDepositTx,
+  prepareStanExitTx,
+  previewStanTopic,
+  rotateStaleStanPositions,
+} from './agents/stan.js';
 import {
   prepareClaimPositionTx,
   prepareMultiLegTradeTx,
@@ -248,7 +260,7 @@ app.get('/health', async (c) => {
     const devnet = await warden.getDevnetHealth();
     return c.json({
       ok: true,
-      service: 'doomorbloom-agents',
+      service: 'doblo-agents',
       cluster: devnet.cluster,
       slot: devnet.slot,
       pmAmmProgramId: devnet.pmAmmProgramId || null,
@@ -650,6 +662,219 @@ app.get('/api/oracles/status', async (c) => {
   }
 });
 
+const StanPoolCandidateSchema = z.object({
+  marketIdHex: z.string().min(1),
+  marketPda: z.string().nullable(),
+  onchainMarketId: z.number().nullable(),
+  conditionId: z.string().min(1),
+  question: z.string().min(1),
+  sourceType: z.enum(['MIRRORED', 'CUSTOM_PYTH', 'CUSTOM_EVENT']),
+  yesPrice: z.number(),
+  lEff: z.number(),
+  poolValueUsdc: z.number(),
+  allocatedUsdc: z.number(),
+  estimatedNewShares: z.number(),
+  estimatedPoolSharePct: z.number(),
+  estDailyLvrUsdc: z.number(),
+  expiryTs: z.string(),
+  needsCreate: z.boolean(),
+  creatorAuthority: z.string().nullable(),
+});
+
+app.get('/api/stan', async (c) => {
+  try {
+    const wallet = c.req.query('wallet')?.trim();
+    const topic = c.req.query('topic')?.trim();
+    if (wallet) {
+      const check = PubkeySchema.safeParse(wallet);
+      if (!check.success) return c.json({ error: 'Invalid wallet address' }, 400);
+    }
+    const overview = await getStanOverview({
+      warden,
+      walletAddress: wallet || undefined,
+      topic: topic || undefined,
+    });
+    c.header('Cache-Control', 'no-store');
+    return c.json(overview);
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+  }
+});
+
+app.post('/api/stan/preview', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        topic: z.string().trim().min(1).max(120),
+        amountUsd: z.number().finite().min(PROTOCOL_MIN_STAN_USD).max(50_000).default(25),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid preview payload' }, 400);
+    }
+    const preview = await previewStanTopic({
+      warden,
+      topic: parsed.data.topic,
+      amountUsd: parsed.data.amountUsd,
+    });
+    return c.json(preview);
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+  }
+});
+
+app.post('/api/stan/deposit/prepare', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        topic: z.string().trim().min(1).max(120),
+        userAddress: PubkeySchema,
+        amountUsd: z.number().finite().min(PROTOCOL_MIN_STAN_USD).max(50_000),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid Stan deposit payload' }, 400);
+    }
+    const prepared = await prepareStanDepositTx({
+      warden,
+      ...parsed.data,
+    });
+    return c.json(prepared);
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+  }
+});
+
+app.post('/api/stan/deposit/confirm', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        signature: z.string().trim().min(32),
+        userAddress: PubkeySchema,
+        topic: z.string().trim().min(1).max(120),
+        amountUsd: z.number().finite().min(PROTOCOL_MIN_STAN_USD).max(50_000),
+        pools: z.array(StanPoolCandidateSchema).min(1),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid Stan confirm payload' }, 400);
+    }
+    const confirmed = await confirmStanDeposit({
+      warden,
+      ...parsed.data,
+    });
+    return c.json({ ok: true, ...confirmed });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+  }
+});
+
+app.post('/api/stan/claim/prepare', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        topic: z.string().trim().min(1).max(120),
+        userAddress: PubkeySchema,
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid Stan claim payload' }, 400);
+    }
+    const prepared = await prepareStanClaim(parsed.data);
+    return c.json(prepared);
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+  }
+});
+
+app.post('/api/stan/claim/confirm', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        topic: z.string().trim().min(1).max(120),
+        userAddress: PubkeySchema,
+        positionIds: z.array(z.string().uuid()).default([]),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid Stan claim confirm payload' }, 400);
+    }
+    const confirmed = await confirmStanClaim({ warden, ...parsed.data });
+    return c.json({ ok: true, ...confirmed });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+  }
+});
+
+app.post('/api/stan/exit/prepare', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        topic: z.string().trim().min(1).max(120),
+        userAddress: PubkeySchema,
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid Stan exit payload' }, 400);
+    }
+    const prepared = await prepareStanExitTx({ warden, ...parsed.data });
+    return c.json(prepared);
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+  }
+});
+
+app.post('/api/stan/exit/confirm', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        userAddress: PubkeySchema,
+        topic: z.string().trim().min(1).max(120),
+        positionIds: z.array(z.string().uuid()).default([]),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid Stan exit confirm payload' }, 400);
+    }
+    const confirmed = await confirmStanExit({ warden, ...parsed.data });
+    return c.json({ ok: true, ...confirmed });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+  }
+});
+
+app.post('/api/stan/rotate', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        topic: z.string().trim().min(1).max(120).optional(),
+        userAddress: PubkeySchema.optional(),
+        forceAll: z.boolean().optional(),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid rotate payload' }, 400);
+    }
+    const res = await rotateStaleStanPositions({
+      warden,
+      topic: parsed.data.topic,
+      walletAddress: parsed.data.userAddress,
+      forceAll: parsed.data.forceAll,
+    });
+    return c.json({ ok: true, ...res });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+  }
+});
+
 app.post('/api/markets/auto-settle', async (c) => {
   try {
     const result = await warden.autoSettleExpiredMarkets();
@@ -697,7 +922,7 @@ async function start() {
       port,
     },
     (info) => {
-      console.log(`DoomOrBloom Solana agents server listening on http://localhost:${info.port}`);
+      console.log(`Doblo Solana agents server listening on http://localhost:${info.port}`);
     },
   );
 
@@ -711,6 +936,6 @@ async function start() {
 }
 
 start().catch((err) => {
-  console.error('Failed to start DoomOrBloom agents server:', err);
+  console.error('Failed to start Doblo agents server:', err);
   process.exit(1);
 });

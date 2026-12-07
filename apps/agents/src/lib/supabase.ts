@@ -9,6 +9,10 @@ import type {
   PositionStatus,
   ResolverReputationRecord,
   SolMarketRecord,
+  StanFeeEventRecord,
+  StanManagementMode,
+  StanPositionRecord,
+  StanRotationRecord,
   ThesisEntryMode,
   ThesisLegBlueprint,
   ThesisRecord,
@@ -222,8 +226,8 @@ export async function upsertSolMarket(
     .upsert(payload, { onConflict: 'market_id_hex' })
     .select('*')
     .single();
-  if (error && error.message.includes('creator_authority')) {
-    const { creator_authority: _ignored, ...legacyPayload } = payload;
+  if (error && (error.message.includes('creator_authority') || error.message.includes('topic'))) {
+    const { creator_authority: _ignoredAuth, topic: _ignoredTopic, ...legacyPayload } = payload;
     ({ data, error } = await sb
       .from('sol_markets')
       .upsert(legacyPayload, { onConflict: 'market_id_hex' })
@@ -357,4 +361,419 @@ export async function getRecentAgentLogs(limit = 20): Promise<AgentLogRecord[]> 
     .limit(limit);
   if (error) throw new Error(`Supabase getRecentAgentLogs error: ${error.message}`);
   return (data ?? []) as AgentLogRecord[];
+}
+
+function isMissingStanTableError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    (lower.includes('sol_stan_positions') ||
+      lower.includes('sol_stan_fee_events') ||
+      lower.includes('sol_stan_rotations')) &&
+    (lower.includes('does not exist') ||
+      lower.includes('schema cache') ||
+      lower.includes('pgrst205') ||
+      lower.includes('42p01'))
+  );
+}
+
+export async function tagSolMarketTopic(marketPda: string, topic: string): Promise<void> {
+  const cleanTopic = topic.trim();
+  if (!cleanTopic) return;
+  const sb = getSupabaseClient();
+  const { error } = await sb
+    .from('sol_markets')
+    .update({ topic: cleanTopic, updated_at: new Date().toISOString() })
+    .eq('market_pda', cleanId(marketPda))
+    .is('topic', null);
+  if (error && !error.message.toLowerCase().includes('topic')) {
+    console.warn('Supabase tagSolMarketTopic warning:', error.message);
+  }
+}
+
+export async function getSolMarketsByTopic(topic: string): Promise<SolMarketRecord[]> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('sol_markets')
+    .select('*')
+    .eq('status', 'OPEN')
+    .order('updated_at', { ascending: false })
+    .limit(200);
+  if (error) throw new Error(`Supabase getSolMarketsByTopic error: ${error.message}`);
+  const rows = (data ?? []) as SolMarketRecord[];
+  const q = topic.trim().toLowerCase();
+  if (!q) return rows;
+  const tokens = q.split(/\s+/).filter((t) => t.length >= 2);
+  return rows.filter((r) => {
+    if (r.topic && r.topic.trim().toLowerCase() === q) return true;
+    const hay = `${r.topic ?? ''} ${r.question}`.toLowerCase();
+    return hay.includes(q) || (tokens.length > 0 && tokens.every((t) => hay.includes(t)));
+  });
+}
+
+export async function getActiveStanPositions(opts?: {
+  walletAddress?: string;
+  topic?: string;
+  marketPda?: string;
+}): Promise<StanPositionRecord[]> {
+  const sb = getSupabaseClient();
+  let query = sb
+    .from('sol_stan_positions')
+    .select('*')
+    .eq('status', 'ACTIVE')
+    .order('created_at', { ascending: false });
+
+  if (opts?.walletAddress) query = query.eq('wallet_address', cleanId(opts.walletAddress));
+  if (opts?.topic) query = query.ilike('topic', opts.topic.trim());
+  if (opts?.marketPda) query = query.eq('market_pda', cleanId(opts.marketPda));
+
+  const { data, error } = await query.limit(400);
+  if (error) {
+    if (isMissingStanTableError(error.message)) return [];
+    throw new Error(`Supabase getActiveStanPositions error: ${error.message}`);
+  }
+  return (data ?? []) as StanPositionRecord[];
+}
+
+export async function getStanPositionsByWallet(walletAddress: string): Promise<StanPositionRecord[]> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('sol_stan_positions')
+    .select('*')
+    .eq('wallet_address', cleanId(walletAddress))
+    .order('updated_at', { ascending: false })
+    .limit(200);
+  if (error) {
+    if (isMissingStanTableError(error.message)) return [];
+    throw new Error(`Supabase getStanPositionsByWallet error: ${error.message}`);
+  }
+  return (data ?? []) as StanPositionRecord[];
+}
+
+export async function upsertStanPosition(input: {
+  wallet_address: string;
+  topic: string;
+  market_id_hex: string;
+  market_pda: string;
+  question: string;
+  lp_pda: string;
+  lp_shares: number;
+  share_mode?: 'absolute' | 'increment';
+  added_deposited_usdc: number;
+  is_seeder: boolean;
+  management_mode?: StanManagementMode;
+  lp_owner_address?: string;
+  rotated_from_id?: string | null;
+  rotation_count?: number;
+  carry_accrued_fee_usdc?: number;
+  carry_claimed_fee_usdc?: number;
+  deposit_tx_sig: string;
+}): Promise<StanPositionRecord> {
+  const sb = getSupabaseClient();
+  const nowIso = new Date().toISOString();
+  const mode: StanManagementMode = input.management_mode ?? 'autopilot';
+
+  const { data: existing, error: fetchErr } = await sb
+    .from('sol_stan_positions')
+    .select('*')
+    .eq('wallet_address', cleanId(input.wallet_address))
+    .eq('market_pda', cleanId(input.market_pda))
+    .eq('status', 'ACTIVE')
+    .maybeSingle();
+
+  if (fetchErr) {
+    if (isMissingStanTableError(fetchErr.message)) {
+      throw new Error('Stan tables missing in Supabase. Run 20261207_stan_topic_lp.sql and 20261207_stan_autorotate.sql first.');
+    }
+    throw new Error(`Supabase upsertStanPosition fetch error: ${fetchErr.message}`);
+  }
+
+  if (existing) {
+    const prev = existing as StanPositionRecord;
+    const nextShares =
+      input.share_mode === 'increment'
+        ? Number(prev.lp_shares) + Math.max(0, input.lp_shares)
+        : input.lp_shares > 0
+          ? input.lp_shares
+          : Number(prev.lp_shares);
+
+    const { data, error } = await sb
+      .from('sol_stan_positions')
+      .update({
+        topic: input.topic.trim(),
+        lp_pda: cleanId(input.lp_pda),
+        lp_shares: nextShares,
+        deposited_usdc: Number((Number(prev.deposited_usdc) + input.added_deposited_usdc).toFixed(6)),
+        accrued_fee_usdc: Number(
+          (Number(prev.accrued_fee_usdc) + (input.carry_accrued_fee_usdc ?? 0)).toFixed(6),
+        ),
+        claimed_fee_usdc: Number(
+          (Number(prev.claimed_fee_usdc) + (input.carry_claimed_fee_usdc ?? 0)).toFixed(6),
+        ),
+        is_seeder: prev.is_seeder || input.is_seeder,
+        management_mode: mode,
+        lp_owner_address: input.lp_owner_address ?? prev.lp_owner_address ?? cleanId(input.wallet_address),
+        rotation_count: Math.max(prev.rotation_count ?? 0, input.rotation_count ?? 0),
+        deposit_tx_sig: cleanId(input.deposit_tx_sig),
+        updated_at: nowIso,
+      })
+      .eq('id', prev.id)
+      .select('*')
+      .single();
+    if (error) throw new Error(`Supabase upsertStanPosition update error: ${error.message}`);
+    return data as StanPositionRecord;
+  }
+
+  const basePayload = {
+    wallet_address: cleanId(input.wallet_address),
+    topic: input.topic.trim(),
+    market_id_hex: cleanId(input.market_id_hex),
+    market_pda: cleanId(input.market_pda),
+    question: input.question,
+    lp_pda: cleanId(input.lp_pda),
+    lp_shares: input.lp_shares,
+    deposited_usdc: Number(input.added_deposited_usdc.toFixed(6)),
+    accrued_fee_usdc: Number((input.carry_accrued_fee_usdc ?? 0).toFixed(6)),
+    claimed_fee_usdc: Number((input.carry_claimed_fee_usdc ?? 0).toFixed(6)),
+    is_seeder: input.is_seeder,
+    management_mode: mode,
+    lp_owner_address: input.lp_owner_address ?? cleanId(input.wallet_address),
+    rotated_from_id: input.rotated_from_id ?? null,
+    rotation_count: input.rotation_count ?? 0,
+    status: 'ACTIVE',
+    deposit_tx_sig: cleanId(input.deposit_tx_sig),
+    updated_at: nowIso,
+  };
+
+  let { data, error } = await sb
+    .from('sol_stan_positions')
+    .insert(basePayload)
+    .select('*')
+    .single();
+  if (error && error.message.includes('management_mode')) {
+    const {
+      management_mode: _m,
+      lp_owner_address: _o,
+      rotated_from_id: _r,
+      rotation_count: _c,
+      ...legacyPayload
+    } = basePayload;
+    ({ data, error } = await sb
+      .from('sol_stan_positions')
+      .insert(legacyPayload)
+      .select('*')
+      .single());
+  }
+  if (error) throw new Error(`Supabase upsertStanPosition insert error: ${error.message}`);
+  return data as StanPositionRecord;
+}
+
+export async function markStanPositionRotatedOut(params: {
+  positionId: string;
+  txSig: string;
+  rotatedUsdc: number;
+}): Promise<void> {
+  const sb = getSupabaseClient();
+  const { error } = await sb
+    .from('sol_stan_positions')
+    .update({
+      status: 'ROTATED',
+      lp_shares: 0,
+      accrued_fee_usdc: 0,
+      claimed_fee_usdc: 0,
+      exit_tx_sig: cleanId(params.txSig),
+      exited_usdc: Number(params.rotatedUsdc.toFixed(6)),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', params.positionId);
+  if (error) throw new Error(`Supabase markStanPositionRotatedOut error: ${error.message}`);
+}
+
+export async function insertStanRotation(input: {
+  wallet_address: string;
+  topic: string;
+  from_market_pda: string;
+  from_question: string;
+  to_market_pda: string;
+  to_question: string;
+  rotated_usdc: number;
+  reason: string;
+  tx_sig: string | null;
+}): Promise<StanRotationRecord | null> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('sol_stan_rotations')
+    .insert({
+      wallet_address: cleanId(input.wallet_address),
+      topic: input.topic.trim(),
+      from_market_pda: cleanId(input.from_market_pda),
+      from_question: input.from_question,
+      to_market_pda: cleanId(input.to_market_pda),
+      to_question: input.to_question,
+      rotated_usdc: Number(input.rotated_usdc.toFixed(6)),
+      reason: input.reason,
+      tx_sig: input.tx_sig ? cleanId(input.tx_sig) : null,
+    })
+    .select('*')
+    .single();
+  if (error) {
+    if (isMissingStanTableError(error.message)) return null;
+    console.warn('Supabase insertStanRotation warning:', error.message);
+    return null;
+  }
+  return data as StanRotationRecord;
+}
+
+export async function getRecentStanRotations(limit = 30): Promise<StanRotationRecord[]> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('sol_stan_rotations')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) {
+    if (isMissingStanTableError(error.message)) return [];
+    throw new Error(`Supabase getRecentStanRotations error: ${error.message}`);
+  }
+  return (data ?? []) as StanRotationRecord[];
+}
+
+export async function recordStanFeeDistribution(params: {
+  marketPda: string;
+  marketIdHex: string;
+  topic?: string | null;
+  tradeTxSig: string;
+  tradeAction: string;
+  swapVolumeUsdc: number;
+  creatorFeeUsdc: number;
+}): Promise<{ distributedUsdc: number; stanCount: number }> {
+  if (params.creatorFeeUsdc <= 0) return { distributedUsdc: 0, stanCount: 0 };
+  const sb = getSupabaseClient();
+
+  const stans = await getActiveStanPositions({ marketPda: params.marketPda });
+  const totalShares = stans.reduce((acc, s) => acc + Math.max(0, Number(s.lp_shares)), 0);
+
+  let distributed = 0;
+  if (stans.length > 0 && totalShares > 0) {
+    const nowIso = new Date().toISOString();
+    await Promise.all(
+      stans.map(async (stan) => {
+        const share = Math.max(0, Number(stan.lp_shares));
+        if (share <= 0) return;
+        const delta = Number(((params.creatorFeeUsdc * share) / totalShares).toFixed(6));
+        if (delta <= 0) return;
+        distributed += delta;
+        const nextAccrued = Number((Number(stan.accrued_fee_usdc) + delta).toFixed(6));
+        await sb
+          .from('sol_stan_positions')
+          .update({ accrued_fee_usdc: nextAccrued, updated_at: nowIso })
+          .eq('id', stan.id);
+      }),
+    );
+  }
+
+  const { error: eventErr } = await sb.from('sol_stan_fee_events').insert({
+    market_pda: cleanId(params.marketPda),
+    market_id_hex: cleanId(params.marketIdHex),
+    topic: params.topic ?? stans[0]?.topic ?? null,
+    trade_tx_sig: cleanId(params.tradeTxSig),
+    trade_action: params.tradeAction,
+    swap_volume_usdc: Number(params.swapVolumeUsdc.toFixed(6)),
+    creator_fee_usdc: Number(params.creatorFeeUsdc.toFixed(6)),
+    distributed_to_stans_usdc: Number(distributed.toFixed(6)),
+    stan_count: stans.length,
+  });
+
+  if (eventErr && !isMissingStanTableError(eventErr.message)) {
+    console.warn('Supabase recordStanFeeDistribution warning:', eventErr.message);
+  }
+
+  return { distributedUsdc: Number(distributed.toFixed(6)), stanCount: stans.length };
+}
+
+export async function markStanFeesClaimed(
+  positionIds: string[],
+  claimTxSig: string,
+): Promise<StanPositionRecord[]> {
+  if (positionIds.length === 0) return [];
+  const sb = getSupabaseClient();
+  const { data: rows, error: fetchErr } = await sb
+    .from('sol_stan_positions')
+    .select('*')
+    .in('id', positionIds);
+  if (fetchErr) throw new Error(`Supabase markStanFeesClaimed fetch error: ${fetchErr.message}`);
+
+  const nowIso = new Date().toISOString();
+  const updated: StanPositionRecord[] = [];
+  for (const row of (rows ?? []) as StanPositionRecord[]) {
+    const { data, error } = await sb
+      .from('sol_stan_positions')
+      .update({
+        claimed_fee_usdc: Number(row.accrued_fee_usdc),
+        claim_tx_sig: cleanId(claimTxSig),
+        updated_at: nowIso,
+      })
+      .eq('id', row.id)
+      .select('*')
+      .single();
+    if (error) throw new Error(`Supabase markStanFeesClaimed update error: ${error.message}`);
+    updated.push(data as StanPositionRecord);
+  }
+  return updated;
+}
+
+export async function markStanPositionsExited(params: {
+  positionIds: string[];
+  exitTxSig: string;
+  totalExitedUsdc: number;
+  feeTxSig?: string | null;
+}): Promise<StanPositionRecord[]> {
+  if (params.positionIds.length === 0) return [];
+  const sb = getSupabaseClient();
+  const { data: rows, error: fetchErr } = await sb
+    .from('sol_stan_positions')
+    .select('*')
+    .in('id', params.positionIds);
+  if (fetchErr) throw new Error(`Supabase markStanPositionsExited fetch error: ${fetchErr.message}`);
+
+  const list = (rows ?? []) as StanPositionRecord[];
+  const totalDeposited = list.reduce((acc, r) => acc + Math.max(0, Number(r.deposited_usdc)), 0);
+  const nowIso = new Date().toISOString();
+  const updated: StanPositionRecord[] = [];
+
+  for (const row of list) {
+    const weight =
+      totalDeposited > 0 ? Math.max(0, Number(row.deposited_usdc)) / totalDeposited : 1 / Math.max(1, list.length);
+    const shareExited = Number((params.totalExitedUsdc * weight).toFixed(6));
+    const { data, error } = await sb
+      .from('sol_stan_positions')
+      .update({
+        status: 'EXITED',
+        lp_shares: 0,
+        claimed_fee_usdc: Number(row.accrued_fee_usdc),
+        claim_tx_sig: params.feeTxSig ? cleanId(params.feeTxSig) : row.claim_tx_sig,
+        exit_tx_sig: cleanId(params.exitTxSig),
+        exited_usdc: shareExited,
+        updated_at: nowIso,
+      })
+      .eq('id', row.id)
+      .select('*')
+      .single();
+    if (error) throw new Error(`Supabase markStanPositionsExited update error: ${error.message}`);
+    updated.push(data as StanPositionRecord);
+  }
+  return updated;
+}
+
+export async function getRecentStanFeeEvents(limit = 40): Promise<StanFeeEventRecord[]> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('sol_stan_fee_events')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) {
+    if (isMissingStanTableError(error.message)) return [];
+    throw new Error(`Supabase getRecentStanFeeEvents error: ${error.message}`);
+  }
+  return (data ?? []) as StanFeeEventRecord[];
 }

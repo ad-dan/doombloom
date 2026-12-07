@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 
 const DEFAULT_SITE_URL = 'https://doblo.vercel.app';
 
-export const SITE_NAME = 'DoomOrBloom';
+export const SITE_NAME = 'Doblo';
 export const SITE_TAGLINE = 'Conviction Markets on Solana';
 export const DEFAULT_TITLE = `${SITE_NAME} | ${SITE_TAGLINE}`;
 export const DEFAULT_DESCRIPTION =
@@ -13,11 +13,11 @@ export const DEFAULT_OG_IMAGE = {
   width: 1200,
   height: 630,
   type: 'image/png',
-  alt: 'DoomOrBloom — Conviction Markets on Solana Devnet powered by four autonomous AI agents and Paradigm pm-AMM.',
+  alt: 'Doblo — Conviction Markets on Solana Devnet powered by four autonomous AI agents and Paradigm pm-AMM.',
 };
 
 export const SITE_KEYWORDS = [
-  'DoomOrBloom',
+  'Doblo',
   'Solana',
   'conviction markets',
   'prediction markets',

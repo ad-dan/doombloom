@@ -52,8 +52,8 @@ function getOpenAiClient(): OpenAI {
       ? {
           defaultHeaders: {
             'HTTP-Referer':
-              process.env.OPENROUTER_REFERER?.trim() || 'https://doomorbloom.vercel.app',
-            'X-Title': process.env.OPENROUTER_TITLE?.trim() || 'DoomOrBloom',
+              process.env.OPENROUTER_REFERER?.trim() || 'https://doblo.vercel.app',
+            'X-Title': process.env.OPENROUTER_TITLE?.trim() || 'Doblo',
           },
         }
       : {}),

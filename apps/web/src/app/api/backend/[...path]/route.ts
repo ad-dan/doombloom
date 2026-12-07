@@ -9,6 +9,7 @@ const ALLOWED_GET_PATTERNS = [
   /^api\/markets$/,
   /^api\/resolvers$/,
   /^api\/oracles\/status$/,
+  /^api\/stan$/,
 ];
 
 const ALLOWED_POST_PATTERNS = [
@@ -21,6 +22,14 @@ const ALLOWED_POST_PATTERNS = [
   /^api\/positions\/sell\/confirm$/,
   /^api\/positions\/claim\/prepare$/,
   /^api\/positions\/claim\/confirm$/,
+  /^api\/stan\/preview$/,
+  /^api\/stan\/deposit\/prepare$/,
+  /^api\/stan\/deposit\/confirm$/,
+  /^api\/stan\/claim\/prepare$/,
+  /^api\/stan\/claim\/confirm$/,
+  /^api\/stan\/exit\/prepare$/,
+  /^api\/stan\/exit\/confirm$/,
+  /^api\/stan\/rotate$/,
   /^api\/markets\/auto-settle$/,
   /^api\/markets\/[1-9A-HJ-NP-Za-km-z0-9a-fA-F:-]+\/settle$/,
 ];

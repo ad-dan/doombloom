@@ -8,6 +8,7 @@ import type {
   ResolverReputationRecord,
   ResolversFeedResponse,
   SolMarketRecord,
+  StanPositionRecord,
   ThesisRecord,
   TopicsFeedResponse,
 } from '@doomorbloom/shared';
@@ -83,6 +84,8 @@ interface AppContextValue {
   marketsByKey: Map<string, SolMarketRecord>;
   resolvers: ResolverReputationRecord[];
   resolversByAuthority: Map<string, ResolverReputationRecord>;
+  stanPositions: StanPositionRecord[];
+  stanStatsByTopic: Map<string, { stanCount: number; totalDepositedUsdc: number; totalFeesUsdc: number }>;
   resolverPolicy: { policyMode: ResolverPolicyMode; minTrustScore: number };
   refreshResolvers: (force?: boolean) => Promise<void>;
   logs: AgentLogRecord[];
@@ -131,6 +134,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [positions, setPositions] = useState<PositionRecord[]>([]);
   const [markets, setMarkets] = useState<SolMarketRecord[]>([]);
   const [resolvers, setResolvers] = useState<ResolverReputationRecord[]>([]);
+  const [stanPositions, setStanPositions] = useState<StanPositionRecord[]>([]);
   const [resolverPolicy, setResolverPolicy] = useState<{
     policyMode: ResolverPolicyMode;
     minTrustScore: number;
@@ -248,6 +252,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       if (snap.resolvers.length > 0) {
         setResolvers(snap.resolvers);
       }
+      setStanPositions(snap.stanPositions);
       setLogs(snap.logs);
       setSnapshotError(null);
       setSelectedThesisId((prev) => {
@@ -363,6 +368,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           return next;
         });
       },
+      onStanPositionChange: (record) => {
+        setStanPositions((prev) => {
+          if (record.status !== 'ACTIVE') {
+            return prev.filter((item) => item.id !== record.id);
+          }
+          const idx = prev.findIndex((item) => item.id === record.id);
+          if (idx === -1) return [record, ...prev];
+          const next = [...prev];
+          next[idx] = record;
+          return next;
+        });
+      },
       onAgentLogInsert: (record) => {
         setLogs((prev) => {
           if (prev.some((item) => item.id === record.id)) return prev;
@@ -434,6 +451,28 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     return map;
   }, [resolvers]);
 
+  const stanStatsByTopic = useMemo(() => {
+    const walletsByTopic = new Map<string, Set<string>>();
+    const map = new Map<string, { stanCount: number; totalDepositedUsdc: number; totalFeesUsdc: number }>();
+    for (const s of stanPositions) {
+      if (s.status !== 'ACTIVE') continue;
+      const key = s.topic.trim().toLowerCase();
+      if (!key) continue;
+      let wallets = walletsByTopic.get(key);
+      if (!wallets) {
+        wallets = new Set<string>();
+        walletsByTopic.set(key, wallets);
+      }
+      wallets.add(s.wallet_address);
+      const curr = map.get(key) ?? { stanCount: 0, totalDepositedUsdc: 0, totalFeesUsdc: 0 };
+      curr.stanCount = wallets.size;
+      curr.totalDepositedUsdc += Number(s.deposited_usdc ?? 0);
+      curr.totalFeesUsdc += Number(s.accrued_fee_usdc ?? 0);
+      map.set(key, curr);
+    }
+    return map;
+  }, [stanPositions]);
+
   useEffect(() => {
     void refreshSnapshot();
   }, [walletAddress, refreshSnapshot]);
@@ -474,6 +513,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       marketsByKey,
       resolvers,
       resolversByAuthority,
+      stanPositions,
+      stanStatsByTopic,
       resolverPolicy,
       refreshResolvers,
       logs,
@@ -514,6 +555,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       marketsByKey,
       resolvers,
       resolversByAuthority,
+      stanPositions,
+      stanStatsByTopic,
       resolverPolicy,
       refreshResolvers,
       logs,

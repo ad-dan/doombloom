@@ -20,7 +20,14 @@ import {
   getPmAmmProgramId,
   getTestUsdcMint,
 } from '@doomorbloom/shared';
-import { AddressLookupTableAccount, Keypair, PublicKey } from '@solana/web3.js';
+import { AddressLookupTableAccount, Keypair, PublicKey, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
+import {
+  ASSOCIATED_TOKEN_PROGRAM_ID,
+  TOKEN_PROGRAM_ID,
+  createAssociatedTokenAccountIdempotentInstruction,
+  createTransferInstruction,
+  getAssociatedTokenAddressSync,
+} from '@solana/spl-token';
 import { fetchJupiterPredictMarketQuote, isJupiterPredictConfigured } from '../lib/jupiter-predict.js';
 import { fetchKalshiMarketQuote } from '../lib/kalshi.js';
 import {
@@ -56,6 +63,8 @@ import {
   getSupabaseClient,
   getThesisById,
   insertPositions,
+  recordStanFeeDistribution,
+  tagSolMarketTopic,
   updatePositionPrice,
   updateSolMarketStatus,
   updateThesis,
@@ -63,6 +72,7 @@ import {
   upsertSolMarket,
   upsertThesis,
 } from '../lib/supabase.js';
+import { rotateStaleStanPositions } from './stan.js';
 import {
   computeResolverReputations,
   evaluateAuthorityTrust,
@@ -140,6 +150,10 @@ export class WardenService {
 
   getWardenPubkey(): string {
     return this.wardenKeypair?.publicKey.toBase58() || SOLANA_ADDRESSES.actors.warden;
+  }
+
+  getWardenKeypair(): Keypair | null {
+    return this.wardenKeypair;
   }
 
   async getWardenBalances(): Promise<{ sol: number; usdc: number; usdcRaw: bigint }> {
@@ -329,6 +343,8 @@ export class WardenService {
   async ensurePoolsForLegs(params: {
     legs: ThesisLegBlueprint[];
     thesisId?: string | null;
+    topic?: string | null;
+    seedZeroLiquidity?: boolean;
   }): Promise<EnsuredPoolLeg[]> {
     const results: EnsuredPoolLeg[] = [];
     const activeDevnet = await this.getActiveDevnetMarkets().catch(() => [] as DevnetPmAmmMarket[]);
@@ -406,9 +422,13 @@ export class WardenService {
               pyth_feed_id: leg.pythFeedId ?? dbRow?.pyth_feed_id ?? null,
               target_price: leg.targetPrice ?? dbRow?.target_price ?? null,
               creator_authority: decoded.creatorAuthority,
+              topic: params.topic ?? dbRow?.topic ?? null,
               status: 'OPEN',
               init_tx_sig: dbRow?.init_tx_sig ?? null,
             });
+            if (params.topic) {
+              await tagSolMarketTopic(decoded.marketPda, params.topic);
+            }
 
             results.push({
               blueprint: {
@@ -454,7 +474,7 @@ export class WardenService {
       const initialYesProb = leg.side === 'YES' ? clampedEntry : 1 - clampedEntry;
       const initialPriceBps = Math.max(500, Math.min(9500, Math.round(initialYesProb * 10_000)));
 
-      const canSeedWithWarden = bal.usdc >= DEFAULT_SEED_USDC;
+      const canSeedWithWarden = !params.seedZeroLiquidity && bal.usdc >= DEFAULT_SEED_USDC;
       const created = await this.wardenClient.send.createMarket({
         name: truncateMarketName64(leg.question),
         durationSecs,
@@ -496,6 +516,7 @@ export class WardenService {
         pyth_feed_id: leg.pythFeedId ?? null,
         target_price: leg.targetPrice ?? null,
         creator_authority: decoded.creatorAuthority,
+        topic: params.topic ?? null,
         status: 'OPEN',
         init_tx_sig: created.signature,
       });
@@ -743,9 +764,42 @@ export class WardenService {
               yes_price: decoded.yesPrice,
               reserve_yes: decoded.reserveYes,
               reserve_no: decoded.reserveNo,
+              liquidity_l0: decoded.lZero,
               updated_at: new Date().toISOString(),
             })
             .eq('market_pda', decoded.marketPda);
+        }
+
+        const wardenKey = this.getWardenPubkey();
+        const effectiveCreator =
+          fresh?.authority.toBase58() ?? q.creatorAuthority ?? null;
+        if (effectiveCreator === wardenKey && q.feeUsdc > 0) {
+          const creatorFeeUsdc = Number((q.feeUsdc * 0.5).toFixed(6));
+          const dist = await recordStanFeeDistribution({
+            marketPda: q.marketPda,
+            marketIdHex: q.marketIdHex,
+            topic: targetThesis.topic,
+            tradeTxSig: params.signature,
+            tradeAction: params.action,
+            swapVolumeUsdc: q.collateralUsdc,
+            creatorFeeUsdc,
+          }).catch(() => ({ distributedUsdc: 0, stanCount: 0 }));
+
+          if (dist.distributedUsdc > 0) {
+            await appendAgentLog({
+              thesisId: targetThesis.id,
+              agentRole: 'warden',
+              eventType: 'stan_fee',
+              message: `Boomer routed ${dist.distributedUsdc.toFixed(4)} mUSDC creator swap fees to ${dist.stanCount} ${targetThesis.topic} Stan LP(s).`,
+              txHash: params.signature,
+              metadata: {
+                marketPda: q.marketPda,
+                topic: targetThesis.topic,
+                distributedUsdc: dist.distributedUsdc,
+                stanCount: dist.stanCount,
+              },
+            });
+          }
         }
 
         return {
@@ -855,7 +909,96 @@ export class WardenService {
       metadata: { positionId: pos.id, payoutUsdc: payout, action: params.action },
     });
 
+    if (params.action === 'sell' && pos.market_pda && payout > 0) {
+      const { data: mktRow } = await sb
+        .from('sol_markets')
+        .select('creator_authority, market_id_hex, topic')
+        .eq('market_pda', pos.market_pda)
+        .maybeSingle();
+      const creatorAuth = (mktRow as { creator_authority?: string | null } | null)?.creator_authority;
+      if (creatorAuth === this.getWardenPubkey()) {
+        const grossUsdc = payout / 0.98;
+        const creatorFeeUsdc = Number((grossUsdc * 0.01).toFixed(6));
+        await recordStanFeeDistribution({
+          marketPda: pos.market_pda,
+          marketIdHex: pos.market_id_hex || pos.market_slug,
+          topic: (mktRow as { topic?: string | null } | null)?.topic ?? null,
+          tradeTxSig: params.signature,
+          tradeAction: 'SELL',
+          swapVolumeUsdc: grossUsdc,
+          creatorFeeUsdc,
+        }).catch(() => undefined);
+      }
+    }
+
     return data as PositionRecord;
+  }
+
+  /**
+   * Transfers accrued mUSDC creator-fee rebates from Boomer (Warden) to a Stan LP wallet.
+   */
+  async transferWardenUsdcToUser(userPubkey: PublicKey, amountUsdc: number): Promise<string | null> {
+    const micro = Math.floor(amountUsdc * 1_000_000);
+    if (micro <= 0) return null;
+    if (!this.wardenKeypair) {
+      throw new Error('Warden keypair not configured to distribute mUSDC Stan fees.');
+    }
+    const bal = await this.getWardenBalances();
+    if (bal.usdc < amountUsdc) {
+      throw new Error(
+        `Boomer fee vault balance (${bal.usdc.toFixed(2)} mUSDC) is below ${amountUsdc.toFixed(2)} mUSDC.`,
+      );
+    }
+
+    const mint = this.readClient.collateralMint;
+    const wardenAta = getAssociatedTokenAddressSync(
+      mint,
+      this.wardenKeypair.publicKey,
+      false,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID,
+    );
+    const userAta = getAssociatedTokenAddressSync(
+      mint,
+      userPubkey,
+      false,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID,
+    );
+
+    const instructions = [
+      createAssociatedTokenAccountIdempotentInstruction(
+        this.wardenKeypair.publicKey,
+        userAta,
+        userPubkey,
+        mint,
+        TOKEN_PROGRAM_ID,
+        ASSOCIATED_TOKEN_PROGRAM_ID,
+      ),
+      createTransferInstruction(
+        wardenAta,
+        userAta,
+        this.wardenKeypair.publicKey,
+        BigInt(micro),
+        [],
+        TOKEN_PROGRAM_ID,
+      ),
+    ];
+
+    const { blockhash, lastValidBlockHeight } = await this.connection.getLatestBlockhash('confirmed');
+    const msg = new TransactionMessage({
+      payerKey: this.wardenKeypair.publicKey,
+      recentBlockhash: blockhash,
+      instructions,
+    }).compileToV0Message();
+    const tx = new VersionedTransaction(msg);
+    tx.sign([this.wardenKeypair]);
+    const sig = await this.connection.sendRawTransaction(tx.serialize(), { skipPreflight: false });
+    await this.connection.confirmTransaction(
+      { signature: sig, blockhash, lastValidBlockHeight },
+      'confirmed',
+    );
+    return sig;
   }
 
   /**
@@ -1221,9 +1364,11 @@ export class WardenService {
       void this.syncOpenPositions().catch((err) => {
         console.error('Periodic position sync error:', err);
       });
-      void this.autoSettleExpiredMarkets().catch((err) => {
-        console.error('Periodic oracle auto-settlement error:', err);
-      });
+      void this.autoSettleExpiredMarkets()
+        .then(() => rotateStaleStanPositions({ warden: this }))
+        .catch((err) => {
+          console.error('Periodic oracle auto-settlement / Stan rotation error:', err);
+        });
     }, POSITION_SYNC_INTERVAL_MS);
   }
 

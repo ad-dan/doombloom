@@ -43,6 +43,11 @@ const EVENT_LABELS: Record<AgentEventType, string> = {
   pm_amm_swap: 'PM-AMM SWAP',
   pm_amm_sell: 'PM-AMM SELL',
   pm_amm_claim: 'PM-AMM CLAIM',
+  stan_deposit: 'STAN LP',
+  stan_claim: 'STAN CLAIM',
+  stan_exit: 'STAN EXIT',
+  stan_fee: 'STAN FEE',
+  stan_rotate: 'STAN ROTATE',
   faucet_mint: 'FAUCET MINT',
   settlement: 'SETTLEMENT',
 };
@@ -57,6 +62,11 @@ function EventIcon({ type }: { type: AgentEventType }) {
     case 'pm_amm_swap':
     case 'pm_amm_sell':
     case 'pm_amm_claim':
+    case 'stan_deposit':
+    case 'stan_claim':
+    case 'stan_exit':
+    case 'stan_fee':
+    case 'stan_rotate':
     case 'faucet_mint':
       return <Coins className="h-3.5 w-3.5" aria-hidden="true" />;
     case 'llm_mapping':

@@ -10,6 +10,7 @@ import type {
 import {
   ArrowUpRight,
   Flame,
+  HeartHandshake,
   Loader2,
   MessageSquareText,
   Search,
@@ -17,6 +18,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useAppState } from '@/components/AppContext';
 import { AgentAvatar, BloomMascot, DoomMascot } from '@/components/Mascots';
@@ -80,6 +82,7 @@ export function SocialConvictionFeed({
     positions,
     marketsByKey,
     resolversByAuthority,
+    stanStatsByTopic,
     selectedThesisId,
     setSelectedThesisId,
     isLoadingSnapshot,
@@ -326,6 +329,7 @@ export function SocialConvictionFeed({
             const apeLoading = loadingActionKey === `${thesis.id}:APE`;
             const fadeLoading = loadingActionKey === `${thesis.id}:FADE`;
             const cardError = actionErrorByThesis[thesis.id];
+            const topicStan = stanStatsByTopic.get(thesis.topic.trim().toLowerCase());
 
             return (
               <li key={thesis.id}>
@@ -375,8 +379,26 @@ export function SocialConvictionFeed({
                   {/* Thesis Text & Basket Legs */}
                   <div className="flex flex-1 flex-col gap-3 p-4">
                     <div>
-                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                        {thesis.topic}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                          {thesis.topic}
+                        </span>
+                        <Link
+                          href={`/stan?topic=${encodeURIComponent(thesis.topic)}`}
+                          className={`inline-flex items-center gap-1 rounded-full border border-[#141414] px-2 py-0.5 text-[10px] font-extrabold transition-colors ${
+                            topicStan && topicStan.stanCount > 0
+                              ? 'bg-[var(--pink-soft)] hover:bg-[var(--pink)]'
+                              : 'bg-[var(--surface-muted)] hover:bg-[var(--pink-soft)]'
+                          }`}
+                          title={`Stan ${thesis.topic} pm-AMM pools to earn 1% fees`}
+                        >
+                          <HeartHandshake className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          {topicStan && topicStan.stanCount > 0
+                            ? `${topicStan.stanCount} Stan${topicStan.stanCount === 1 ? '' : 's'} · ${formatUsd(
+                                topicStan.totalDepositedUsdc,
+                              )} LP`
+                            : 'Stan topic (earn 1%)'}
+                        </Link>
                       </div>
                       {thesis.raw_text ? (
                         <p className="mt-1 flex items-start gap-1.5 text-sm font-bold leading-snug">

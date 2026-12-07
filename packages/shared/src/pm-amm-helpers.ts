@@ -7,8 +7,16 @@
  * reproduces the on-chain swap math with the 2% USDC-leg fee included.
  */
 import type { PublicKey } from '@solana/web3.js';
-import type { MarketAccount, PmAmmClient, SwapDirection } from '@pm-amm/sdk';
-import { capitalPhi, i80f48ToNumber, phi } from '@pm-amm/sdk/math';
+import type { LpPositionAccount, MarketAccount, PmAmmClient, SwapDirection } from '@pm-amm/sdk';
+import {
+  capitalPhi,
+  expectedDailyLvr,
+  i80f48ToNumber,
+  lpPositionPnl,
+  phi,
+  poolValue,
+  simulateLpDeposit,
+} from '@pm-amm/sdk/math';
 
 const FEE_BPS = 200; // 2% on the USDC leg; YES<->NO is free
 const Z_CLAMP = 5.9; // the program clamps the sell-side z to +/- 5.9
@@ -141,3 +149,25 @@ export async function fetchMarkets(
   };
   return ns.market.fetchMultiple(pdas);
 }
+
+/**
+ * Read many LpPosition PDAs in ONE RPC call. Returns null for missing LP positions.
+ */
+export async function fetchLpPositions(
+  client: PmAmmClient,
+  pdas: PublicKey[],
+): Promise<(LpPositionAccount | null)[]> {
+  if (pdas.length === 0) return [];
+  const ns = client.program.account as unknown as {
+    lpPosition: { fetchMultiple(a: PublicKey[]): Promise<(LpPositionAccount | null)[]> };
+  };
+  return ns.lpPosition.fetchMultiple(pdas);
+}
+
+export {
+  expectedDailyLvr,
+  i80f48ToNumber,
+  lpPositionPnl,
+  poolValue,
+  simulateLpDeposit,
+};

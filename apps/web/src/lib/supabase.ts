@@ -4,6 +4,7 @@ import type {
   PositionRecord,
   ResolverReputationRecord,
   SolMarketRecord,
+  StanPositionRecord,
   ThesisRecord,
 } from '@doomorbloom/shared';
 
@@ -30,17 +31,18 @@ export interface DashboardSnapshot {
   logs: AgentLogRecord[];
   markets: SolMarketRecord[];
   resolvers: ResolverReputationRecord[];
+  stanPositions: StanPositionRecord[];
 }
 
 export async function fetchDashboardSnapshot(userAddress?: string): Promise<DashboardSnapshot> {
   const sb = getSupabaseBrowserClient();
   if (!sb) {
-    return { theses: [], positions: [], logs: [], markets: [], resolvers: [] };
+    return { theses: [], positions: [], logs: [], markets: [], resolvers: [], stanPositions: [] };
   }
 
   const normalizedUser = userAddress?.trim() || null;
 
-  const [thesesRes, positionsRes, logsRes, marketsRes, resolversRes, userThesesRes] =
+  const [thesesRes, positionsRes, logsRes, marketsRes, resolversRes, stanRes, userThesesRes] =
     await Promise.all([
       sb.from('sol_theses').select('*').order('created_at', { ascending: false }).limit(60),
       sb.from('sol_positions').select('*').order('updated_at', { ascending: false }).limit(150),
@@ -51,6 +53,12 @@ export async function fetchDashboardSnapshot(userAddress?: string): Promise<Dash
         .select('*')
         .order('trust_score', { ascending: false })
         .limit(200),
+      sb
+        .from('sol_stan_positions')
+        .select('*')
+        .eq('status', 'ACTIVE')
+        .order('updated_at', { ascending: false })
+        .limit(300),
       normalizedUser
         ? sb
             .from('sol_theses')
@@ -103,6 +111,7 @@ export async function fetchDashboardSnapshot(userAddress?: string): Promise<Dash
     logs: (logsRes.data ?? []) as AgentLogRecord[],
     markets: (marketsRes.data ?? []) as SolMarketRecord[],
     resolvers: resolversRes.error ? [] : ((resolversRes.data ?? []) as ResolverReputationRecord[]),
+    stanPositions: stanRes.error ? [] : ((stanRes.data ?? []) as StanPositionRecord[]),
   };
 }
 
@@ -111,6 +120,7 @@ export function subscribeToDashboardRealtime(callbacks: {
   onPositionChange: (record: PositionRecord) => void;
   onMarketChange: (record: SolMarketRecord) => void;
   onResolverChange?: (record: ResolverReputationRecord) => void;
+  onStanPositionChange?: (record: StanPositionRecord) => void;
   onAgentLogInsert: (record: AgentLogRecord) => void;
   onStatus?: (status: string) => void;
 }): () => void {
@@ -152,6 +162,15 @@ export function subscribeToDashboardRealtime(callbacks: {
       (payload) => {
         if (payload.new && typeof payload.new === 'object') {
           callbacks.onResolverChange?.(payload.new as ResolverReputationRecord);
+        }
+      },
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'sol_stan_positions' },
+      (payload) => {
+        if (payload.new && typeof payload.new === 'object') {
+          callbacks.onStanPositionChange?.(payload.new as StanPositionRecord);
         }
       },
     )

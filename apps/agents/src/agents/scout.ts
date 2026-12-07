@@ -7,6 +7,7 @@ import type {
   ThesisStance,
 } from '@doomorbloom/shared';
 import { z } from 'zod';
+import { tryCallDecisions } from '../lib/decisions.js';
 import { callStructuredJson, getLlmModel, getLlmReasoningEffort } from '../lib/llm.js';
 import type { DevnetPmAmmMarket } from '../lib/pm-amm.js';
 import { evaluateAuthorityTrust } from '../lib/resolver-reputation.js';
@@ -279,18 +280,109 @@ function fromPythCandidate(m: PythThresholdCandidate): UnifiedCandidateMarket {
   };
 }
 
+interface CandidateDecisionScore {
+  relevance: number;
+  yesProb: number;
+  suggestedSide: 'YES' | 'NO';
+  sideConfidence: number;
+}
+
+const MAX_DECISION_CANDIDATES = 28;
+const DEEPSEEK_SHORTLIST_LIMIT = 12;
+
+async function scoreCandidatesWithDecisions(params: {
+  candidates: UnifiedCandidateMarket[];
+  topic: string;
+  stance: ThesisStance;
+  rawText?: string;
+  causalNarrative: string;
+}): Promise<{
+  scores: Map<string, CandidateDecisionScore>;
+  model: string;
+  latencyMs: number;
+} | null> {
+  const slice = params.candidates.slice(0, MAX_DECISION_CANDIDATES);
+  if (slice.length === 0) return null;
+
+  const questions: Record<
+    string,
+    | { type: 'score'; instructions: string; criteria: string[] }
+    | { type: 'noul'; instructions: string; criteria: { true: string; false: string } }
+  > = {};
+
+  slice.forEach((c, idx) => {
+    questions[`rel_${idx}`] = {
+      type: 'score',
+      instructions: `How relevant is candidate [${idx}] ("${c.question}") to expressing the user's thesis?`,
+      criteria: [
+        'Unrelated to the thesis topic and causal drivers.',
+        'Indirect or second-order macro/cross-asset link to the thesis.',
+        'Strong direct or primary causal match to the thesis.',
+      ],
+    };
+    questions[`yes_${idx}`] = {
+      type: 'noul',
+      instructions: `Assuming the user's thesis is true, should a trader buy YES (rather than NO) on candidate [${idx}] ("${c.question}")?`,
+      criteria: {
+        true: 'The thesis makes the YES outcome MORE likely (including bearish thesis on a "<", "below", "crash", or "cut" question).',
+        false: 'The thesis makes the NO outcome MORE likely (e.g. bearish thesis on an upside/above YES question, or inverse wording).',
+      },
+    };
+  });
+
+  const res = await tryCallDecisions(
+    {
+      state: {
+        topic: params.topic,
+        stance: params.stance,
+        rawText: params.rawText ?? null,
+        causalNarrative: params.causalNarrative,
+        candidates: slice.map((c, idx) => ({
+          index: idx,
+          question: c.question,
+          yesPrice: Number(c.yesPrice.toFixed(4)),
+          noPrice: Number(c.noPrice.toFixed(4)),
+          hasLiveDevnetLiquidity: Boolean(c.marketPda),
+        })),
+      },
+      questions,
+    },
+    'scout_candidates',
+  );
+  if (!res) return null;
+
+  const scores = new Map<string, CandidateDecisionScore>();
+  slice.forEach((c, idx) => {
+    const rel = res.answers[`rel_${idx}`];
+    const yes = res.answers[`yes_${idx}`];
+    const relevance = rel?.type === 'score' ? rel.normalizedScore : 0.5;
+    const yesProb = yes?.type === 'noul' ? yes.pYes : 0.5;
+    const sideConfidence = yes?.type === 'noul' ? yes.confidence : 0.5;
+    scores.set(c.conditionId.toLowerCase(), {
+      relevance,
+      yesProb,
+      suggestedSide: yesProb >= 0.5 ? 'YES' : 'NO',
+      sideConfidence,
+    });
+  });
+
+  return { scores, model: res.model, latencyMs: res.latencyMs };
+}
+
 function heuristicFallbackPicks(
   candidates: UnifiedCandidateMarket[],
   topic: string,
   stance: ThesisStance,
+  decisionScores?: Map<string, CandidateDecisionScore>,
 ): ScoutMarketPick[] {
   const pool = candidates.slice(0, 3);
   const weights = normalizeWeightsTo10000(pool.map(() => 1));
 
   return pool.map((m, idx) => {
+    const dec = decisionScores?.get(m.conditionId.toLowerCase());
     const qLower = m.question.toLowerCase();
     const isNegativeQuestion = NEGATIVE_OUTCOME_KEYWORDS.some((kw) => qLower.includes(kw));
-    const side: 'YES' | 'NO' =
+    const heuristicSide: 'YES' | 'NO' =
       stance === 'doom'
         ? isNegativeQuestion
           ? 'YES'
@@ -298,6 +390,8 @@ function heuristicFallbackPicks(
         : isNegativeQuestion
           ? 'NO'
           : 'YES';
+    const side: 'YES' | 'NO' =
+      dec && dec.sideConfidence >= 0.58 ? dec.suggestedSide : heuristicSide;
     const entryPrice = side === 'YES' ? m.yesPrice : m.noPrice;
     return {
       conditionId: m.conditionId,
@@ -338,11 +432,48 @@ async function expandThesisInput(params: {
   searchQueries: string[];
 }> {
   const rawInput = (params.rawText?.trim() || params.topic?.trim() || 'Solana crypto macro').slice(0, 500);
-  const fallbackStance: ThesisStance =
-    params.stance ??
-    (/\b(crash|doom|bear|drop|dump|miss|fail|recession|hawkish|cut|down)\b/i.test(rawInput)
+  const regexFallbackStance: ThesisStance =
+    /\b(crash|doom|bear|drop|dump|miss|fail|recession|hawkish|cut|down)\b/i.test(rawInput)
       ? 'doom'
-      : 'bloom');
+      : 'bloom';
+
+  // Use System-1 decision model (typesafe/jev-1.14) to classify tweet/topic stance when caller omits it
+  let decidedStance: ThesisStance | undefined = params.stance;
+  let decisionFallbackStance: ThesisStance | undefined;
+  if (!decidedStance) {
+    const stanceDecision = await tryCallDecisions(
+      {
+        state: {
+          entryMode: params.entryMode,
+          topic: params.topic ?? null,
+          rawText: params.rawText ?? null,
+        },
+        questions: {
+          is_bearish_doom: {
+            type: 'noul',
+            instructions:
+              'Is this input expressing a bearish, pessimistic, downside, or risk-off thesis ("doom") rather than a bullish, optimistic, upside, or risk-on thesis ("bloom")?',
+            criteria: {
+              true: 'Bearish, crash, recession, miss, fail, hawkish drag, downside, or risk-off conviction ("doom").',
+              false: 'Bullish, rally, beat, adoption, approval, upside, or risk-on conviction ("bloom").',
+            },
+          },
+        },
+      },
+      'scout_stance',
+    );
+    const ans = stanceDecision?.answers.is_bearish_doom;
+    if (ans?.type === 'noul') {
+      const predicted: ThesisStance = ans.pYes >= 0.5 ? 'doom' : 'bloom';
+      decisionFallbackStance = predicted;
+      if (ans.confidence >= 0.72) {
+        decidedStance = predicted;
+      }
+    }
+  }
+
+  const fallbackStance: ThesisStance =
+    decidedStance ?? decisionFallbackStance ?? regexFallbackStance;
   const fallbackTopic = (params.topic?.trim() || rawInput.split(/[.!?,\n]/)[0].slice(0, 48)).trim();
   const defaultNarrative = `${
     fallbackStance === 'doom' ? 'Bearish' : 'Bullish'
@@ -364,7 +495,7 @@ Return JSON: { "topicLabel": string, "inferredStance": "doom" | "bloom", "causal
       userPrompt: JSON.stringify({
         entryMode: params.entryMode,
         topic: params.topic ?? null,
-        stance: params.stance ?? null,
+        stance: decidedStance ?? null,
         rawText: params.rawText ?? null,
       }),
       schema: ThesisExpansionSchema,
@@ -385,7 +516,7 @@ Return JSON: { "topicLabel": string, "inferredStance": "doom" | "bloom", "causal
 
     return {
       topic: params.topic?.trim() || result.topicLabel.trim(),
-      stance: params.stance ?? result.inferredStance,
+      stance: decidedStance ?? result.inferredStance,
       causalNarrative: result.causalNarrative.trim(),
       searchQueries: dedupedQueries.length > 0 ? dedupedQueries : [fallbackTopic],
     };
@@ -548,6 +679,29 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
   }
 
   const candidateMap = new Map(candidates.map((c) => [c.conditionId.toLowerCase(), c]));
+
+  // Pre-filter and score candidate relevance + YES/NO polarity with OpenRouter's decision model (Jev)
+  const decisionPrefilter = await scoreCandidatesWithDecisions({
+    candidates,
+    topic: expansion.topic,
+    stance: expansion.stance,
+    rawText: input.rawText,
+    causalNarrative: expansion.causalNarrative,
+  });
+
+  let llmCandidates = candidates;
+  if (decisionPrefilter && candidates.length > DEEPSEEK_SHORTLIST_LIMIT) {
+    const scored = candidates.map((c, idx) => {
+      const dec = decisionPrefilter.scores.get(c.conditionId.toLowerCase());
+      const rel = dec?.relevance ?? 0.35;
+      const devnetBoost = c.marketPda ? 0.2 : 0;
+      const retrievalPrior = 0.15 * (1 - idx / candidates.length);
+      return { c, rank: rel + devnetBoost + retrievalPrior };
+    });
+    scored.sort((a, b) => b.rank - a.rank);
+    llmCandidates = scored.slice(0, DEEPSEEK_SHORTLIST_LIMIT).map((s) => s.c);
+  }
+
   let picks: ScoutMarketPick[] = [];
   let usedFallbackLlm = false;
 
@@ -561,7 +715,7 @@ Given the user's thesis ("topic", "stance", optional "rawText", "causalNarrative
 Selection & polarity rules:
 1. Prefer candidates that have "hasLiveDevnetLiquidity": true whenever relevant, because users can swap them immediately in 1 click on Devnet!
 2. Pair DIRECT exposure (if available) with coherent SECOND-ORDER macro/cross-asset plays matching "causalNarrative".
-3. Verify polarity carefully! If a question asks "BTC < $38,000" and stance is "doom" on crypto, that's YES; if a question asks "BTC above $62,000" and stance is "doom", that's NO.
+3. Verify polarity carefully! If a question asks "BTC < $38,000" and stance is "doom" on crypto, that's YES; if a question asks "BTC above $62,000" and stance is "doom", that's NO. (Use "suggestedSideHint" when present as a fast signal, but always verify.)
 4. Copy each chosen "conditionId" verbatim from "candidates", assign positive integer "weightBps" summing to 10000, set "exposureType" ("direct" | "second_order"), and write a crisp 1-sentence "rationale".
 Return JSON: { "picks": [ { "conditionId": string, "side": "YES" | "NO", "weightBps": number, "exposureType": "direct" | "second_order", "rationale": string } ] }.`,
       userPrompt: JSON.stringify({
@@ -570,16 +724,25 @@ Return JSON: { "picks": [ { "conditionId": string, "side": "YES" | "NO", "weight
         topic: expansion.topic,
         stance: expansion.stance,
         causalNarrative: expansion.causalNarrative,
-        candidates: candidates.map((c) => ({
-          conditionId: c.conditionId,
-          question: c.question,
-          yesPrice: Number(c.yesPrice.toFixed(4)),
-          noPrice: Number(c.noPrice.toFixed(4)),
-          liquidity: c.liquidity,
-          hasLiveDevnetLiquidity: Boolean(c.marketPda),
-          expiryTs: c.expiryTs ?? undefined,
-          retrievalSource: c.retrievalSource,
-        })),
+        candidates: llmCandidates.map((c) => {
+          const dec = decisionPrefilter?.scores.get(c.conditionId.toLowerCase());
+          return {
+            conditionId: c.conditionId,
+            question: c.question,
+            yesPrice: Number(c.yesPrice.toFixed(4)),
+            noPrice: Number(c.noPrice.toFixed(4)),
+            liquidity: c.liquidity,
+            hasLiveDevnetLiquidity: Boolean(c.marketPda),
+            expiryTs: c.expiryTs ?? undefined,
+            retrievalSource: c.retrievalSource,
+            ...(dec
+              ? {
+                  relevanceScore: Number(dec.relevance.toFixed(2)),
+                  ...(dec.sideConfidence >= 0.65 ? { suggestedSideHint: dec.suggestedSide } : {}),
+                }
+              : {}),
+          };
+        }),
       }),
       schema: ScoutResponseSchema,
     });
@@ -626,8 +789,13 @@ Return JSON: { "picks": [ { "conditionId": string, "side": "YES" | "NO", "weight
     });
   } catch (err) {
     usedFallbackLlm = true;
-    console.warn('Bloomer LLM mapping failed, using deterministic polarity fallback:', err);
-    picks = heuristicFallbackPicks(candidates, expansion.topic, expansion.stance);
+    console.warn('Bloomer LLM mapping failed, using decision/deterministic polarity fallback:', err);
+    picks = heuristicFallbackPicks(
+      llmCandidates,
+      expansion.topic,
+      expansion.stance,
+      decisionPrefilter?.scores,
+    );
   }
 
   await appendAgentLog({
@@ -643,6 +811,16 @@ Return JSON: { "picks": [ { "conditionId": string, "side": "YES" | "NO", "weight
       stance: expansion.stance,
       causalNarrative: expansion.causalNarrative,
       usedFallbackLlm,
+      ...(decisionPrefilter
+        ? {
+            decisionPrefilter: {
+              model: decisionPrefilter.model,
+              latencyMs: decisionPrefilter.latencyMs,
+              totalCandidates: candidates.length,
+              shortlistedForLlm: llmCandidates.length,
+            },
+          }
+        : {}),
       picks: picks.map((p) => ({
         question: p.question,
         marketPda: p.marketPda ?? null,

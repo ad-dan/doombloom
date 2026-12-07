@@ -4,7 +4,7 @@ import { DoomMascot } from '@/components/Mascots';
 
 export const metadata: Metadata = {
   title: 'Page Not Found',
-  description: 'The requested DoomOrBloom page could not be found.',
+  description: 'The requested Doblo page could not be found.',
   robots: {
     index: false,
     follow: false,
@@ -25,7 +25,7 @@ export default function NotFound() {
         This conviction doesn&apos;t exist
       </h1>
       <p className="mt-1.5 text-sm font-medium text-[var(--ink-muted)]">
-        The page you&apos;re looking for has moved or doesn&apos;t exist on DoomOrBloom.
+        The page you&apos;re looking for has moved or doesn&apos;t exist on Doblo.
       </p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
         <Link href="/" className="nb-btn bg-[var(--bloom)] text-sm no-underline">

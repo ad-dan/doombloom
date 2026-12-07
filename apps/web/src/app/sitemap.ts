@@ -19,6 +19,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.95,
     },
     {
+      url: `${siteUrl}/stan`,
+      lastModified,
+      changeFrequency: 'daily',
+      priority: 0.92,
+    },
+    {
       url: `${siteUrl}/positions`,
       lastModified,
       changeFrequency: 'hourly',

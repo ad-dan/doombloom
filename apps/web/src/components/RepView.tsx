@@ -62,7 +62,7 @@ export function RepView() {
           </span>
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Top Eligible Resolvers</h1>
           <p className="mt-0.5 max-w-2xl text-sm font-medium text-[var(--ink-muted)]">
-            Highest-scoring pm-AMM market authorities eligible for trading in DoomOrBloom.
+            Highest-scoring pm-AMM market authorities eligible for trading in Doblo.
           </p>
         </div>
 

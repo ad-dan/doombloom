@@ -149,7 +149,7 @@ async function synthesizeTopicsWithLlm(
     reasoningEffort: 'low',
     maxTokens: 8_192,
     timeoutMs: 60_000,
-    systemPrompt: `You are Bloomer (scout), analyzing live Polymarket prediction markets to generate conviction-bet topics for DoomOrBloom.
+    systemPrompt: `You are Bloomer (scout), analyzing live Polymarket prediction markets to generate conviction-bet topics for Doblo.
 Given the active Polymarket events below, convert them into 18 to 28 distinct, crisp conviction topics suitable for bullish ("Bloom") vs bearish ("Doom") bets.
 Rules:
 1. Each "topic" MUST be a short, search-friendly 1-3 word subject (e.g. "Fed Rates", "Bitcoin", "Trump", "NVIDIA", "Iran", "Anthropic", "Arsenal", "Boston Celtics", "Lamine Yamal", "Carlos Alcaraz").

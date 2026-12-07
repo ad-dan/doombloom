@@ -55,6 +55,11 @@ export type AgentEventType =
   | 'pm_amm_swap'
   | 'pm_amm_sell'
   | 'pm_amm_claim'
+  | 'stan_deposit'
+  | 'stan_claim'
+  | 'stan_exit'
+  | 'stan_fee'
+  | 'stan_rotate'
   | 'faucet_mint'
   | 'settlement';
 
@@ -87,6 +92,7 @@ export interface SolMarketRecord {
   pyth_feed_id: string | null;
   target_price: number | null;
   creator_authority?: string | null;
+  topic?: string | null;
   status: MarketStatus;
   init_tx_sig: string | null;
   created_at: string;
@@ -299,4 +305,156 @@ export interface ResolversFeedResponse {
   wardenAuthority: string;
   resolvers: ResolverReputationRecord[];
   updatedAt: string;
+}
+
+export type StanManagementMode = 'autopilot' | 'self';
+export type StanPositionStatus = 'ACTIVE' | 'ROTATED' | 'EXITED';
+
+export interface StanPositionRecord {
+  id: string;
+  wallet_address: string;
+  topic: string;
+  market_id_hex: string;
+  market_pda: string;
+  question: string;
+  lp_pda: string;
+  lp_shares: number;
+  deposited_usdc: number;
+  accrued_fee_usdc: number;
+  claimed_fee_usdc: number;
+  is_seeder: boolean;
+  management_mode?: StanManagementMode;
+  lp_owner_address?: string | null;
+  rotated_from_id?: string | null;
+  rotation_count?: number;
+  status: StanPositionStatus;
+  deposit_tx_sig: string | null;
+  claim_tx_sig: string | null;
+  exit_tx_sig: string | null;
+  exited_usdc: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StanRotationRecord {
+  id: string;
+  wallet_address: string;
+  topic: string;
+  from_market_pda: string;
+  from_question: string;
+  to_market_pda: string;
+  to_question: string;
+  rotated_usdc: number;
+  reason: string;
+  tx_sig: string | null;
+  created_at: string;
+}
+
+export interface StanFeeEventRecord {
+  id: string;
+  market_pda: string;
+  market_id_hex: string;
+  topic: string | null;
+  trade_tx_sig: string;
+  trade_action: string;
+  swap_volume_usdc: number;
+  creator_fee_usdc: number;
+  distributed_to_stans_usdc: number;
+  stan_count: number;
+  created_at: string;
+}
+
+export interface StanPoolCandidate {
+  marketIdHex: string;
+  marketPda: string | null;
+  onchainMarketId: number | null;
+  conditionId: string;
+  question: string;
+  sourceType: MarketSourceType;
+  yesPrice: number;
+  lEff: number;
+  poolValueUsdc: number;
+  allocatedUsdc: number;
+  estimatedNewShares: number;
+  estimatedPoolSharePct: number;
+  estDailyLvrUsdc: number;
+  expiryTs: string;
+  needsCreate: boolean;
+  creatorAuthority: string | null;
+}
+
+export interface StanTopicPreviewResponse {
+  topic: string;
+  seedFeeUsdc: number;
+  existingLivePools: number;
+  poolsToCreate: number;
+  pools: StanPoolCandidate[];
+  totalAllocatedUsdc: number;
+  avgEstimatedPoolSharePct: number;
+  totalDailyLvrUsdc: number;
+}
+
+export interface PrepareStanDepositResponse {
+  topic: string;
+  userAddress: string;
+  managementMode: StanManagementMode;
+  vaultAddress: string | null;
+  amountUsd: number;
+  seedFeeUsdc: number;
+  serializedTx: string;
+  serializedTxs: string[];
+  recentBlockhash: string;
+  lookupTableAddress: string | null;
+  pools: StanPoolCandidate[];
+  simulationOk: boolean;
+  simulationWarning: string | null;
+}
+
+export interface PrepareStanExitResponse {
+  topic: string;
+  userAddress: string;
+  managementMode: StanManagementMode;
+  requiresUserSignature: boolean;
+  positionIds: string[];
+  estimatedUsdcOut: number;
+  minUsdcOut: number;
+  accruedFeeUsdc: number;
+  serializedTx: string | null;
+  serializedTxs: string[];
+  recentBlockhash: string | null;
+  lookupTableAddress: string | null;
+  simulationOk: boolean;
+  simulationWarning: string | null;
+}
+
+export interface PrepareStanClaimResponse {
+  topic: string;
+  userAddress: string;
+  positionIds: string[];
+  claimableFeeUsdc: number;
+  hasResidualsTx: boolean;
+  serializedTx: string | null;
+  recentBlockhash: string | null;
+  simulationOk: boolean;
+  simulationWarning: string | null;
+}
+
+export interface StanLeaderboardEntry {
+  walletAddress: string;
+  topic: string;
+  depositedUsdc: number;
+  poolSharePct: number;
+  accruedFeeUsdc: number;
+  claimedFeeUsdc: number;
+  poolCount: number;
+  isSeeder: boolean;
+}
+
+export interface StanTopicSummary {
+  topic: string;
+  stanCount: number;
+  totalDepositedUsdc: number;
+  totalFeesUsdc: number;
+  poolCount: number;
+  leaderboard: StanLeaderboardEntry[];
 }

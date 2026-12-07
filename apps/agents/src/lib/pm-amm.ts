@@ -43,7 +43,7 @@ const anchorCore = require('@anchor-lang/core') as typeof AnchorCoreTypes;
 const pmAmmSdk = require('@pm-amm/sdk') as typeof PmAmmSdkTypes;
 
 export const { AnchorProvider, Wallet } = anchorCore;
-export const { PmAmmClient, deriveMarketPda, deriveYesMint, deriveNoMint } = pmAmmSdk;
+export const { PmAmmClient, deriveLpPosition, deriveMarketPda, deriveYesMint, deriveNoMint } = pmAmmSdk;
 
 export interface DevnetPmAmmMarket {
   marketPda: string;
@@ -493,6 +493,86 @@ export async function buildMultiLegSwapVersionedTx(params: {
       });
       instructions.push(...legIxs);
     }
+  }
+
+  const { blockhash } = await params.connection.getLatestBlockhash('confirmed');
+  const msg = new TransactionMessage({
+    payerKey: params.userPubkey,
+    recentBlockhash: blockhash,
+    instructions,
+  }).compileToV0Message(params.lookupTables);
+
+  return {
+    tx: new VersionedTransaction(msg),
+    recentBlockhash: blockhash,
+  };
+}
+
+export async function buildDepositOnlyVersionedTx(params: {
+  connection: Connection;
+  client: PmAmmSdkTypes.PmAmmClient;
+  userPubkey: PublicKey;
+  deposits: Array<{
+    marketPda: PublicKey;
+    depositMicro: number;
+  }>;
+  seedFeeMicro?: number;
+  seedFeeRecipient?: PublicKey | null;
+  lookupTables?: AddressLookupTableAccount[];
+  computeUnitLimit?: number;
+}): Promise<{ tx: VersionedTransaction; recentBlockhash: string }> {
+  const instructions: TransactionInstruction[] = [
+    ComputeBudgetProgram.setComputeUnitLimit({
+      units:
+        params.computeUnitLimit ??
+        Math.min(1_400_000, 260_000 * Math.max(1, params.deposits.length)),
+    }),
+  ];
+
+  if (params.seedFeeMicro && params.seedFeeMicro > 0 && params.seedFeeRecipient) {
+    const { createTransferInstruction } = await import('@solana/spl-token');
+    const userUsdcAta = getAssociatedTokenAddressSync(
+      params.client.collateralMint,
+      params.userPubkey,
+      false,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID,
+    );
+    const recipientUsdcAta = getAssociatedTokenAddressSync(
+      params.client.collateralMint,
+      params.seedFeeRecipient,
+      true,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID,
+    );
+    instructions.push(
+      createAssociatedTokenAccountIdempotentInstruction(
+        params.userPubkey,
+        recipientUsdcAta,
+        params.seedFeeRecipient,
+        params.client.collateralMint,
+        TOKEN_PROGRAM_ID,
+        ASSOCIATED_TOKEN_PROGRAM_ID,
+      ),
+      createTransferInstruction(
+        userUsdcAta,
+        recipientUsdcAta,
+        params.userPubkey,
+        BigInt(params.seedFeeMicro),
+        [],
+        TOKEN_PROGRAM_ID,
+      ),
+    );
+  }
+
+  for (const dep of params.deposits) {
+    const ix = await params.client.ix.depositLiquidity({
+      signer: params.userPubkey,
+      market: dep.marketPda,
+      amount: dep.depositMicro,
+      collateralMint: params.client.collateralMint,
+    });
+    instructions.push(ix);
   }
 
   const { blockhash } = await params.connection.getLatestBlockhash('confirmed');

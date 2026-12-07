@@ -86,6 +86,7 @@ export async function prepareMultiLegTradeTx(params: {
   const ensured = await params.warden.ensurePoolsForLegs({
     legs: orientedLegs,
     thesisId: params.thesisId,
+    topic: params.topic,
   });
 
   const weights = ensured.map((e) => Math.max(100, e.blueprint.weightBps));
