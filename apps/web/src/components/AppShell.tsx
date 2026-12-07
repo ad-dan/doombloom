@@ -1,13 +1,11 @@
 'use client';
 
-import { SEPOLIA_ADDRESSES } from '@doomorbloom/shared';
 import {
   ArrowUpRight,
   Bot,
   Briefcase,
   CheckCircle2,
   Compass,
-  Globe,
   Loader2,
   LogOut,
   Shield,
@@ -94,7 +92,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const adminNav: NavItem[] = [
     { href: '/agents', label: 'Agent Brain' },
     { href: '/guardrails', label: 'Guardrails' },
-    { href: '/explorer', label: 'ENSv2 & x402' },
   ];
 
   const handleConnect = async () => {
@@ -119,9 +116,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       case '/agents':
         return <Bot className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
       case '/guardrails':
-        return <Shield className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
       default:
-        return <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+        return <Shield className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
     }
   };
 
@@ -365,7 +361,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
           {adminMode && (
             <span className="font-mono text-[11px]">
-              ENSv2: {SEPOLIA_ADDRESSES.ensv2.domain} · Bloxchain + Uniswap + Polymarket
+              Solana Devnet · pm-AMM + Jupiter
             </span>
           )}
         </div>

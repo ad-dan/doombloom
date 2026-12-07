@@ -42,7 +42,6 @@ import {
   executeSignedMetaTxAsBroadcaster,
   waitForSignerNonce,
 } from '../lib/bloxchain.js';
-import { submitErc8004ReputationFeedback } from '../lib/erc8004.js';
 import { fetchLiveMarketQuote } from '../lib/polymarket.js';
 import {
   appendAgentLog,
@@ -1113,34 +1112,13 @@ export class WardenService {
       await updateThesis(pos.thesis_id, { status: 'settled' });
     }
 
-    let reputationTxHash: Hex | null = null;
-    const scoutAgentId = SEPOLIA_ADDRESSES.erc8004.agentIds.scout;
-    if (scoutAgentId) {
-      try {
-        reputationTxHash = await this.withExecutionLock(() =>
-          submitErc8004ReputationFeedback({
-            publicClient: this.publicClient,
-            walletClient: this.wardenWallet,
-            signerPrivateKey: this.wardenPk,
-            agentId: BigInt(scoutAgentId),
-            score: won ? 100n : -50n,
-            tag1: 'polymarket-sim',
-            tag2: won ? 'won' : 'lost',
-            endpoint: pos.market_slug,
-          }),
-        );
-      } catch (repErr) {
-        console.warn('ERC-8004 reputation feedback warning (non-fatal):', repErr);
-      }
-    }
-
     await appendAgentLog({
       thesisId: pos.thesis_id,
       agentRole: 'warden',
       eventType: 'settlement',
       message: `Boomer settled position #${pos.onchain_position_id} (${pos.side}) → ${
         won ? `WON $${payoutUsdc.toFixed(2)} USDC credited to Wallet` : 'LOST'
-      }${reputationTxHash ? ` + posted ERC-8004 reputation` : ''}.`,
+      }.`,
       txHash: settlementTxHash,
       metadata: {
         positionDbId: pos.id,
@@ -1148,14 +1126,13 @@ export class WardenService {
         winningOutcomeIsYes,
         won,
         payoutUsdc,
-        reputationTxHash,
       },
     });
 
     return {
       position: updatedPos,
       settlementTxHash,
-      reputationTxHash,
+      reputationTxHash: null,
       won,
       payoutUsdc,
     };

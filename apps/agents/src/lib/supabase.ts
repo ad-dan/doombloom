@@ -14,10 +14,14 @@ import {
   type WalletTransactionRecord,
   type WalletTxStatus,
   type WalletTxType,
-  type X402ReceiptRecord,
 } from '@doomorbloom/shared';
 
 let cachedClient: SupabaseClient | null = null;
+
+function normalizeChainIdOrAddr(value: string): string {
+  const trimmed = value.trim();
+  return /^0x[0-9a-fA-F]+$/.test(trimmed) ? trimmed.toLowerCase() : trimmed;
+}
 
 export function getSupabaseClient(): SupabaseClient {
   if (cachedClient) return cachedClient;
@@ -35,9 +39,9 @@ export function getSupabaseClient(): SupabaseClient {
 export async function getThesisByOnchainId(onchainThesisId: string): Promise<ThesisRecord | null> {
   const sb = getSupabaseClient();
   const { data, error } = await sb
-    .from('theses')
+    .from('sol_theses')
     .select('*')
-    .eq('onchain_thesis_id', onchainThesisId.toLowerCase())
+    .eq('onchain_thesis_id', normalizeChainIdOrAddr(onchainThesisId))
     .maybeSingle();
 
   if (error) throw new Error(`Supabase getThesisByOnchainId error: ${error.message}`);
@@ -46,7 +50,7 @@ export async function getThesisByOnchainId(onchainThesisId: string): Promise<The
 
 export async function getThesisById(id: string): Promise<ThesisRecord | null> {
   const sb = getSupabaseClient();
-  const { data, error } = await sb.from('theses').select('*').eq('id', id).maybeSingle();
+  const { data, error } = await sb.from('sol_theses').select('*').eq('id', id).maybeSingle();
   if (error) throw new Error(`Supabase getThesisById error: ${error.message}`);
   return (data as ThesisRecord | null) ?? null;
 }
@@ -68,13 +72,13 @@ export interface UpsertThesisInput {
 export async function upsertThesis(input: UpsertThesisInput): Promise<ThesisRecord> {
   const sb = getSupabaseClient();
   const payload = {
-    onchain_thesis_id: input.onchain_thesis_id.toLowerCase(),
-    user_address: input.user_address.toLowerCase(),
+    onchain_thesis_id: normalizeChainIdOrAddr(input.onchain_thesis_id),
+    user_address: normalizeChainIdOrAddr(input.user_address),
     topic: input.topic,
     stance: input.stance,
-    deposit_token: input.deposit_token ? input.deposit_token.toLowerCase() : null,
+    deposit_token: input.deposit_token ? normalizeChainIdOrAddr(input.deposit_token) : null,
     deposit_amount_raw: input.deposit_amount_raw ?? null,
-    deposit_tx_hash: input.deposit_tx_hash ? input.deposit_tx_hash.toLowerCase() : null,
+    deposit_tx_hash: input.deposit_tx_hash ? normalizeChainIdOrAddr(input.deposit_tx_hash) : null,
     amount_usd: input.amount_usd ?? null,
     stake_usdc_raw: input.stake_usdc_raw ?? null,
     funding_source: input.funding_source ?? 'wallet_balance',
@@ -82,7 +86,7 @@ export async function upsertThesis(input: UpsertThesisInput): Promise<ThesisReco
   };
 
   const { data, error } = await sb
-    .from('theses')
+    .from('sol_theses')
     .upsert(payload, { onConflict: 'onchain_thesis_id' })
     .select('*')
     .single();
@@ -96,7 +100,7 @@ export async function updateThesis(
   patch: Partial<Pick<ThesisRecord, 'status' | 'swap_tx_hash' | 'position_tx_hash'>>,
 ): Promise<void> {
   const sb = getSupabaseClient();
-  const { error } = await sb.from('theses').update(patch).eq('id', thesisId);
+  const { error } = await sb.from('sol_theses').update(patch).eq('id', thesisId);
   if (error) throw new Error(`Supabase updateThesis error: ${error.message}`);
 }
 
@@ -118,28 +122,28 @@ export interface InsertPositionInput {
 export async function insertPositions(rows: InsertPositionInput[]): Promise<PositionRecord[]> {
   if (rows.length === 0) return [];
   const sb = getSupabaseClient();
-  const { data, error } = await sb.from('positions').insert(rows).select('*');
+  const { data, error } = await sb.from('sol_positions').insert(rows).select('*');
   if (error) throw new Error(`Supabase insertPositions error: ${error.message}`);
   return (data ?? []) as PositionRecord[];
 }
 
 export async function getPositionById(id: string): Promise<PositionRecord | null> {
   const sb = getSupabaseClient();
-  const { data, error } = await sb.from('positions').select('*').eq('id', id).maybeSingle();
+  const { data, error } = await sb.from('sol_positions').select('*').eq('id', id).maybeSingle();
   if (error) throw new Error(`Supabase getPositionById error: ${error.message}`);
   return (data as PositionRecord | null) ?? null;
 }
 
 export async function getPositionsByThesisId(thesisId: string): Promise<PositionRecord[]> {
   const sb = getSupabaseClient();
-  const { data, error } = await sb.from('positions').select('*').eq('thesis_id', thesisId);
+  const { data, error } = await sb.from('sol_positions').select('*').eq('thesis_id', thesisId);
   if (error) throw new Error(`Supabase getPositionsByThesisId error: ${error.message}`);
   return (data ?? []) as PositionRecord[];
 }
 
 export async function getOpenPositions(): Promise<PositionRecord[]> {
   const sb = getSupabaseClient();
-  const { data, error } = await sb.from('positions').select('*').eq('status', 'OPEN');
+  const { data, error } = await sb.from('sol_positions').select('*').eq('status', 'OPEN');
   if (error) throw new Error(`Supabase getOpenPositions error: ${error.message}`);
   return (data ?? []) as PositionRecord[];
 }
@@ -147,7 +151,7 @@ export async function getOpenPositions(): Promise<PositionRecord[]> {
 export async function updatePositionPrice(positionId: string, currentPrice: number): Promise<void> {
   const sb = getSupabaseClient();
   const { error } = await sb
-    .from('positions')
+    .from('sol_positions')
     .update({ current_price: currentPrice, updated_at: new Date().toISOString() })
     .eq('id', positionId);
   if (error) throw new Error(`Supabase updatePositionPrice error: ${error.message}`);
@@ -162,11 +166,11 @@ export async function markPositionSettled(params: {
 }): Promise<PositionRecord> {
   const sb = getSupabaseClient();
   const { data, error } = await sb
-    .from('positions')
+    .from('sol_positions')
     .update({
       status: params.status,
       payout_usdc: params.payoutUsdc,
-      settlement_tx_hash: params.settlementTxHash.toLowerCase(),
+      settlement_tx_hash: normalizeChainIdOrAddr(params.settlementTxHash),
       current_price: params.currentPrice,
       updated_at: new Date().toISOString(),
     })
@@ -194,13 +198,13 @@ export async function appendAgentLog(input: AppendAgentLogInput): Promise<AgentL
   try {
     const sb = getSupabaseClient();
     const { data, error } = await sb
-      .from('agent_logs')
+      .from('sol_agent_logs')
       .insert({
         thesis_id: input.thesisId ?? null,
         agent_role: input.agentRole,
         event_type: input.eventType,
         message: input.message,
-        tx_hash: input.txHash ? input.txHash.toLowerCase() : null,
+        tx_hash: input.txHash ? normalizeChainIdOrAddr(input.txHash) : null,
         metadata: input.metadata ?? {},
       })
       .select('*')
@@ -220,7 +224,7 @@ export async function appendAgentLog(input: AppendAgentLogInput): Promise<AgentL
 export async function getRecentAgentLogs(limit = 20): Promise<AgentLogRecord[]> {
   const sb = getSupabaseClient();
   const { data, error } = await sb
-    .from('agent_logs')
+    .from('sol_agent_logs')
     .select('*')
     .order('created_at', { ascending: false })
     .limit(limit);
@@ -231,7 +235,7 @@ export async function getRecentAgentLogs(limit = 20): Promise<AgentLogRecord[]> 
 export async function getThesisSwapTxHash(thesisId: string): Promise<string | null> {
   const sb = getSupabaseClient();
   const { data, error } = await sb
-    .from('agent_logs')
+    .from('sol_agent_logs')
     .select('tx_hash')
     .eq('thesis_id', thesisId)
     .eq('event_type', 'uniswap_swap')
@@ -241,57 +245,6 @@ export async function getThesisSwapTxHash(thesisId: string): Promise<string | nu
     .maybeSingle();
   if (error) return null;
   return (data as { tx_hash?: string | null } | null)?.tx_hash ?? null;
-}
-
-export class X402ReceiptConflictError extends Error {
-  constructor(txHash: string) {
-    super(`x402 payment txHash already redeemed: ${txHash}`);
-    this.name = 'X402ReceiptConflictError';
-  }
-}
-
-export async function getX402ReceiptByTxHash(txHash: string): Promise<X402ReceiptRecord | null> {
-  const sb = getSupabaseClient();
-  const { data, error } = await sb
-    .from('x402_receipts')
-    .select('*')
-    .eq('tx_hash', txHash.toLowerCase())
-    .maybeSingle();
-  if (error) throw new Error(`Supabase getX402ReceiptByTxHash error: ${error.message}`);
-  return (data as X402ReceiptRecord | null) ?? null;
-}
-
-export interface InsertX402ReceiptInput {
-  tx_hash: string;
-  payer_address: string;
-  amount_raw: string;
-  topic: string;
-  stance: ThesisStance;
-}
-
-export async function insertX402Receipt(
-  input: InsertX402ReceiptInput,
-): Promise<X402ReceiptRecord> {
-  const sb = getSupabaseClient();
-  const { data, error } = await sb
-    .from('x402_receipts')
-    .insert({
-      tx_hash: input.tx_hash.toLowerCase(),
-      payer_address: input.payer_address.toLowerCase(),
-      amount_raw: input.amount_raw,
-      topic: input.topic,
-      stance: input.stance,
-    })
-    .select('*')
-    .single();
-
-  if (error) {
-    if (error.code === '23505') {
-      throw new X402ReceiptConflictError(input.tx_hash);
-    }
-    throw new Error(`Supabase insertX402Receipt error: ${error.message}`);
-  }
-  return data as X402ReceiptRecord;
 }
 
 function normalizeWalletAccount(row: WalletAccountRecord): WalletAccountRecord {
@@ -331,8 +284,8 @@ function mapWalletRpcError(message: string): Error {
 
 export async function ensureWalletAccount(userAddress: string): Promise<WalletAccountRecord> {
   const sb = getSupabaseClient();
-  const { data, error } = await sb.rpc('ensure_wallet_account', {
-    p_user: userAddress.toLowerCase(),
+  const { data, error } = await sb.rpc('sol_ensure_wallet_account', {
+    p_user: normalizeChainIdOrAddr(userAddress),
   });
   if (error) throw new Error(`Supabase ensureWalletAccount error: ${error.message}`);
   return normalizeWalletAccount(data as WalletAccountRecord);
@@ -341,9 +294,9 @@ export async function ensureWalletAccount(userAddress: string): Promise<WalletAc
 export async function getWalletAccount(userAddress: string): Promise<WalletAccountRecord | null> {
   const sb = getSupabaseClient();
   const { data, error } = await sb
-    .from('wallet_accounts')
+    .from('sol_wallet_accounts')
     .select('*')
-    .eq('user_address', userAddress.toLowerCase())
+    .eq('user_address', normalizeChainIdOrAddr(userAddress))
     .maybeSingle();
   if (error) throw new Error(`Supabase getWalletAccount error: ${error.message}`);
   return data ? normalizeWalletAccount(data as WalletAccountRecord) : null;
@@ -357,13 +310,13 @@ export async function updateWalletLimits(params: {
   const sb = getSupabaseClient();
   await ensureWalletAccount(params.userAddress);
   const { data, error } = await sb
-    .from('wallet_accounts')
+    .from('sol_wallet_accounts')
     .update({
       min_bet_usd: params.minBetUsd,
       max_bet_usd: params.maxBetUsd,
       updated_at: new Date().toISOString(),
     })
-    .eq('user_address', params.userAddress.toLowerCase())
+    .eq('user_address', normalizeChainIdOrAddr(params.userAddress))
     .select('*')
     .single();
   if (error) throw new Error(`Supabase updateWalletLimits error: ${error.message}`);
@@ -376,8 +329,8 @@ export async function lockWalletBalanceForBet(params: {
   protocolMinUsd?: number;
 }): Promise<WalletAccountRecord> {
   const sb = getSupabaseClient();
-  const { data, error } = await sb.rpc('lock_wallet_balance_for_bet', {
-    p_user: params.userAddress.toLowerCase(),
+  const { data, error } = await sb.rpc('sol_lock_wallet_balance_for_bet', {
+    p_user: normalizeChainIdOrAddr(params.userAddress),
     p_amount_raw: Number(params.amountRaw),
     p_protocol_min_usd: params.protocolMinUsd ?? PROTOCOL_MIN_BET_USD,
   });
@@ -390,8 +343,8 @@ export async function finalizeBetDebit(params: {
   amountRaw: bigint;
 }): Promise<WalletAccountRecord> {
   const sb = getSupabaseClient();
-  const { data, error } = await sb.rpc('finalize_bet_debit', {
-    p_user: params.userAddress.toLowerCase(),
+  const { data, error } = await sb.rpc('sol_finalize_bet_debit', {
+    p_user: normalizeChainIdOrAddr(params.userAddress),
     p_amount_raw: Number(params.amountRaw),
   });
   if (error) throw new Error(`Supabase finalizeBetDebit error: ${error.message}`);
@@ -403,8 +356,8 @@ export async function refundLockedBet(params: {
   amountRaw: bigint;
 }): Promise<WalletAccountRecord> {
   const sb = getSupabaseClient();
-  const { data, error } = await sb.rpc('refund_locked_bet', {
-    p_user: params.userAddress.toLowerCase(),
+  const { data, error } = await sb.rpc('sol_refund_locked_bet', {
+    p_user: normalizeChainIdOrAddr(params.userAddress),
     p_amount_raw: Number(params.amountRaw),
   });
   if (error) throw new Error(`Supabase refundLockedBet error: ${error.message}`);
@@ -416,8 +369,8 @@ export async function creditWalletBalance(params: {
   amountRaw: bigint;
 }): Promise<WalletAccountRecord> {
   const sb = getSupabaseClient();
-  const { data, error } = await sb.rpc('credit_wallet_balance', {
-    p_user: params.userAddress.toLowerCase(),
+  const { data, error } = await sb.rpc('sol_credit_wallet_balance', {
+    p_user: normalizeChainIdOrAddr(params.userAddress),
     p_amount_raw: Number(params.amountRaw),
   });
   if (error) throw new Error(`Supabase creditWalletBalance error: ${error.message}`);
@@ -429,8 +382,8 @@ export async function debitWalletWithdrawal(params: {
   amountRaw: bigint;
 }): Promise<WalletAccountRecord> {
   const sb = getSupabaseClient();
-  const { data, error } = await sb.rpc('debit_wallet_withdrawal', {
-    p_user: params.userAddress.toLowerCase(),
+  const { data, error } = await sb.rpc('sol_debit_wallet_withdrawal', {
+    p_user: normalizeChainIdOrAddr(params.userAddress),
     p_amount_raw: Number(params.amountRaw),
   });
   if (error) throw new Error(`Supabase debitWalletWithdrawal error: ${error.message}`);
@@ -447,12 +400,12 @@ export async function syncWalletAvailableFromChain(params: {
   if (targetAvailable === account.available_usdc_raw) return account;
 
   const { data, error } = await sb
-    .from('wallet_accounts')
+    .from('sol_wallet_accounts')
     .update({
       available_usdc_raw: targetAvailable,
       updated_at: new Date().toISOString(),
     })
-    .eq('user_address', params.userAddress.toLowerCase())
+    .eq('user_address', normalizeChainIdOrAddr(params.userAddress))
     .select('*')
     .single();
   if (error) throw new Error(`Supabase syncWalletAvailableFromChain error: ${error.message}`);
@@ -465,9 +418,9 @@ export async function getWalletTransactions(
 ): Promise<WalletTransactionRecord[]> {
   const sb = getSupabaseClient();
   const { data, error } = await sb
-    .from('wallet_transactions')
+    .from('sol_wallet_transactions')
     .select('*')
-    .eq('user_address', userAddress.toLowerCase())
+    .eq('user_address', normalizeChainIdOrAddr(userAddress))
     .order('created_at', { ascending: false })
     .limit(limit);
   if (error) throw new Error(`Supabase getWalletTransactions error: ${error.message}`);
@@ -479,9 +432,9 @@ export async function getWalletTxByDepositId(
 ): Promise<WalletTransactionRecord | null> {
   const sb = getSupabaseClient();
   const { data, error } = await sb
-    .from('wallet_transactions')
+    .from('sol_wallet_transactions')
     .select('*')
-    .eq('onchain_deposit_id', onchainDepositId.toLowerCase())
+    .eq('onchain_deposit_id', normalizeChainIdOrAddr(onchainDepositId))
     .maybeSingle();
   if (error) throw new Error(`Supabase getWalletTxByDepositId error: ${error.message}`);
   return data ? normalizeWalletTx(data as WalletTransactionRecord) : null;
@@ -493,9 +446,9 @@ export async function getWalletTxByHashAndType(
 ): Promise<WalletTransactionRecord | null> {
   const sb = getSupabaseClient();
   const { data, error } = await sb
-    .from('wallet_transactions')
+    .from('sol_wallet_transactions')
     .select('*')
-    .eq('tx_hash', txHash.toLowerCase())
+    .eq('tx_hash', normalizeChainIdOrAddr(txHash))
     .eq('type', type)
     .maybeSingle();
   if (error) throw new Error(`Supabase getWalletTxByHashAndType error: ${error.message}`);
@@ -524,19 +477,19 @@ export async function insertWalletTransaction(
 ): Promise<WalletTransactionRecord> {
   const sb = getSupabaseClient();
   const { data, error } = await sb
-    .from('wallet_transactions')
+    .from('sol_wallet_transactions')
     .insert({
-      user_address: input.user_address.toLowerCase(),
+      user_address: normalizeChainIdOrAddr(input.user_address),
       type: input.type,
-      token_address: input.token_address ? input.token_address.toLowerCase() : null,
+      token_address: input.token_address ? normalizeChainIdOrAddr(input.token_address) : null,
       token_symbol: input.token_symbol ?? null,
       token_amount_raw: input.token_amount_raw ?? null,
       usdc_amount_raw: input.usdc_amount_raw,
       usd_amount: input.usd_amount,
-      onchain_deposit_id: input.onchain_deposit_id ? input.onchain_deposit_id.toLowerCase() : null,
-      tx_hash: input.tx_hash ? input.tx_hash.toLowerCase() : null,
-      swap_tx_hash: input.swap_tx_hash ? input.swap_tx_hash.toLowerCase() : null,
-      credit_tx_hash: input.credit_tx_hash ? input.credit_tx_hash.toLowerCase() : null,
+      onchain_deposit_id: input.onchain_deposit_id ? normalizeChainIdOrAddr(input.onchain_deposit_id) : null,
+      tx_hash: input.tx_hash ? normalizeChainIdOrAddr(input.tx_hash) : null,
+      swap_tx_hash: input.swap_tx_hash ? normalizeChainIdOrAddr(input.swap_tx_hash) : null,
+      credit_tx_hash: input.credit_tx_hash ? normalizeChainIdOrAddr(input.credit_tx_hash) : null,
       reference_id: input.reference_id ?? null,
       status: input.status,
       metadata: input.metadata ?? {},
@@ -562,7 +515,7 @@ export async function updateWalletTransaction(
 ): Promise<WalletTransactionRecord> {
   const sb = getSupabaseClient();
   const { data, error } = await sb
-    .from('wallet_transactions')
+    .from('sol_wallet_transactions')
     .update({
       ...patch,
       updated_at: new Date().toISOString(),

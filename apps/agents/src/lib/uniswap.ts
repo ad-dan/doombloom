@@ -1,4 +1,4 @@
-import { SEPOLIA_CHAIN_ID, agentSubname } from '@doomorbloom/shared';
+import { AGENT_DISPLAY_NAMES, SEPOLIA_CHAIN_ID } from '@doomorbloom/shared';
 import { getAddress, type Address, type Hex } from 'viem';
 
 const UNISWAP_API_BASE = 'https://trade-api.gateway.uniswap.org/v1';
@@ -63,7 +63,7 @@ export async function getUniswapSwapCalldata(
     'x-api-key': input.apiKey,
     'x-permit2-disabled': 'true',
     'X-Agent-Info': JSON.stringify({
-      agent_id: input.agentEnsName ?? agentSubname('trader'),
+      agent_id: input.agentEnsName ?? AGENT_DISPLAY_NAMES.trader.toLowerCase(),
       decision_origin: 'autonomous',
     }),
   };

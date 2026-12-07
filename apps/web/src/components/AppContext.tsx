@@ -7,7 +7,6 @@ import type {
   ThesisRecord,
   TopicsFeedResponse,
   WalletSummaryResponse,
-  X402ReceiptRecord,
 } from '@doomorbloom/shared';
 import { FALLBACK_TOPICS, TOP_TOPIC_BUTTON_COUNT } from '@doomorbloom/shared';
 import {
@@ -51,7 +50,6 @@ interface AppContextValue {
   theses: ThesisRecord[];
   positions: PositionRecord[];
   logs: AgentLogRecord[];
-  x402Receipts: X402ReceiptRecord[];
   selectedThesisId: string | null;
   setSelectedThesisId: (id: string | null) => void;
   activeThesis: ThesisRecord | null;
@@ -97,7 +95,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [theses, setTheses] = useState<ThesisRecord[]>([]);
   const [positions, setPositions] = useState<PositionRecord[]>([]);
   const [logs, setLogs] = useState<AgentLogRecord[]>([]);
-  const [x402Receipts, setX402Receipts] = useState<X402ReceiptRecord[]>([]);
   const [selectedThesisId, setSelectedThesisId] = useState<string | null>(null);
   const [realtimeStatus, setRealtimeStatus] = useState<string>('CONNECTING');
   const [snapshotError, setSnapshotError] = useState<string | null>(null);
@@ -296,7 +293,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setTheses(snap.theses);
       setPositions(snap.positions);
       setLogs(snap.logs);
-      setX402Receipts(snap.x402Receipts);
       setSnapshotError(null);
       setSelectedThesisId((prev) => {
         if (prev && snap.theses.some((t) => t.id === prev)) return prev;
@@ -378,12 +374,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         setLogs((prev) => {
           if (prev.some((item) => item.id === record.id)) return prev;
           return [record, ...prev].slice(0, 150);
-        });
-      },
-      onReceiptInsert: (record) => {
-        setX402Receipts((prev) => {
-          if (prev.some((item) => item.tx_hash === record.tx_hash)) return prev;
-          return [record, ...prev];
         });
       },
     });
@@ -476,7 +466,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       theses,
       positions,
       logs,
-      x402Receipts,
       selectedThesisId,
       setSelectedThesisId,
       activeThesis,
@@ -509,7 +498,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       theses,
       positions,
       logs,
-      x402Receipts,
       selectedThesisId,
       activeThesis,
       realtimeStatus,

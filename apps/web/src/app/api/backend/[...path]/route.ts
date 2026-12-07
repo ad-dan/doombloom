@@ -9,8 +9,6 @@ const ALLOWED_GET_PATTERNS = [
   /^api\/wallet\/quote$/,
   /^api\/wallet\/0x[0-9a-fA-F]{40}$/,
   /^api\/topics$/,
-  /^api\/x402\/thesis$/,
-  /^agents\/(scout|critic|trader|warden)\.json$/,
 ];
 
 const ALLOWED_POST_PATTERNS = [
@@ -24,8 +22,6 @@ const ALLOWED_POST_PATTERNS = [
   /^api\/theses\/[0-9a-fA-F-]+\/close$/,
   /^api\/positions\/[0-9a-fA-F-]+\/settle$/,
   /^api\/demo\/rogue-test$/,
-  /^a2a\/(scout|critic|trader|warden)$/,
-  /^mcp\/(scout|critic|trader|warden)$/,
 ];
 
 function getRailwayBaseUrl(): string {

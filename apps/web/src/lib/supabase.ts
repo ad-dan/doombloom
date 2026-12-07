@@ -3,10 +3,14 @@ import type {
   AgentLogRecord,
   PositionRecord,
   ThesisRecord,
-  X402ReceiptRecord,
 } from '@doomorbloom/shared';
 
 let browserClient: SupabaseClient | null = null;
+
+function normalizeChainAddress(address: string): string {
+  const trimmed = address.trim();
+  return /^0x[0-9a-fA-F]+$/.test(trimmed) ? trimmed.toLowerCase() : trimmed;
+}
 
 export function getSupabaseBrowserClient(): SupabaseClient | null {
   if (browserClient) return browserClient;
@@ -27,25 +31,23 @@ export interface DashboardSnapshot {
   theses: ThesisRecord[];
   positions: PositionRecord[];
   logs: AgentLogRecord[];
-  x402Receipts: X402ReceiptRecord[];
 }
 
 export async function fetchDashboardSnapshot(userAddress?: string): Promise<DashboardSnapshot> {
   const sb = getSupabaseBrowserClient();
   if (!sb) {
-    return { theses: [], positions: [], logs: [], x402Receipts: [] };
+    return { theses: [], positions: [], logs: [] };
   }
 
-  const normalizedUser = userAddress?.trim().toLowerCase() || null;
+  const normalizedUser = userAddress?.trim() ? normalizeChainAddress(userAddress) : null;
 
-  const [thesesRes, positionsRes, logsRes, receiptsRes, userThesesRes] = await Promise.all([
-    sb.from('theses').select('*').order('created_at', { ascending: false }).limit(25),
-    sb.from('positions').select('*').order('updated_at', { ascending: false }).limit(100),
-    sb.from('agent_logs').select('*').order('created_at', { ascending: false }).limit(120),
-    sb.from('x402_receipts').select('*').order('created_at', { ascending: false }).limit(20),
+  const [thesesRes, positionsRes, logsRes, userThesesRes] = await Promise.all([
+    sb.from('sol_theses').select('*').order('created_at', { ascending: false }).limit(25),
+    sb.from('sol_positions').select('*').order('updated_at', { ascending: false }).limit(100),
+    sb.from('sol_agent_logs').select('*').order('created_at', { ascending: false }).limit(120),
     normalizedUser
       ? sb
-          .from('theses')
+          .from('sol_theses')
           .select('*')
           .eq('user_address', normalizedUser)
           .order('created_at', { ascending: false })
@@ -56,7 +58,6 @@ export async function fetchDashboardSnapshot(userAddress?: string): Promise<Dash
   if (thesesRes.error) throw new Error(thesesRes.error.message);
   if (positionsRes.error) throw new Error(positionsRes.error.message);
   if (logsRes.error) throw new Error(logsRes.error.message);
-  if (receiptsRes.error) throw new Error(receiptsRes.error.message);
   if (userThesesRes.error) throw new Error(userThesesRes.error.message);
 
   const thesisMap = new Map<string, ThesisRecord>();
@@ -75,7 +76,7 @@ export async function fetchDashboardSnapshot(userAddress?: string): Promise<Dash
 
   if (userTheses.length > 0) {
     const userThesisIds = userTheses.map((t) => t.id);
-    const userPosRes = await sb.from('positions').select('*').in('thesis_id', userThesisIds);
+    const userPosRes = await sb.from('sol_positions').select('*').in('thesis_id', userThesisIds);
     if (userPosRes.error) throw new Error(userPosRes.error.message);
     for (const row of (userPosRes.data ?? []) as PositionRecord[]) {
       positionMap.set(row.id, row);
@@ -93,7 +94,6 @@ export async function fetchDashboardSnapshot(userAddress?: string): Promise<Dash
     theses: mergedTheses,
     positions: mergedPositions,
     logs: (logsRes.data ?? []) as AgentLogRecord[],
-    x402Receipts: (receiptsRes.data ?? []) as X402ReceiptRecord[],
   };
 }
 
@@ -101,17 +101,16 @@ export function subscribeToDashboardRealtime(callbacks: {
   onThesisChange: (record: ThesisRecord) => void;
   onPositionChange: (record: PositionRecord) => void;
   onAgentLogInsert: (record: AgentLogRecord) => void;
-  onReceiptInsert?: (record: X402ReceiptRecord) => void;
   onStatus?: (status: string) => void;
 }): () => void {
   const sb = getSupabaseBrowserClient();
   if (!sb) return () => undefined;
 
   const channel: RealtimeChannel = sb
-    .channel('doomorbloom-dashboard-live')
+    .channel('doomorbloom-sol-dashboard-live')
     .on(
       'postgres_changes',
-      { event: '*', schema: 'public', table: 'theses' },
+      { event: '*', schema: 'public', table: 'sol_theses' },
       (payload) => {
         if (payload.new && typeof payload.new === 'object') {
           callbacks.onThesisChange(payload.new as ThesisRecord);
@@ -120,7 +119,7 @@ export function subscribeToDashboardRealtime(callbacks: {
     )
     .on(
       'postgres_changes',
-      { event: '*', schema: 'public', table: 'positions' },
+      { event: '*', schema: 'public', table: 'sol_positions' },
       (payload) => {
         if (payload.new && typeof payload.new === 'object') {
           callbacks.onPositionChange(payload.new as PositionRecord);
@@ -129,19 +128,10 @@ export function subscribeToDashboardRealtime(callbacks: {
     )
     .on(
       'postgres_changes',
-      { event: 'INSERT', schema: 'public', table: 'agent_logs' },
+      { event: 'INSERT', schema: 'public', table: 'sol_agent_logs' },
       (payload) => {
         if (payload.new && typeof payload.new === 'object') {
           callbacks.onAgentLogInsert(payload.new as AgentLogRecord);
-        }
-      },
-    )
-    .on(
-      'postgres_changes',
-      { event: 'INSERT', schema: 'public', table: 'x402_receipts' },
-      (payload) => {
-        if (payload.new && typeof payload.new === 'object') {
-          callbacks.onReceiptInsert?.(payload.new as X402ReceiptRecord);
         }
       },
     )
@@ -161,15 +151,15 @@ export function subscribeToWalletRealtime(
   const sb = getSupabaseBrowserClient();
   if (!sb || !userAddress) return () => undefined;
 
-  const normalized = userAddress.toLowerCase();
+  const normalized = normalizeChainAddress(userAddress);
   const channel: RealtimeChannel = sb
-    .channel(`doomorbloom-wallet-${normalized}`)
+    .channel(`doomorbloom-sol-wallet-${normalized}`)
     .on(
       'postgres_changes',
       {
         event: '*',
         schema: 'public',
-        table: 'wallet_accounts',
+        table: 'sol_wallet_accounts',
         filter: `user_address=eq.${normalized}`,
       },
       () => onWalletUpdate(),
@@ -179,7 +169,7 @@ export function subscribeToWalletRealtime(
       {
         event: '*',
         schema: 'public',
-        table: 'wallet_transactions',
+        table: 'sol_wallet_transactions',
         filter: `user_address=eq.${normalized}`,
       },
       () => onWalletUpdate(),

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { serve } from '@hono/node-server';
 import {
-  AGENT_ENS_LABELS,
+  AGENT_DISPLAY_NAMES,
   SEPOLIA_ADDRESSES,
   SEPOLIA_CHAIN_ID,
   doomBloomMarketSimAbi,
@@ -24,7 +24,6 @@ import {
   verifySiweAndIssueSession,
 } from './lib/auth.js';
 import { getPositionsByThesisId, getThesisById } from './lib/supabase.js';
-import { registerAgentProtocolRoutes } from './routes/agentProtocols.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
@@ -88,13 +87,11 @@ app.use(
   cors({
     origin: '*',
     allowMethods: ['GET', 'POST', 'OPTIONS'],
-    allowHeaders: ['Content-Type', 'Authorization', 'X-Auth-Token', 'X-PAYMENT', 'PAYMENT-SIGNATURE'],
-    exposeHeaders: ['X-PAYMENT-REQUIRED', 'X-PAYMENT-RESPONSE'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Auth-Token'],
   }),
 );
 
 const warden = new WardenService();
-registerAgentProtocolRoutes(app, warden);
 
 app.get('/health', async (c) => {
   try {
@@ -133,10 +130,10 @@ app.get('/health', async (c) => {
         marketSimReserveUsdc: formatUnits(reserveBalance, 6),
       },
       agents: {
-        scout: `${AGENT_ENS_LABELS.scout}.${SEPOLIA_ADDRESSES.ensv2.domain}`,
-        critic: `${AGENT_ENS_LABELS.critic}.${SEPOLIA_ADDRESSES.ensv2.domain}`,
-        trader: `${AGENT_ENS_LABELS.trader}.${SEPOLIA_ADDRESSES.ensv2.domain}`,
-        warden: `${AGENT_ENS_LABELS.warden}.${SEPOLIA_ADDRESSES.ensv2.domain}`,
+        scout: AGENT_DISPLAY_NAMES.scout,
+        critic: AGENT_DISPLAY_NAMES.critic,
+        trader: AGENT_DISPLAY_NAMES.trader,
+        warden: AGENT_DISPLAY_NAMES.warden,
       },
     });
   } catch (err) {
