@@ -1,18 +1,9 @@
 'use client';
 
 import type { DraftThesisResponse, PrepareTradeResponse } from '@doomorbloom/shared';
-import {
-  AlertTriangle,
-  ArrowRight,
-  Flame,
-  Loader2,
-  MessageSquarePlus,
-  Sparkles,
-} from 'lucide-react';
-import Link from 'next/link';
+import { AlertTriangle, Flame, Loader2, X } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { useAppState } from '@/components/AppContext';
-import { AgentAvatar } from '@/components/Mascots';
 import type { PendingPreparedTrade } from '@/components/TradeConfirmDialog';
 
 const DRAFT_STAKE_PRESETS = [10, 25, 50, 100] as const;
@@ -86,7 +77,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
         error?: string;
       };
       if (!res.ok) {
-        throw new Error(json.error || `Draft failed (HTTP ${res.status})`);
+        throw new Error(json.error || `Request failed (${res.status})`);
       }
 
       setLatestDraft(json);
@@ -97,7 +88,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
       }
       await refreshSnapshot();
     } catch (err) {
-      setDraftError(err instanceof Error ? err.message : 'Failed to compile tweet thesis.');
+      setDraftError(err instanceof Error ? err.message : 'Could not post thesis.');
     } finally {
       setIsDrafting(false);
     }
@@ -126,7 +117,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
         error?: string;
       };
       if (!res.ok) {
-        throw new Error(json.error || `Prepare failed (HTTP ${res.status})`);
+        throw new Error(json.error || `Request failed (${res.status})`);
       }
       onPreparedTrade({
         prepared: json,
@@ -136,7 +127,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
         isPublic: latestDraft.thesis.is_public ?? true,
       });
     } catch (err) {
-      setDraftError(err instanceof Error ? err.message : 'Failed to prepare Phantom bundle.');
+      setDraftError(err instanceof Error ? err.message : 'Could not prepare trade.');
     } finally {
       setIsPreparingDraftApe(false);
     }
@@ -144,44 +135,15 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
 
   return (
     <section
-      aria-label="Tweet Thesis Composer"
-      className="nb-card flex h-full flex-col justify-between bg-[var(--surface)] p-5 sm:p-6"
+      aria-label="Post a thesis"
+      className="nb-card bg-[var(--surface)] p-4 sm:p-5"
     >
-      <div>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#141414] bg-[var(--solar)] shadow-[2px_2px_0_#141414]">
-              <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <div>
-              <h2 className="font-display text-base font-extrabold tracking-tight sm:text-lg">
-                Tweet Thesis
-              </h2>
-              <p className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                Compile a multi-market basket in plain English
-              </p>
-            </div>
-          </div>
-
-          <span className="nb-badge bg-[var(--sky-soft)] font-mono text-[11px]">
-            Zero gas to post
-          </span>
-        </div>
-
-        <form onSubmit={(e) => void handleTweetSubmit(e)} noValidate className="space-y-4">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor={tweetInputId}
-                className="font-display text-sm font-extrabold tracking-tight"
-              >
-                Drop your market take <span aria-hidden="true">*</span>
-              </label>
-              <span className="font-mono text-[11px] font-bold text-[var(--ink-muted)] tabular-nums">
-                {rawText.length}/500
-              </span>
-            </div>
-
+      <form onSubmit={(e) => void handleTweetSubmit(e)} noValidate className="space-y-3">
+        <div>
+          <label htmlFor={tweetInputId} className="visually-hidden">
+            Your market thesis
+          </label>
+          <div className="relative">
             <textarea
               ref={tweetTextareaRef}
               id={tweetInputId}
@@ -189,7 +151,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
               required
               minLength={8}
               maxLength={500}
-              rows={4}
+              rows={3}
               value={rawText}
               onChange={(e) => {
                 setRawText(e.target.value);
@@ -198,156 +160,148 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
               onBlur={() => setTweetTouched(true)}
               aria-invalid={tweetInvalid ? 'true' : 'false'}
               aria-describedby={tweetInvalid ? tweetErrorId : undefined}
-              placeholder="e.g. AI capex slows in 2026, NVDA misses earnings and Fed cuts rates twice..."
-              className={`nb-input mt-2 min-h-[112px] resize-y py-3 text-sm leading-relaxed ${
+              placeholder="What do you think happens next? e.g. Fed cuts rates twice in 2026..."
+              className={`nb-input min-h-[96px] resize-y py-3 pr-14 text-sm leading-relaxed sm:text-base ${
                 tweetInvalid ? 'user-invalid-fallback' : ''
               }`}
             />
-
-            {tweetInvalid && (
-              <p
-                id={tweetErrorId}
-                className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[#991b1b]"
-              >
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                Write at least 8 characters describing your market thesis.
-              </p>
-            )}
-
-            <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Sample thesis ideas">
-              {SAMPLE_TWEETS.map((sample) => (
-                <button
-                  key={sample.label}
-                  type="button"
-                  onClick={() => {
-                    setRawText(sample.text);
-                    setTweetTouched(false);
-                    setDraftError(null);
-                  }}
-                  className="nb-pill-chip bg-[var(--surface-muted)]/70 px-2.5 py-1 text-[11px] hover:bg-[var(--solar-soft)]"
-                >
-                  <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  {sample.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/55 px-3.5 py-2.5">
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">
-              <input
-                type="checkbox"
-                checked={tweetPublic}
-                onChange={(e) => setTweetPublic(e.target.checked)}
-                className="h-4 w-4 accent-[#141414]"
-              />
-              <span>Publish to Social Feed (others can APE or FADE)</span>
-            </label>
-
-            <span className="text-[11px] font-semibold text-[var(--ink-muted)]">
-              Bloomer builds basket · Doomer writes FADE take
+            <span className="pointer-events-none absolute right-3 bottom-2.5 font-mono text-[11px] font-bold text-[var(--ink-muted)] tabular-nums">
+              {rawText.length}/500
             </span>
           </div>
 
-          {draftError && (
-            <div
-              role="alert"
-              className="nb-card-sm bg-[var(--doom-soft)] px-3.5 py-2.5 text-xs font-bold text-[#7f1d1d]"
+          {tweetInvalid && (
+            <p
+              id={tweetErrorId}
+              className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[#991b1b]"
             >
-              {draftError}
-            </div>
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Write at least 8 characters.
+            </p>
           )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="Examples">
+          {SAMPLE_TWEETS.map((sample) => (
+            <button
+              key={sample.label}
+              type="button"
+              onClick={() => {
+                setRawText(sample.text);
+                setTweetTouched(false);
+                setDraftError(null);
+              }}
+              className="nb-pill-chip min-h-[30px] bg-[var(--surface-muted)]/70 px-2.5 py-0.5 text-[11px] hover:bg-[var(--solar-soft)]"
+            >
+              {sample.label}
+            </button>
+          ))}
+        </div>
+
+        {draftError && (
+          <div
+            role="alert"
+            className="nb-card-sm bg-[var(--doom-soft)] px-3.5 py-2 text-xs font-bold text-[#7f1d1d]"
+          >
+            {draftError}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[var(--ink-muted)]">
+            <input
+              type="checkbox"
+              checked={tweetPublic}
+              onChange={(e) => setTweetPublic(e.target.checked)}
+              className="h-4 w-4 accent-[#141414]"
+            />
+            <span>Share to feed</span>
+          </label>
 
           <button
             type="submit"
             disabled={isDrafting}
-            className="nb-btn w-full bg-[var(--solar)] text-sm sm:text-base"
+            className="nb-btn bg-[var(--solar)] px-6 text-sm"
           >
             {isDrafting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Bloomer &amp; Doomer compiling basket…</span>
+                <span>Posting…</span>
               </>
             ) : (
-              <>
-                <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
-                <span>Post Thesis (Free)</span>
-              </>
+              <span>Post Thesis</span>
             )}
           </button>
-        </form>
+        </div>
+      </form>
 
-        {latestDraft?.thesis && (
-          <div className="mt-4 space-y-3 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)]/70 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <span className="nb-badge bg-[var(--bloom)] uppercase">
-                  Compiled · {latestDraft.verdict}
-                </span>
-                <span className="text-xs font-extrabold">{latestDraft.thesis.topic}</span>
-              </div>
+      {latestDraft?.thesis && (
+        <div className="mt-4 space-y-3 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)]/70 p-4">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="nb-badge bg-[var(--bloom)] uppercase">
+                {latestDraft.thesis.stance}
+              </span>
+              <span className="text-sm font-extrabold">{latestDraft.thesis.topic}</span>
             </div>
-
-            <p className="text-xs font-semibold text-[var(--ink-muted)]">
-              {latestDraft.causalNarrative}
-            </p>
-
-            {latestDraft.counterTake && (
-              <div className="flex items-start gap-2 rounded-xl border border-[#141414] bg-[var(--solar-soft)] px-3 py-2 text-xs">
-                <AgentAvatar role="critic" className="mt-0.5 h-5 w-5 shrink-0" />
-                <span className="font-bold">
-                  Doomer FADE Take: {latestDraft.counterTake}
-                </span>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#141414]/20 pt-2.5">
-              <div className="flex items-center gap-1" role="group" aria-label="Select stake amount">
-                {DRAFT_STAKE_PRESETS.map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    aria-pressed={draftStakeUsd === amt}
-                    onClick={() => setDraftStakeUsd(amt)}
-                    className={`nb-pill-chip min-h-[32px] px-2.5 font-mono text-[11px] ${
-                      draftStakeUsd === amt
-                        ? 'bg-[var(--solar)]'
-                        : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
-                    }`}
-                  >
-                    ${amt}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                disabled={isPreparingDraftApe}
-                onClick={() => void handleApeLatestDraft()}
-                className="nb-pill-chip bg-[var(--solar)] text-xs font-extrabold hover:bg-[var(--bloom)]"
-              >
-                {isPreparingDraftApe ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                Stake ${draftStakeUsd} on Your Take
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setLatestDraft(null)}
+              aria-label="Dismiss draft preview"
+              className="rounded-full p-1 hover:bg-black/10"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
-        )}
-      </div>
 
-      <div className="mt-4 flex items-center justify-between gap-2 border-t-2 border-[#141414]/12 pt-3 text-xs font-semibold text-[var(--ink-muted)]">
-        <span>Want a direct single-topic DOOM or BLOOM bet?</span>
-        <Link
-          href="/doblo"
-          className="inline-flex items-center gap-1 font-extrabold text-[var(--ink)] underline decoration-2 underline-offset-2 hover:text-[#1d4ed8]"
-        >
-          Open Doblo
-          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-        </Link>
-      </div>
+          <p className="text-xs font-semibold text-[var(--ink-muted)]">
+            {latestDraft.causalNarrative}
+          </p>
+
+          {latestDraft.counterTake && (
+            <details className="nb-details rounded-xl border border-[#141414]/40 bg-[var(--solar-soft)] px-3 py-1.5 text-xs">
+              <summary className="cursor-pointer font-bold">Counter-take</summary>
+              <p className="mt-1 font-medium text-[var(--ink-muted)]">
+                {latestDraft.counterTake}
+              </p>
+            </details>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#141414]/15 pt-2.5">
+            <div className="flex items-center gap-1" role="group" aria-label="Select stake amount">
+              {DRAFT_STAKE_PRESETS.map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  aria-pressed={draftStakeUsd === amt}
+                  onClick={() => setDraftStakeUsd(amt)}
+                  className={`nb-pill-chip min-h-[32px] px-2.5 font-mono text-[11px] ${
+                    draftStakeUsd === amt
+                      ? 'bg-[var(--solar)]'
+                      : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
+                  }`}
+                >
+                  ${amt}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              disabled={isPreparingDraftApe}
+              onClick={() => void handleApeLatestDraft()}
+              className="nb-pill-chip bg-[var(--solar)] text-xs font-extrabold hover:bg-[var(--bloom)]"
+            >
+              {isPreparingDraftApe ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              Stake ${draftStakeUsd}
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

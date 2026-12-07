@@ -26,8 +26,6 @@ import {
 } from '@/components/Mascots';
 import {
   formatCents,
-  formatMarketSourceLabel,
-  formatResolverTrustBadge,
   formatSignedUsd,
   formatTimeAgo,
   formatUsd,
@@ -81,8 +79,7 @@ export function PositionsBoard({
 }: PositionsBoardProps) {
   const { connection } = useConnection();
   const { sendTransaction } = useWallet();
-  const { walletAddress, setWalletDialogOpen, refreshBalances, resolversByAuthority } =
-    useAppState();
+  const { walletAddress, setWalletDialogOpen, refreshBalances } = useAppState();
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [actionFilter, setActionFilter] = useState<ActionFilter>('all');
@@ -99,7 +96,6 @@ export function PositionsBoard({
     adminMode ? adminScope : walletAddress ? 'mine' : 'all';
 
   const scopedTheses = useMemo(() => {
-    // Only display staked/active/settled/failed theses on Portfolio (skip unstaked free drafts)
     const traded = theses.filter(
       (t) =>
         t.status !== 'open' ||
@@ -218,17 +214,15 @@ export function PositionsBoard({
         settledCount?: number;
       };
       if (!res.ok) {
-        throw new Error(json.error || `Auto-settle failed (HTTP ${res.status})`);
+        throw new Error(json.error || `Auto-settle failed (${res.status})`);
       }
       setOracleNotice({
-        text: `Oracles checked ${json.checked ?? 0} expired market(s), settled ${
-          json.settledCount ?? 0
-        }.`,
+        text: `Checked ${json.checked ?? 0} market(s), settled ${json.settledCount ?? 0}.`,
       });
       await Promise.all([onDataUpdated(), refreshBalances()]);
     } catch (err) {
       setOracleNotice({
-        text: err instanceof Error ? err.message : 'Oracle auto-settlement failed.',
+        text: err instanceof Error ? err.message : 'Auto-settlement failed.',
         isError: true,
       });
     } finally {
@@ -302,7 +296,7 @@ export function PositionsBoard({
       setLegFeedback((prev) => ({
         ...prev,
         [pos.id]: {
-          text: mode === 'sell' ? 'Sold early into pm-AMM curve!' : 'Winnings claimed!',
+          text: mode === 'sell' ? 'Position closed.' : 'Winnings claimed.',
           txSig: primarySignature,
         },
       }));
@@ -340,13 +334,13 @@ export function PositionsBoard({
         status?: string;
       };
       if (!res.ok) {
-        throw new Error(json.error || `Settle failed (HTTP ${res.status})`);
+        throw new Error(json.error || `Settle failed (${res.status})`);
       }
 
       setLegFeedback((prev) => ({
         ...prev,
         [pos.id]: {
-          text: `Market settled: ${json.status ?? side.toUpperCase()}`,
+          text: `Settled: ${json.status ?? side.toUpperCase()}`,
           txSig: json.resolveTxSig ?? null,
         },
       }));
@@ -384,7 +378,7 @@ export function PositionsBoard({
             <div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink)]/80">
-                  Open Positions
+                  Open
                 </span>
                 <span className="rounded-full border border-[#141414] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-extrabold tabular-nums">
                   {counts.closed} closed
@@ -401,7 +395,7 @@ export function PositionsBoard({
                 <span>Bloom {counts.bloomPct}%</span>
               </div>
               <div
-                className="flex h-2.5 overflow-hidden rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)]"
+                className="flex h-2 overflow-hidden rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)]"
                 aria-hidden="true"
               >
                 <div className="bg-[var(--doom)]" style={{ width: `${counts.doomPct}%` }} />
@@ -434,7 +428,7 @@ export function PositionsBoard({
             </div>
             <div className="mt-1 inline-flex items-center rounded-full border border-[#141414] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-extrabold tabular-nums">
               {portfolioTotals.totalPnlPct >= 0 ? '+' : ''}
-              {portfolioTotals.totalPnlPct.toFixed(1)}% return
+              {portfolioTotals.totalPnlPct.toFixed(1)}%
             </div>
           </div>
         </div>
@@ -444,7 +438,7 @@ export function PositionsBoard({
         <div className="flex flex-wrap items-center gap-2">
           <div
             role="group"
-            aria-label="Filter positions by action"
+            aria-label="Filter by action"
             className="flex flex-wrap gap-1.5"
           >
             {(
@@ -460,7 +454,7 @@ export function PositionsBoard({
                 type="button"
                 onClick={() => setActionFilter(item.id)}
                 aria-pressed={actionFilter === item.id}
-                className={`nb-pill-chip min-h-[38px] px-3.5 ${
+                className={`nb-pill-chip min-h-[36px] px-3.5 ${
                   actionFilter === item.id
                     ? 'bg-[var(--lilac)]'
                     : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
@@ -473,12 +467,12 @@ export function PositionsBoard({
 
           <div
             role="group"
-            aria-label="Filter positions by status"
+            aria-label="Filter by status"
             className="flex flex-wrap gap-1.5"
           >
             {(
               [
-                { id: 'all', label: 'Any Status' },
+                { id: 'all', label: 'All' },
                 { id: 'active', label: `Active (${counts.active})` },
                 { id: 'closed', label: `Closed (${counts.closed})` },
               ] as const
@@ -488,7 +482,7 @@ export function PositionsBoard({
                 type="button"
                 onClick={() => setStatusFilter(item.id)}
                 aria-pressed={statusFilter === item.id}
-                className={`nb-pill-chip min-h-[38px] px-3.5 ${
+                className={`nb-pill-chip min-h-[36px] px-3.5 ${
                   statusFilter === item.id
                     ? 'bg-[var(--solar)]'
                     : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
@@ -511,7 +505,7 @@ export function PositionsBoard({
                 type="button"
                 onClick={() => setAdminScope('mine')}
                 aria-pressed={adminScope === 'mine'}
-                className={`min-h-[38px] cursor-pointer px-3.5 text-xs font-bold ${
+                className={`min-h-[36px] cursor-pointer px-3 text-xs font-bold ${
                   adminScope === 'mine'
                     ? 'bg-[var(--sky)]'
                     : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
@@ -523,7 +517,7 @@ export function PositionsBoard({
                 type="button"
                 onClick={() => setAdminScope('all')}
                 aria-pressed={adminScope === 'all'}
-                className={`min-h-[38px] cursor-pointer border-s-2 border-[#141414] px-3.5 text-xs font-bold ${
+                className={`min-h-[36px] cursor-pointer border-s-2 border-[#141414] px-3 text-xs font-bold ${
                   adminScope === 'all'
                     ? 'bg-[var(--sky)]'
                     : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
@@ -539,14 +533,14 @@ export function PositionsBoard({
               type="button"
               onClick={() => void handleAutoSettleOracles()}
               disabled={isAutoSettling}
-              className="nb-pill-chip min-h-[38px] bg-[var(--lilac-soft)] px-4 hover:bg-[var(--lilac)] disabled:opacity-50"
+              className="nb-pill-chip min-h-[36px] bg-[var(--lilac-soft)] px-3.5 hover:bg-[var(--lilac)] disabled:opacity-50"
             >
               {isAutoSettling ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
               ) : (
                 <Gavel className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              {isAutoSettling ? 'Checking Oracles…' : 'Auto-Settle Oracles'}
+              {isAutoSettling ? 'Settling…' : 'Auto-Settle'}
             </button>
           )}
 
@@ -554,7 +548,7 @@ export function PositionsBoard({
             type="button"
             onClick={() => void handleRefreshAll()}
             disabled={isRefreshing}
-            className="nb-pill-chip min-h-[38px] bg-[var(--surface)] px-4 hover:bg-[var(--sky-soft)] disabled:opacity-50"
+            className="nb-pill-chip min-h-[36px] bg-[var(--surface)] px-3.5 hover:bg-[var(--sky-soft)] disabled:opacity-50"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
@@ -568,7 +562,7 @@ export function PositionsBoard({
       {oracleNotice && (
         <div
           role="status"
-          className={`nb-card px-4 py-2.5 text-xs font-bold ${
+          className={`nb-card-sm px-4 py-2.5 text-xs font-bold ${
             oracleNotice.isError
               ? 'bg-[var(--doom-soft)] text-[#7f1d1d]'
               : 'bg-[var(--bloom-soft)] text-[#14532d]'
@@ -579,14 +573,9 @@ export function PositionsBoard({
       )}
 
       {isLoadingSnapshot && summaries.length === 0 ? (
-        <div className="nb-card flex flex-col items-center justify-center gap-2 bg-[var(--lilac-soft)] p-8 text-sm font-bold">
-          <div className="mascot-float">
-            <BloomMascot variant="badge" className="h-12 w-12" />
-          </div>
-          <div className="flex items-center gap-2">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            <span>Loading positions…</span>
-          </div>
+        <div className="nb-card flex items-center justify-center gap-2 bg-[var(--surface)] p-8 text-sm font-bold">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <span>Loading positions…</span>
         </div>
       ) : filteredSummaries.length === 0 ? (
         <div className="nb-card border-dashed bg-[var(--peach-soft)] p-7 text-center">
@@ -596,16 +585,16 @@ export function PositionsBoard({
           </h2>
           <p className="mt-1 text-sm font-medium text-[var(--ink-muted)]">
             {summaries.length === 0
-              ? 'Deploy a single conviction on Doblo or post/APE/FADE a take on Thesis.'
-              : 'Switch filters above or open a new position.'}
+              ? 'Post a thesis or pick a bet to get started.'
+              : 'Try a different filter.'}
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
             <Link href="/" className="nb-btn bg-[var(--solar)] text-sm no-underline">
               <Rocket className="h-4 w-4" aria-hidden="true" />
-              Explore Thesis
+              Post Thesis
             </Link>
             <Link href="/doblo" className="nb-btn bg-[var(--bloom)] text-sm no-underline">
-              Open Doblo
+              Pick a Bet
             </Link>
           </div>
         </div>
@@ -694,7 +683,7 @@ export function PositionsBoard({
                         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-muted)]">
                           <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
                           <span>
-                            {legs.length} {legs.length === 1 ? 'pool' : 'pools'}
+                            {legs.length} {legs.length === 1 ? 'market' : 'markets'}
                           </span>
                           {thesis.trade_tx_sig && (
                             <a
@@ -740,7 +729,7 @@ export function PositionsBoard({
 
                       <div className="ps-2.5">
                         <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                          {lifecycle === 'live' || lifecycle === 'partial' ? 'Mark P&L' : 'P&L'}
+                          P&amp;L
                         </dt>
                         <dd className="mt-0.5">
                           {lifecycle === 'opening' ? (
@@ -797,18 +786,6 @@ export function PositionsBoard({
                             pos.status === 'OPEN' &&
                             Boolean(pos.market_pda || pos.market_id_hex);
 
-                          const marketRow =
-                            (pos.market_pda ? marketsByKey?.get(pos.market_pda) : undefined) ??
-                            (pos.market_id_hex ? marketsByKey?.get(pos.market_id_hex) : undefined) ??
-                            (pos.condition_id ? marketsByKey?.get(pos.condition_id) : undefined);
-                          const resolverAuth = marketRow?.creator_authority ?? null;
-                          const trustBadge = resolverAuth
-                            ? formatResolverTrustBadge({
-                                reputation: resolversByAuthority.get(resolverAuth) ?? null,
-                                authority: resolverAuth,
-                              })
-                            : null;
-
                           return (
                             <li
                               key={pos.id}
@@ -818,28 +795,15 @@ export function PositionsBoard({
                                 <span className="flex-1 font-bold leading-snug">
                                   {pos.question}
                                 </span>
-                                <div className="flex shrink-0 flex-wrap items-center gap-1">
-                                  <span className="rounded-full border border-[#141414]/40 bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[9px] font-bold">
-                                    {formatMarketSourceLabel(pos.source_type, pos.condition_id)}
-                                  </span>
-                                  {trustBadge && (
-                                    <span
-                                      title={trustBadge.detail}
-                                      className={`rounded-full border border-[#141414]/50 px-1.5 py-0.5 font-mono text-[9px] font-extrabold ${trustBadge.bgClass}`}
-                                    >
-                                      {trustBadge.label}
-                                    </span>
-                                  )}
-                                  <span
-                                    className={`rounded-full border border-[#141414] px-2 py-0.5 font-mono text-[10px] font-extrabold ${
-                                      pos.side === 'YES'
-                                        ? 'bg-[var(--bloom)]'
-                                        : 'bg-[var(--doom)]'
-                                    }`}
-                                  >
-                                    {pos.side}
-                                  </span>
-                                </div>
+                                <span
+                                  className={`shrink-0 rounded-full border border-[#141414] px-2 py-0.5 font-mono text-[10px] font-extrabold ${
+                                    pos.side === 'YES'
+                                      ? 'bg-[var(--bloom)]'
+                                      : 'bg-[var(--doom)]'
+                                  }`}
+                                >
+                                  {pos.side}
+                                </span>
                               </div>
 
                               <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
@@ -871,7 +835,7 @@ export function PositionsBoard({
                                       ) : (
                                         <Coins className="h-3 w-3" aria-hidden="true" />
                                       )}
-                                      Sell Early
+                                      Sell
                                     </button>
                                   )}
 

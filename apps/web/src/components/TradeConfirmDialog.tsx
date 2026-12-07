@@ -6,16 +6,15 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
+  ChevronRight,
   Coins,
   Loader2,
   ShieldAlert,
-  Sparkles,
   Wallet,
   X,
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAppState } from '@/components/AppContext';
-import { AgentAvatar } from '@/components/Mascots';
 import {
   formatCents,
   formatMarketSourceLabel,
@@ -98,7 +97,7 @@ export function TradeConfirmDialog({
 
     setIsSigning(true);
     setErrorMsg(null);
-    setStatusStep('Waiting for Phantom approval…');
+    setStatusStep('Confirm in wallet…');
 
     try {
       const { primarySignature } = await executePreparedVersionedTxs({
@@ -110,7 +109,7 @@ export function TradeConfirmDialog({
         sendTransaction: (tx, conn) => sendTransaction(tx, conn, { skipPreflight: false }),
       });
 
-      setStatusStep('Indexing confirmed Devnet bundle…');
+      setStatusStep('Finalizing…');
 
       const confirmRes = await fetch('/api/backend/api/trades/confirm', {
         method: 'POST',
@@ -137,7 +136,7 @@ export function TradeConfirmDialog({
         thesis?: { id: string };
       };
       if (!confirmRes.ok) {
-        throw new Error(confirmJson.error || `Confirm failed (HTTP ${confirmRes.status})`);
+        throw new Error(confirmJson.error || `Confirm failed (${confirmRes.status})`);
       }
 
       const finalThesisId = confirmJson.thesis?.id ?? pending.prepared.thesisId;
@@ -193,7 +192,7 @@ export function TradeConfirmDialog({
         }
         pressedOutsideRef.current = false;
       }}
-      className="nb-card m-auto max-h-[88dvh] w-[min(94vw,620px)] overflow-y-auto bg-[var(--surface)] p-5 text-[var(--ink)] sm:p-6"
+      className="nb-card m-auto max-h-[88dvh] w-[min(94vw,560px)] overflow-y-auto bg-[var(--surface)] p-5 text-[var(--ink)] sm:p-6"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -204,23 +203,15 @@ export function TradeConfirmDialog({
                   ? 'bg-[var(--doom)]'
                   : prepared.action === 'APE'
                     ? 'bg-[var(--bloom)]'
-                    : 'bg-[var(--solar)]'
+                    : isDoom
+                      ? 'bg-[var(--doom-soft)]'
+                      : 'bg-[var(--bloom-soft)]'
               }`}
             >
-              {prepared.action === 'ORIGINAL'
-                ? '1-Click Bundle'
-                : `${prepared.action} Execution`}
-            </span>
-            <span
-              className={`nb-badge uppercase ${
-                isDoom ? 'bg-[var(--doom-soft)]' : 'bg-[var(--bloom-soft)]'
-              }`}
-            >
-              {prepared.stance}
+              {prepared.action === 'ORIGINAL' ? prepared.stance : prepared.action}
             </span>
             <span className="nb-badge bg-[var(--sky-soft)] font-mono">
-              {prepared.quoteSummary.length}{' '}
-              {prepared.quoteSummary.length === 1 ? 'leg' : 'legs'} · {formatUsd(amountUsd)}
+              {formatUsd(amountUsd)}
             </span>
           </div>
           <h1 id={titleId} className="mt-2 truncate text-xl font-extrabold tracking-tight">
@@ -239,109 +230,85 @@ export function TradeConfirmDialog({
         </button>
       </div>
 
-      {prepared.counterTake && (
-        <div className="mt-4 flex items-start gap-2.5 rounded-2xl border-2 border-[#141414] bg-[var(--solar-soft)] p-3">
-          <AgentAvatar role="critic" className="h-8 w-8 shrink-0" />
-          <div className="min-w-0 text-xs">
-            <div className="font-extrabold uppercase tracking-wide text-[var(--ink)]">
-              Doomer Counter-Take
-            </div>
-            <p className="mt-0.5 font-semibold leading-snug text-[var(--ink-muted)]">
-              {prepared.counterTake}
-            </p>
-          </div>
-        </div>
-      )}
-
-      <div className="mt-4 space-y-2.5">
-        <div className="flex items-center justify-between text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-          <span>Zoomer v0 Bundle Preview</span>
-          <span
-            className={`rounded-full border border-[#141414] px-2 py-0.5 text-[10px] ${
-              prepared.simulationOk ? 'bg-[var(--bloom)]' : 'bg-[var(--solar)]'
-            }`}
-          >
-            {prepared.simulationOk ? 'Preflight OK' : 'Review Simulation'}
-          </span>
-        </div>
-
+      <div className="mt-4 space-y-2">
         <ul className="space-y-2">
-          {prepared.quoteSummary.map((leg) => {
-            const auth = leg.creatorAuthority ?? leg.resolverTrust?.authority ?? null;
-            const trustBadge = formatResolverTrustBadge({
-              trust: leg.resolverTrust,
-              reputation: auth ? resolversByAuthority.get(auth) ?? null : null,
-              authority: auth,
-            });
-            return (
-              <li
-                key={`${leg.marketPda}-${leg.side}`}
-                className="rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/60 p-3"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <p className="flex-1 text-xs font-extrabold leading-snug">{leg.question}</p>
-                  <div className="flex shrink-0 flex-wrap items-center gap-1">
-                    <span className="rounded-full border border-[#141414] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-bold">
-                      {formatMarketSourceLabel(leg.sourceType, leg.conditionId)}
-                    </span>
-                    <span
-                      title={trustBadge.detail}
-                      className={`rounded-full border border-[#141414] px-2 py-0.5 font-mono text-[10px] font-extrabold ${trustBadge.bgClass}`}
-                    >
-                      {trustBadge.label}
-                    </span>
-                    <span
-                      className={`rounded-full border border-[#141414] px-2 py-0.5 font-mono text-[10px] font-extrabold ${
-                        leg.side === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
-                      }`}
-                    >
-                      BUY {leg.side}
-                    </span>
-                  </div>
-                </div>
+          {prepared.quoteSummary.map((leg) => (
+            <li
+              key={`${leg.marketPda}-${leg.side}`}
+              className="rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/60 p-3"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="flex-1 text-xs font-extrabold leading-snug">{leg.question}</p>
+                <span
+                  className={`shrink-0 rounded-full border border-[#141414] px-2 py-0.5 font-mono text-[10px] font-extrabold ${
+                    leg.side === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
+                  }`}
+                >
+                  {leg.side}
+                </span>
+              </div>
 
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] font-bold text-[var(--ink-muted)]">
-                  <span>
-                    {formatUsd(leg.collateralUsdc)} → ~{leg.estimatedShares.toFixed(2)} {leg.side} shares
-                  </span>
-                  <span>
-                    Odds {formatCents(leg.entryPrice)} · Min {leg.minSharesOut.toFixed(2)} sh
-                  </span>
-                </div>
+              <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[11px] font-bold text-[var(--ink-muted)]">
+                <span>
+                  {formatUsd(leg.collateralUsdc)} → ~{leg.estimatedShares.toFixed(2)} shares
+                </span>
+                <span>{formatCents(leg.entryPrice)}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
 
-                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-[var(--ink-muted)]">
-                  <span>{trustBadge.detail}</span>
+        <details className="nb-details rounded-2xl border border-[#141414]/30 bg-[var(--surface-muted)]/35 px-3 py-2 text-xs">
+          <summary className="flex cursor-pointer items-center gap-1.5 font-bold text-[var(--ink-muted)] hover:text-[var(--ink)]">
+            <ChevronRight className="nb-details-chevron h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Details</span>
+          </summary>
+
+          <div className="mt-2.5 space-y-2 text-[11px] font-semibold text-[var(--ink-muted)]">
+            {prepared.counterTake && (
+              <p className="rounded-xl border border-[#141414]/25 bg-[var(--solar-soft)] px-2.5 py-2 text-[var(--ink)]">
+                <strong className="font-extrabold">Counter-take: </strong>
+                {prepared.counterTake}
+              </p>
+            )}
+
+            {prepared.quoteSummary.map((leg) => {
+              const auth = leg.creatorAuthority ?? leg.resolverTrust?.authority ?? null;
+              const trustBadge = formatResolverTrustBadge({
+                trust: leg.resolverTrust,
+                reputation: auth ? resolversByAuthority.get(auth) ?? null : null,
+                authority: auth,
+              });
+              return (
+                <div
+                  key={`detail-${leg.marketPda}-${leg.side}`}
+                  className="flex flex-wrap items-center justify-between gap-2 border-t border-[#141414]/15 pt-1.5 font-mono"
+                >
+                  <span>
+                    {formatMarketSourceLabel(leg.sourceType, leg.conditionId)} · Min{' '}
+                    {leg.minSharesOut.toFixed(2)} sh · {trustBadge.label}
+                  </span>
                   {trustBadge.authority && (
                     <a
                       href={solanaExplorerAddressUrl(trustBadge.authority)}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-0.5 font-mono font-bold underline"
+                      className="inline-flex items-center gap-0.5 underline"
                     >
-                      Resolver {truncateAddress(trustBadge.authority, 4, 4)}
+                      {truncateAddress(trustBadge.authority, 4, 4)}
                       <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                     </a>
                   )}
                 </div>
-
-                {leg.needsLiquiditySeed && (
-                  <div className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-[#141414] bg-[var(--lilac-soft)] px-2 py-0.5 text-[10px] font-bold">
-                    <Sparkles className="h-3 w-3" aria-hidden="true" />
-                    Includes initial LP seed + swap in same tx
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+              );
+            })}
+          </div>
+        </details>
 
         {hasExternalScoredLeg && (
           <div className="flex items-start gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--sky-soft)] p-3 text-xs font-semibold">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#0369a1]" aria-hidden="true" />
-            <span>
-              One or more legs trade on reputation-scored external Devnet pools. Settlement depends on
-              their on-chain resolver authority rather than Boomer.
-            </span>
+            <span>External market — settled by third-party resolver.</span>
           </div>
         )}
       </div>
@@ -356,7 +323,7 @@ export function TradeConfirmDialog({
       {insufficientUsdc && !confirmedSig && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] p-3 text-xs font-bold text-[#7f1d1d]">
           <span>
-            Wallet has {formatUsd(usdcBalance ?? 0)} mUSDC, needs {formatUsd(amountUsd)}.
+            Need {formatUsd(amountUsd)} USDC (have {formatUsd(usdcBalance ?? 0)}).
           </span>
           <button
             type="button"
@@ -369,7 +336,7 @@ export function TradeConfirmDialog({
             ) : (
               <Coins className="h-3 w-3" aria-hidden="true" />
             )}
-            Mint 1,000 mUSDC
+            Get 1,000 USDC
           </button>
         </div>
       )}
@@ -385,19 +352,19 @@ export function TradeConfirmDialog({
       )}
 
       {confirmedSig ? (
-        <div className="mt-4 space-y-3 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] p-4">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] p-4">
           <div className="flex items-center gap-2 text-sm font-extrabold text-[#14532d]">
             <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
-            <span>Executed on Solana Devnet!</span>
+            <span>Trade confirmed</span>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
             <a
               href={solanaExplorerTxUrl(confirmedSig)}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 rounded-full border-2 border-[#141414] bg-[var(--surface)] px-3 py-1 font-mono text-xs font-bold underline"
             >
-              Tx {truncateAddress(confirmedSig, 8, 6)}
+              View Tx
               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
             <button
@@ -428,7 +395,7 @@ export function TradeConfirmDialog({
               className="nb-btn bg-[var(--solar)] text-sm"
             >
               <Wallet className="h-4 w-4" aria-hidden="true" />
-              Connect Wallet to Sign
+              Connect Wallet
             </button>
           ) : (
             <button
@@ -443,15 +410,12 @@ export function TradeConfirmDialog({
               {isSigning ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  <span>{statusStep ?? 'Signing…'}</span>
+                  <span>{statusStep ?? 'Confirming…'}</span>
                 </>
               ) : (
-                <>
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
-                  <span>
-                    Sign {prepared.serializedTxs.length > 1 ? `${prepared.serializedTxs.length} Txs` : '1-Click'} in Phantom ({formatUsd(amountUsd)})
-                  </span>
-                </>
+                <span>
+                  Confirm · {formatUsd(amountUsd)}
+                </span>
               )}
             </button>
           )}

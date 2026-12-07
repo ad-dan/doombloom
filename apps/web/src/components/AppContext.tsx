@@ -229,7 +229,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         throw new Error(json.error || `Faucet failed (HTTP ${res.status})`);
       }
       setFaucetNotice({
-        text: `Minted ${json.amount ?? 1000} Devnet Test USDC!`,
+        text: `Added ${json.amount ?? 1000} test USDC.`,
         txSig: json.signature ?? null,
       });
       await refreshBalances();
@@ -255,10 +255,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setStanPositions(snap.stanPositions);
       setLogs(snap.logs);
       setSnapshotError(null);
-      setSelectedThesisId((prev) => {
-        if (prev && snap.theses.some((t) => t.id === prev)) return prev;
-        return snap.theses[0]?.id ?? null;
-      });
+      setSelectedThesisId((prev) =>
+        prev && snap.theses.some((t) => t.id === prev) ? prev : null,
+      );
     } catch (err) {
       setSnapshotError(err instanceof Error ? err.message : 'Failed to load data');
     } finally {
@@ -315,7 +314,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         setTopicsError(null);
       }
     } catch (err) {
-      setTopicsError(err instanceof Error ? err.message : 'Failed to load Polymarket topics');
+      setTopicsError(err instanceof Error ? err.message : 'Failed to load topics');
     } finally {
       setIsLoadingTopics(false);
       if (force) setIsRefreshingTopics(false);
@@ -337,7 +336,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           next[idx] = record;
           return next;
         });
-        setSelectedThesisId((prev) => prev ?? record.id);
       },
       onPositionChange: (record) => {
         setPositions((prev) => {

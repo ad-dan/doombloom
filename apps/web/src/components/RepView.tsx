@@ -1,7 +1,7 @@
 'use client';
 
 import type { ResolverPolicyMode, ResolverReputationRecord } from '@doomorbloom/shared';
-import { ArrowUpRight, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, RefreshCw } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useAppState } from '@/components/AppContext';
 import { solanaExplorerAddressUrl, truncateAddress } from '@/lib/format';
@@ -21,8 +21,8 @@ function isEligibleResolver(
 }
 
 function getResolverDisplayName(r: ResolverReputationRecord): string | null {
-  if (r.tier === 'SELF') return 'Boomer (Warden)';
-  if (r.tier === 'VERIFIED') return 'Verified Resolver';
+  if (r.tier === 'SELF') return 'Doblo';
+  if (r.tier === 'VERIFIED') return 'Verified';
   return null;
 }
 
@@ -56,13 +56,9 @@ export function RepView() {
     <div className="nb-enter space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <span className="nb-badge mb-1.5 bg-[var(--peach-soft)] uppercase tracking-wider">
-            <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-            Resolver Reputation
-          </span>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Top Eligible Resolvers</h1>
-          <p className="mt-0.5 max-w-2xl text-sm font-medium text-[var(--ink-muted)]">
-            Highest-scoring pm-AMM market authorities eligible for trading in Doblo.
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Trusted Resolvers</h1>
+          <p className="mt-0.5 text-sm font-medium text-[var(--ink-muted)]">
+            Market authorities ranked by reliability.
           </p>
         </div>
 
@@ -83,9 +79,7 @@ export function RepView() {
       <div className="nb-card overflow-hidden bg-[var(--surface)]">
         {eligibleTop.length === 0 ? (
           <div className="p-6 text-center text-sm font-semibold text-[var(--ink-muted)]">
-            {isLoadingSnapshot
-              ? 'Loading eligible market resolvers…'
-              : 'No eligible resolvers indexed yet.'}
+            {isLoadingSnapshot ? 'Loading…' : 'No resolvers indexed yet.'}
           </div>
         ) : (
           <div className="overflow-x-auto">

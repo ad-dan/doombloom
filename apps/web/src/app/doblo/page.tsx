@@ -4,8 +4,7 @@ import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = buildPageMetadata({
   title: 'Doblo',
-  description:
-    'Pick a live market topic, back Doom or Bloom, and execute a single-conviction basket in 1 Phantom click on Solana Devnet.',
+  description: 'Pick a topic and bet Doom or Bloom.',
   path: '/doblo',
 });
 

@@ -57,7 +57,6 @@ export function TopicCombobox({
   topics,
   topTopics,
   updatedAt,
-  source,
   isLoading,
   isRefreshing,
   onRefresh,
@@ -241,37 +240,24 @@ export function TopicCombobox({
 
   return (
     <div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <label htmlFor="thesis-topic" className="font-display text-sm font-extrabold tracking-tight">
-          1. Pick a market topic <span aria-hidden="true">*</span>
+          Topic
         </label>
 
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-muted)]">
-          <span className="rounded-full border-[1.5px] border-[#141414] bg-[var(--surface-muted)] px-2.5 py-0.5 tabular-nums">
-            {isLoading
-              ? 'Loading…'
-              : updatedAt
-                ? `Updated ${formatTimeAgo(updatedAt)}`
-                : 'Trending'}
-          </span>
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={isRefreshing}
-            aria-label="Refresh trending topics"
-            title={
-              source === 'llm+gamma'
-                ? 'Topics analyzed from live prediction markets'
-                : 'Refresh live topics'
-            }
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--solar)] disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <RefreshCw
-              className={`h-3 w-3 ${isRefreshing ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={isRefreshing || isLoading}
+          aria-label="Refresh topics"
+          title={updatedAt ? `Updated ${formatTimeAgo(updatedAt)}` : 'Refresh topics'}
+          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--solar)] disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <RefreshCw
+            className={`h-3 w-3 ${isRefreshing || isLoading ? 'animate-spin' : ''}`}
+            aria-hidden="true"
+          />
+        </button>
       </div>
 
       {/* Editable ARIA Combobox */}
@@ -315,7 +301,7 @@ export function TopicCombobox({
             onKeyDown={handleKeyDown}
             aria-invalid={invalid ? 'true' : 'false'}
             aria-describedby={invalid ? 'topic-error' : undefined}
-            placeholder="Search or type a topic (e.g. Fed Rates, Bitcoin)"
+            placeholder="Pick or type a topic…"
             className="min-h-[48px] min-w-0 flex-1 bg-transparent px-4 py-2 text-base font-bold text-[var(--ink)] placeholder:font-medium placeholder:text-[#6b655d] focus:outline-none"
           />
 

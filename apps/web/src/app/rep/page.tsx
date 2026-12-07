@@ -3,9 +3,8 @@ import { RepView } from '@/components/RepView';
 import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = buildPageMetadata({
-  title: 'Resolver Reputation',
-  description:
-    'Top eligible Solana pm-AMM market resolvers ranked by reputation score.',
+  title: 'Trusted Resolvers',
+  description: 'Market resolvers ranked by reliability score.',
   path: '/rep',
 });
 

@@ -31,12 +31,11 @@ export default function Error({
       <div className="mx-auto flex justify-center">
         <DoomMascot variant="card" mood="oops" className="h-24 w-24" />
       </div>
-      <span className="nb-badge mt-2 bg-[var(--solar)] uppercase">Unexpected Error</span>
       <h1 id="route-error-heading" className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
-        Something tripped the guardrail
+        Something went wrong
       </h1>
       <p className="mt-1.5 text-sm font-medium text-[var(--ink-muted)]">
-        We hit a temporary rendering issue. Try reloading this view or return to Thesis.
+        Try reloading or go back.
       </p>
       {digest && (
         <p className="mt-2 font-mono text-xs text-[var(--ink-muted)]">Reference: {digest}</p>

@@ -22,7 +22,7 @@ export function WalletModal() {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const pressedOutsideRef = useRef(false);
 
-  const { wallets, wallet: activeWallet, select, connect, disconnect, connecting } = useWallet();
+  const { wallets, select, connect, disconnect, connecting } = useWallet();
   const {
     walletAddress,
     walletDialogOpen,
@@ -108,14 +108,14 @@ export function WalletModal() {
         }
         pressedOutsideRef.current = false;
       }}
-      className="nb-card m-auto w-[min(92vw,440px)] bg-[var(--surface)] p-5 text-[var(--ink)] sm:p-6"
+      className="nb-card m-auto w-[min(92vw,420px)] bg-[var(--surface)] p-5 text-[var(--ink)] sm:p-6"
     >
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <span className="nb-badge bg-[var(--solar)] uppercase">Solana Devnet</span>
-          <h1 id={titleId} className="mt-2 text-xl font-extrabold tracking-tight">
-            {walletAddress ? 'Connected Wallet' : 'Connect Solana Wallet'}
+        <div className="flex items-center gap-2">
+          <h1 id={titleId} className="text-xl font-extrabold tracking-tight">
+            {walletAddress ? 'Wallet' : 'Connect Wallet'}
           </h1>
+          <span className="nb-badge bg-[var(--solar)] uppercase">Devnet</span>
         </div>
         <button
           type="button"
@@ -159,7 +159,7 @@ export function WalletModal() {
             <div className="grid grid-cols-2 gap-2.5">
               <div className="rounded-xl border-2 border-[#141414] bg-[var(--surface)] p-3">
                 <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                  Test USDC
+                  USDC
                 </div>
                 <div className="mt-0.5 text-lg font-extrabold tabular-nums">
                   {usdcBalance !== null ? formatUsd(usdcBalance) : '—'}
@@ -167,7 +167,7 @@ export function WalletModal() {
               </div>
               <div className="rounded-xl border-2 border-[#141414] bg-[var(--surface)] p-3">
                 <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                  Devnet SOL
+                  SOL
                 </div>
                 <div className="mt-0.5 text-lg font-extrabold tabular-nums">
                   {solBalance !== null ? `${solBalance.toFixed(3)} SOL` : '—'}
@@ -214,14 +214,14 @@ export function WalletModal() {
               ) : (
                 <Coins className="h-4 w-4" aria-hidden="true" />
               )}
-              {isMintingFaucet ? 'Minting…' : 'Mint 1,000 Test USDC'}
+              {isMintingFaucet ? 'Adding…' : 'Get 1,000 USDC'}
             </button>
 
             <button
               type="button"
               onClick={() => void refreshBalances()}
               disabled={isLoadingBalances}
-              aria-label="Refresh Devnet balances"
+              aria-label="Refresh balances"
               className="nb-icon-btn bg-[var(--surface)] hover:bg-[var(--solar-soft)]"
             >
               <RefreshCw
@@ -240,15 +240,11 @@ export function WalletModal() {
             className="nb-btn w-full bg-[var(--surface-muted)] text-sm hover:bg-[var(--doom-soft)]"
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
-            Disconnect {activeWallet?.adapter.name ?? 'Wallet'}
+            Disconnect
           </button>
         </div>
       ) : (
         <div className="mt-4 space-y-3">
-          <p className="text-xs font-medium text-[var(--ink-muted)]">
-            Connect Phantom or Solflare on Solana Devnet for 1-click multi-leg `VersionedTransaction` signing.
-          </p>
-
           {connectError && (
             <div
               role="alert"

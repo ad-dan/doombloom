@@ -15,24 +15,15 @@ export function AgentsView() {
 
   return (
     <div className="nb-enter space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <span className="nb-badge mb-1.5 bg-[var(--lilac-soft)] uppercase tracking-wider">
-            Multi-Agent Telemetry
-          </span>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Agent Brain</h1>
-          <p className="mt-0.5 max-w-2xl text-sm font-medium text-[var(--ink-muted)]">
-            Real-time reasoning stream across Bloomer (scout), Doomer (critic), Zoomer (trader),
-            and Boomer (warden) on Solana Devnet.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Agent Activity</h1>
 
         <div className="flex -space-x-2" aria-hidden="true">
           {(['scout', 'critic', 'trader', 'warden'] as const).map((role) => (
             <AgentAvatar
               key={role}
               role={role}
-              className="h-9 w-9 rounded-full shadow-[2px_2px_0_#141414]"
+              className="h-8 w-8 rounded-full shadow-[2px_2px_0_#141414]"
             />
           ))}
         </div>
@@ -41,7 +32,7 @@ export function AgentsView() {
       {theses.length > 0 && (
         <div className="nb-card-sm bg-[var(--surface)] p-3">
           <div className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-            Select Conviction Run ({theses.length})
+            Filter by thesis ({theses.length})
           </div>
           <div
             className="flex gap-2 overflow-x-auto pb-1"

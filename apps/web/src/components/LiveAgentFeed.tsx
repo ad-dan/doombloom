@@ -29,27 +29,27 @@ interface LiveAgentFeedProps {
 }
 
 const ROLE_STYLES: Record<AgentRole, { bg: string; label: string }> = {
-  scout: { bg: 'bg-[var(--bloom)]', label: 'Bloomer · scout' },
-  critic: { bg: 'bg-[var(--solar)]', label: 'Doomer · critic' },
-  trader: { bg: 'bg-[var(--sky)]', label: 'Zoomer · trader' },
-  warden: { bg: 'bg-[var(--lilac)]', label: 'Boomer · warden' },
+  scout: { bg: 'bg-[var(--bloom)]', label: 'Bloomer' },
+  critic: { bg: 'bg-[var(--solar)]', label: 'Doomer' },
+  trader: { bg: 'bg-[var(--sky)]', label: 'Zoomer' },
+  warden: { bg: 'bg-[var(--lilac)]', label: 'Boomer' },
 };
 
 const EVENT_LABELS: Record<AgentEventType, string> = {
-  gamma_scan: 'GAMMA SCAN',
-  llm_mapping: 'THESIS MAP',
-  critic_audit: 'CRITIC AUDIT',
-  pm_amm_seed: 'PM-AMM SEED',
-  pm_amm_swap: 'PM-AMM SWAP',
-  pm_amm_sell: 'PM-AMM SELL',
-  pm_amm_claim: 'PM-AMM CLAIM',
-  stan_deposit: 'STAN LP',
-  stan_claim: 'STAN CLAIM',
-  stan_exit: 'STAN EXIT',
-  stan_fee: 'STAN FEE',
-  stan_rotate: 'STAN ROTATE',
-  faucet_mint: 'FAUCET MINT',
-  settlement: 'SETTLEMENT',
+  gamma_scan: 'Market scan',
+  llm_mapping: 'Thesis match',
+  critic_audit: 'Review',
+  pm_amm_seed: 'Pool seeded',
+  pm_amm_swap: 'Trade',
+  pm_amm_sell: 'Sold',
+  pm_amm_claim: 'Claimed',
+  stan_deposit: 'Liquidity added',
+  stan_claim: 'Fees claimed',
+  stan_exit: 'Exited',
+  stan_fee: 'Fee earned',
+  stan_rotate: 'Rebalanced',
+  faucet_mint: 'Faucet',
+  settlement: 'Settled',
 };
 
 function EventIcon({ type }: { type: AgentEventType }) {
@@ -109,29 +109,22 @@ export function LiveAgentFeed({
 
   return (
     <section aria-labelledby="feed-heading" className="nb-card flex flex-col p-5 sm:p-6">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b-2 border-[#141414]/15 pb-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="nb-badge bg-[var(--lilac)]">LIVE TELEMETRY</span>
-            <span
-              className={`nb-badge ${
-                realtimeStatus === 'SUBSCRIBED' ? 'bg-[var(--bloom)]' : 'bg-[var(--surface-muted)]'
-              }`}
-            >
-              <Radio className="h-3 w-3" aria-hidden="true" />
-              {realtimeStatus === 'SUBSCRIBED' ? 'Realtime Live' : 'Sync Active'}
-            </span>
-          </div>
-          <h2 id="feed-heading" className="mt-2 text-2xl font-extrabold tracking-tight">
-            Multi-Agent Execution Feed
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#141414]/15 pb-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2 id="feed-heading" className="text-xl font-extrabold tracking-tight">
+            Execution Log
           </h2>
-          <p className="mt-1 text-sm font-medium text-[var(--ink-muted)]">
-            Live stream across Bloomer, Doomer&apos;s audit &amp; counter-take, Zoomer&apos;s
-            1-click VersionedTransaction, and Boomer&apos;s pm-AMM pool seeding &amp; settlement.
-          </p>
+          <span
+            className={`nb-badge ${
+              realtimeStatus === 'SUBSCRIBED' ? 'bg-[var(--bloom)]' : 'bg-[var(--surface-muted)]'
+            }`}
+          >
+            <Radio className="h-3 w-3" aria-hidden="true" />
+            {realtimeStatus === 'SUBSCRIBED' ? 'Live' : 'Syncing'}
+          </span>
         </div>
 
-        <div className="flex items-center gap-2" role="group" aria-label="Log filter scope">
+        <div className="flex items-center gap-2" role="group" aria-label="Log scope">
           <button
             type="button"
             onClick={() => setScope('thesis')}
@@ -142,7 +135,7 @@ export function LiveAgentFeed({
                 : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
             }`}
           >
-            Selected Thesis
+            Selected
           </button>
           <button
             type="button"
@@ -154,16 +147,15 @@ export function LiveAgentFeed({
                 : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
             }`}
           >
-            All Fleet Events
+            All
           </button>
         </div>
       </div>
 
-      {activeThesis && (
+      {scope === 'thesis' && activeThesis && (
         <div className="nb-card-inset mb-4 p-3.5">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
             <span className="flex items-center gap-1.5">
-              <span>Active Run:</span>
               <span className="rounded-full border border-[#141414] bg-[var(--surface)] px-2.5 py-0.5 font-extrabold">
                 {activeThesis.topic}
               </span>
@@ -176,17 +168,17 @@ export function LiveAgentFeed({
               </span>
             </span>
             <span className="nb-badge bg-[var(--surface)] font-mono uppercase">
-              STATUS: {activeThesis.status}
+              {activeThesis.status}
             </span>
           </div>
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
             {(
               [
-                { role: 'scout', name: '1. Bloomer', sub: 'Gamma + Map', done: stageFlags.scoutDone, color: 'bg-[var(--bloom-soft)]' },
-                { role: 'critic', name: '2. Doomer', sub: 'Critic + Fade', done: stageFlags.criticDone, color: 'bg-[var(--solar-soft)]' },
-                { role: 'trader', name: '3. Zoomer', sub: 'v0 Tx Bundle', done: stageFlags.traderDone, color: 'bg-[var(--sky-soft)]' },
-                { role: 'warden', name: '4. Boomer', sub: 'pm-AMM Seed', done: stageFlags.wardenDone, color: 'bg-[var(--lilac-soft)]' },
+                { role: 'scout', name: '1. Bloomer', sub: 'Match', done: stageFlags.scoutDone, color: 'bg-[var(--bloom-soft)]' },
+                { role: 'critic', name: '2. Doomer', sub: 'Review', done: stageFlags.criticDone, color: 'bg-[var(--solar-soft)]' },
+                { role: 'trader', name: '3. Zoomer', sub: 'Trade', done: stageFlags.traderDone, color: 'bg-[var(--sky-soft)]' },
+                { role: 'warden', name: '4. Boomer', sub: 'Settle', done: stageFlags.wardenDone, color: 'bg-[var(--lilac-soft)]' },
               ] as const
             ).map((step, idx) => (
               <div key={step.role} className="flex items-center gap-1.5">
@@ -197,7 +189,7 @@ export function LiveAgentFeed({
                       : 'bg-[var(--surface)] opacity-70'
                   }`}
                 >
-                  <AgentAvatar role={step.role} className="h-8 w-8 shrink-0" />
+                  <AgentAvatar role={step.role} className="h-7 w-7 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1 font-extrabold">
                       <span className="truncate">{step.name}</span>
@@ -224,10 +216,10 @@ export function LiveAgentFeed({
         </div>
       )}
 
-      <div className="max-h-[500px] space-y-3 overflow-y-auto pr-1">
+      <div className="max-h-[540px] space-y-2.5 overflow-y-auto pr-1">
         {filteredLogs.length === 0 ? (
           <div className="rounded-2xl border-2 border-dashed border-[#141414] bg-[var(--surface-muted)]/60 p-6 text-center text-sm font-semibold text-[var(--ink-muted)]">
-            No logs yet for this view. Post a thesis or switch to &ldquo;All Fleet Events&rdquo;.
+            No activity yet.
           </div>
         ) : (
           filteredLogs.map((log) => {
@@ -248,14 +240,14 @@ export function LiveAgentFeed({
               >
                 <AgentAvatar
                   role={log.agent_role}
-                  className="mt-0.5 hidden h-9 w-9 shrink-0 sm:block"
+                  className="mt-0.5 hidden h-8 w-8 shrink-0 sm:block"
                 />
 
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className={`nb-badge ${roleMeta.bg}`}>{roleMeta.label}</span>
-                      <span className="nb-badge bg-[var(--surface-muted)] font-mono">
+                      <span className="nb-badge bg-[var(--surface-muted)]">
                         <EventIcon type={log.event_type} />
                         {EVENT_LABELS[log.event_type] ?? log.event_type}
                       </span>
@@ -269,7 +261,7 @@ export function LiveAgentFeed({
                                 : 'bg-[var(--doom)]'
                           }`}
                         >
-                          VERDICT: {verdict}
+                          {verdict}
                         </span>
                       )}
                     </div>
@@ -285,7 +277,7 @@ export function LiveAgentFeed({
 
                   {rejectedIds.length > 0 && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#7f1d1d]">
-                      <span className="font-bold">Vetoed:</span>
+                      <span className="font-bold">Skipped:</span>
                       {rejectedIds.map((id) => (
                         <span
                           key={id}
@@ -298,14 +290,14 @@ export function LiveAgentFeed({
                   )}
 
                   {log.tx_hash && (
-                    <div className="mt-2.5">
+                    <div className="mt-2">
                       <a
                         href={solanaExplorerTxUrl(log.tx_hash)}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 rounded-full border-2 border-[#141414] bg-[var(--surface-muted)] px-2.5 py-0.5 font-mono text-xs font-bold underline decoration-2 hover:bg-[var(--solar)]"
                       >
-                        Devnet Tx: {truncateAddress(log.tx_hash, 8, 6)}
+                        Tx {truncateAddress(log.tx_hash, 8, 6)}
                         <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </a>
                     </div>

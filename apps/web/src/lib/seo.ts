@@ -3,29 +3,25 @@ import type { Metadata } from 'next';
 const DEFAULT_SITE_URL = 'https://doblo.vercel.app';
 
 export const SITE_NAME = 'Doblo';
-export const SITE_TAGLINE = 'Conviction Markets on Solana';
+export const SITE_TAGLINE = 'Social Prediction Markets';
 export const DEFAULT_TITLE = `${SITE_NAME} | ${SITE_TAGLINE}`;
 export const DEFAULT_DESCRIPTION =
-  'Post a thesis or pick a topic, back Doom or Bloom, and let four autonomous agents compile pm-AMM prediction baskets for 1-click Phantom signing on Solana Devnet.';
+  'Post a market thesis, bet Doom or Bloom, and APE or FADE the crowd.';
 
 export const DEFAULT_OG_IMAGE = {
   url: '/og-image.png',
   width: 1200,
   height: 630,
   type: 'image/png',
-  alt: 'Doblo — Conviction Markets on Solana Devnet powered by four autonomous AI agents and Paradigm pm-AMM.',
+  alt: 'Doblo — Social prediction markets on Solana.',
 };
 
 export const SITE_KEYWORDS = [
   'Doblo',
   'Solana',
-  'conviction markets',
   'prediction markets',
-  'pm-AMM',
+  'market thesis',
   'Polymarket',
-  'Phantom',
-  'autonomous agents',
-  'Solana Devnet',
 ];
 
 export function getSiteUrl(): string {

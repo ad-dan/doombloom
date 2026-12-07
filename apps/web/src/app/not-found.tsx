@@ -20,19 +20,16 @@ export default function NotFound() {
       <div className="mx-auto flex justify-center">
         <DoomMascot variant="card" mood="oops" className="h-24 w-24" />
       </div>
-      <span className="nb-badge mt-2 bg-[var(--solar)] uppercase">404 · Not Found</span>
+      <span className="nb-badge mt-2 bg-[var(--solar)] uppercase">404</span>
       <h1 id="not-found-heading" className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
-        This conviction doesn&apos;t exist
+        Page not found
       </h1>
-      <p className="mt-1.5 text-sm font-medium text-[var(--ink-muted)]">
-        The page you&apos;re looking for has moved or doesn&apos;t exist on Doblo.
-      </p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
         <Link href="/" className="nb-btn bg-[var(--bloom)] text-sm no-underline">
           Back to Thesis
         </Link>
         <Link href="/positions" className="nb-btn bg-[var(--surface)] text-sm no-underline">
-          View Positions
+          Portfolio
         </Link>
       </div>
     </section>

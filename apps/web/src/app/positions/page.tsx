@@ -3,9 +3,8 @@ import { PositionsView } from '@/components/PositionsView';
 import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = buildPageMetadata({
-  title: 'Positions',
-  description:
-    'Track live values, stakes, settlement status, and P&L across your Doom and Bloom conviction positions.',
+  title: 'Portfolio',
+  description: 'Track your active and settled positions.',
   path: '/positions',
 });
 

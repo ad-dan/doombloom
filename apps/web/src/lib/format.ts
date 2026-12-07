@@ -65,11 +65,11 @@ export function formatMarketSourceLabel(
   conditionId?: string | null,
 ): string {
   const cond = (conditionId ?? '').toLowerCase();
-  if (sourceType === 'CUSTOM_PYTH' || cond.startsWith('pyth:')) return 'PYTH ORACLE';
-  if (cond.startsWith('kalshi:')) return 'KALSHI';
-  if (cond.startsWith('jup:')) return 'JUPITER';
-  if (sourceType === 'MIRRORED') return 'MIRRORED';
-  return 'PM-AMM';
+  if (sourceType === 'CUSTOM_PYTH' || cond.startsWith('pyth:')) return 'Pyth';
+  if (cond.startsWith('kalshi:')) return 'Kalshi';
+  if (cond.startsWith('jup:')) return 'Jupiter';
+  if (sourceType === 'MIRRORED') return 'Polymarket';
+  return 'Doblo';
 }
 
 export interface ResolverBadgeInfo {
@@ -95,8 +95,8 @@ export function formatResolverTrustBadge(params: {
 
   if (tier === 'SELF') {
     return {
-      label: 'Boomer Owned',
-      detail: 'Settled directly by Boomer (warden) oracle/keeper',
+      label: 'Doblo Protocol',
+      detail: 'Settled automatically by Doblo',
       tier,
       bgClass: 'bg-[var(--bloom-soft)] text-[#14532d]',
       authority,
@@ -104,17 +104,17 @@ export function formatResolverTrustBadge(params: {
   }
   if (tier === 'VERIFIED') {
     return {
-      label: 'Verified Resolver',
-      detail: 'Allowlisted partner resolver authority',
+      label: 'Verified',
+      detail: 'Verified market resolver',
       tier,
       bgClass: 'bg-[var(--bloom-soft)] text-[#14532d]',
       authority,
     };
   }
   if (tier === 'SCORED') {
-    const rateTxt = expired > 0 ? ` · ${resolved}/${expired} resolved` : '';
+    const rateTxt = expired > 0 ? ` · ${resolved}/${expired} settled` : '';
     return {
-      label: `Rep ${score ?? 0}/100`,
+      label: `Score ${score ?? 0}/100`,
       detail: `External resolver scored ${score ?? 0}/100${rateTxt}`,
       tier,
       bgClass: 'bg-[var(--sky-soft)] text-[#141414]',
@@ -123,8 +123,8 @@ export function formatResolverTrustBadge(params: {
   }
   if (tier === 'BLOCKED') {
     return {
-      label: 'Blocked Resolver',
-      detail: 'Failed oracle or liveness audit',
+      label: 'Blocked',
+      detail: 'Failed reliability check',
       tier,
       bgClass: 'bg-[var(--doom-soft)] text-[#7f1d1d]',
       authority,
@@ -133,15 +133,15 @@ export function formatResolverTrustBadge(params: {
   if (tier === 'UNTRUSTED') {
     return {
       label: 'Unverified',
-      detail: `Insufficient resolver history (${resolved}/${expired} resolved)`,
+      detail: `Limited settlement history (${resolved}/${expired} settled)`,
       tier,
       bgClass: 'bg-[var(--solar-soft)] text-[#78350f]',
       authority,
     };
   }
   return {
-    label: authority ? `Auth ${truncateAddress(authority, 4, 4)}` : 'External',
-    detail: authority ? `Market authority: ${authority}` : 'External resolver authority',
+    label: authority ? `Resolver ${truncateAddress(authority, 4, 4)}` : 'External',
+    detail: authority ? `Resolver: ${authority}` : 'External resolver',
     tier: 'UNKNOWN',
     bgClass: 'bg-[var(--surface-muted)] text-[var(--ink-muted)]',
     authority,

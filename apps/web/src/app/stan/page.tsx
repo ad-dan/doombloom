@@ -5,8 +5,7 @@ import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = buildPageMetadata({
   title: 'Stan',
-  description:
-    'Back a topic across its live Paradigm pm-AMM pools in 1 click, earn 1% creator swap fees from both Doom and Bloom bets, and exit to USDC anytime.',
+  description: 'Back a topic with liquidity and earn 1% fees on every trade.',
   path: '/stan',
 });
 
