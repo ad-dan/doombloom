@@ -29,7 +29,7 @@ export default function NotFound() {
       </p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
         <Link href="/" className="nb-btn bg-[var(--bloom)] text-sm no-underline">
-          Back to Invest
+          Back to Thesis
         </Link>
         <Link href="/positions" className="nb-btn bg-[var(--surface)] text-sm no-underline">
           View Positions

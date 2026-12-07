@@ -3,9 +3,9 @@
 import { useMemo, useState } from 'react';
 import { ActiveTradeTracker } from '@/components/ActiveTradeTracker';
 import { useAppState } from '@/components/AppContext';
-import { DualComposer } from '@/components/DualComposer';
 import { DaisyDoodle } from '@/components/Mascots';
 import { SocialConvictionFeed } from '@/components/SocialConvictionFeed';
+import { ThesisComposer } from '@/components/ThesisComposer';
 import {
   TradeConfirmDialog,
   type PendingPreparedTrade,
@@ -41,14 +41,14 @@ export function InvestView() {
     <div className="nb-enter space-y-7">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="nb-badge bg-[var(--bloom-soft)]">
+          <span className="nb-badge bg-[var(--solar-soft)]">
             <span
               className={`h-2 w-2 rounded-full border border-[#141414] ${
                 health?.ok ? 'nb-pulse-ring bg-[#22c55e]' : 'bg-[var(--solar)]'
               }`}
               aria-hidden="true"
             />
-            4 Agents Live · Solana Devnet
+            Thesis Lab · 4 Agents Live
           </span>
           {typeof health?.activeDevnetMarketsCount === 'number' && (
             <span className="nb-badge bg-[var(--sky-soft)] font-mono">
@@ -70,13 +70,13 @@ export function InvestView() {
         </h1>
 
         <p className="max-w-2xl text-sm font-medium text-[var(--ink-muted)]">
-          Tweet-style conviction baskets &amp; 1-click Phantom signing on Paradigm pm-AMM pools.
+          Publish tweet-style market takes for free, compile multi-leg pm-AMM baskets, and let the crowd APE or FADE.
         </p>
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="lg:col-span-7">
-          <DualComposer onPreparedTrade={setPendingTrade} />
+          <ThesisComposer onPreparedTrade={setPendingTrade} />
         </div>
         <div className="lg:col-span-5">
           <ActiveTradeTracker

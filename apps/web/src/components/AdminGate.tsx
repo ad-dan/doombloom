@@ -37,7 +37,7 @@ export function AdminGate({
           Enable Admin Mode
         </button>
         <Link href="/" className="nb-btn bg-[var(--surface)] text-sm no-underline">
-          Back to Invest
+          Back to Thesis
         </Link>
       </div>
     </section>

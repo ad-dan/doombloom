@@ -429,6 +429,45 @@
     border-block-end: 2.5px solid var(--border);
   }
 
+  .nb-sidebar-link {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-block-size: 50px;
+    padding: 0.55rem 0.75rem;
+    border: 2px solid transparent;
+    border-radius: 16px;
+    text-decoration: none;
+    color: var(--ink);
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      box-shadow 140ms ease,
+      transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .nb-sidebar-link:hover:not([aria-current="page"]) {
+    background-color: var(--surface-muted);
+    border-color: rgba(20, 20, 20, 0.28);
+    transform: translate(-1px, -1px);
+  }
+
+  .nb-sidebar-link[aria-current="page"] {
+    border: 2.5px solid var(--border);
+    box-shadow: var(--shadow-md);
+    transform: translate(-1px, -1px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nb-sidebar-link,
+    .nb-sidebar-link:hover,
+    .nb-sidebar-link[aria-current="page"] {
+      transform: none;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+  }
+
   /* Native range slider styled cleanly per modern-web-guidance */
   .nb-range {
     --slider-track-size: 0.65rem;
@@ -743,6 +782,90 @@ dialog::backdrop {
   overscroll-behavior: contain;
 }
 
+/* Mobile Sidebar Navigation Drawer (<dialog> + scroll-snap swipe per Modern Web Guidance) */
+.nb-drawer {
+  --drawer-width: min(19.5rem, 84dvw, 100dvw - 24px);
+  --drawer-backdrop: 0;
+  inset: 0;
+  inline-size: auto;
+  block-size: auto;
+  max-inline-size: none;
+  max-block-size: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.nb-drawer::backdrop {
+  background: rgba(20, 20, 20, 0.72);
+  backdrop-filter: blur(2px);
+  opacity: var(--drawer-backdrop);
+}
+
+.nb-drawer-scroller {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--drawer-width) 100%;
+  overflow-x: auto;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nb-drawer-scroller {
+    scroll-behavior: smooth;
+  }
+}
+
+.nb-drawer-scroller::after {
+  content: "";
+  scroll-snap-align: end;
+  scroll-initial-target: nearest;
+}
+
+.nb-drawer-sheet {
+  display: flex;
+  flex-direction: column;
+  block-size: 100svh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-align: start;
+  scrollbar-width: none;
+  background: var(--surface);
+  border-inline-end: 3px solid var(--border);
+  box-shadow: 6px 0 0 var(--border);
+}
+
+@supports (animation-timeline: scroll()) {
+  .nb-drawer {
+    timeline-scope: --nb-drawer-fade;
+    animation: nb-drawer-backdrop-fade linear both;
+    animation-timeline: --nb-drawer-fade;
+  }
+
+  .nb-drawer-scroller {
+    scroll-timeline: --nb-drawer-fade x;
+  }
+
+  @property --drawer-backdrop {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+  }
+
+  @keyframes nb-drawer-backdrop-fade {
+    0% {
+      --drawer-backdrop: 1;
+    }
+    100% {
+      --drawer-backdrop: 0;
+    }
+  }
+}
+
 @media (forced-colors: active) {
   .nb-card,
   .nb-card-sm,
@@ -753,7 +876,8 @@ dialog::backdrop {
   .nb-badge,
   .nb-pill-chip,
   .nb-stance-card,
-  .nb-tab {
+  .nb-tab,
+  .nb-sidebar-link[aria-current="page"] {
     border-color: CanvasText;
     box-shadow: none;
   }

@@ -3,7 +3,7 @@ import { InvestView } from '@/components/InvestView';
 import { DEFAULT_DESCRIPTION, DEFAULT_TITLE, buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = buildPageMetadata({
-  title: 'Invest',
+  title: 'Thesis',
   absoluteTitle: DEFAULT_TITLE,
   description: DEFAULT_DESCRIPTION,
   path: '/',

@@ -36,6 +36,11 @@ const FEED_STAKE_PILLS = [5, 10, 25, 50] as const;
 
 interface SocialConvictionFeedProps {
   onPreparedTrade: (pending: PendingPreparedTrade) => void;
+  entryModeFilter?: 'all' | 'tweet' | 'quick';
+  badgeLabel?: string;
+  heading?: string;
+  subtitle?: string;
+  emptyPrompt?: string;
 }
 
 function resolveLiveLegPrice(
@@ -58,7 +63,14 @@ function resolveLiveLegPrice(
   };
 }
 
-export function SocialConvictionFeed({ onPreparedTrade }: SocialConvictionFeedProps) {
+export function SocialConvictionFeed({
+  onPreparedTrade,
+  entryModeFilter = 'all',
+  badgeLabel = 'Social Conviction Feed',
+  heading = 'APE or FADE Live Theses',
+  subtitle = 'Copy a basket with APE or flip every leg with FADE against live Devnet pm-AMM curves.',
+  emptyPrompt = 'Post a free Tweet Thesis above or switch feed filters.',
+}: SocialConvictionFeedProps) {
   const {
     walletAddress,
     setWalletDialogOpen,
@@ -114,13 +126,16 @@ export function SocialConvictionFeed({ onPreparedTrade }: SocialConvictionFeedPr
   }, [theses]);
 
   const publicRoots = useMemo(() => {
-    return theses.filter(
-      (t) =>
-        !t.parent_thesis_id &&
-        t.is_public !== false &&
-        (t.legs_blueprint?.length || positions.some((p) => p.thesis_id === t.id) || t.raw_text),
-    );
-  }, [positions, theses]);
+    return theses.filter((t) => {
+      if (t.parent_thesis_id || t.is_public === false) return false;
+      if (entryModeFilter !== 'all' && (t.entry_mode ?? 'quick') !== entryModeFilter) {
+        return false;
+      }
+      return Boolean(
+        t.legs_blueprint?.length || positions.some((p) => p.thesis_id === t.id) || t.raw_text,
+      );
+    });
+  }, [entryModeFilter, positions, theses]);
 
   const visibleFeed = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -205,13 +220,11 @@ export function SocialConvictionFeed({ onPreparedTrade }: SocialConvictionFeedPr
     <section aria-labelledby="social-feed-heading" className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <span className="nb-badge bg-[var(--peach)] uppercase">Social Conviction Feed</span>
+          <span className="nb-badge bg-[var(--peach)] uppercase">{badgeLabel}</span>
           <h2 id="social-feed-heading" className="mt-1.5 text-2xl font-extrabold tracking-tight">
-            APE or FADE Live Theses
+            {heading}
           </h2>
-          <p className="text-xs font-medium text-[var(--ink-muted)] sm:text-sm">
-            Copy a basket with <strong>APE</strong> or flip every leg with <strong>FADE</strong> against live Devnet pm-AMM curves.
-          </p>
+          <p className="text-xs font-medium text-[var(--ink-muted)] sm:text-sm">{subtitle}</p>
         </div>
 
         <search className="w-full sm:w-64">
@@ -271,9 +284,7 @@ export function SocialConvictionFeed({ onPreparedTrade }: SocialConvictionFeedPr
         <div className="nb-card border-dashed bg-[var(--peach-soft)] p-7 text-center">
           <Sparkles className="mx-auto h-7 w-7" aria-hidden="true" />
           <h3 className="mt-2 text-lg font-extrabold">No matching theses yet</h3>
-          <p className="mt-1 text-xs font-medium text-[var(--ink-muted)]">
-            Post a free Tweet Thesis above or switch feed filters.
-          </p>
+          <p className="mt-1 text-xs font-medium text-[var(--ink-muted)]">{emptyPrompt}</p>
         </div>
       ) : (
         <ul role="list" className="grid grid-cols-1 gap-4 lg:grid-cols-2">

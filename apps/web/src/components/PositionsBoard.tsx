@@ -531,13 +531,16 @@ export function PositionsBoard({
           </h2>
           <p className="mt-1 text-sm font-medium text-[var(--ink-muted)]">
             {summaries.length === 0
-              ? 'Stake on a Quick Conviction or APE/FADE a Tweet Thesis on Feed.'
+              ? 'Deploy a single conviction on Doblo or post/APE/FADE a take on Thesis.'
               : 'Switch filters above or open a new position.'}
           </p>
-          <div className="mt-4">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
             <Link href="/" className="nb-btn bg-[var(--solar)] text-sm no-underline">
               <Rocket className="h-4 w-4" aria-hidden="true" />
-              Explore Feed
+              Explore Thesis
+            </Link>
+            <Link href="/doblo" className="nb-btn bg-[var(--bloom)] text-sm no-underline">
+              Open Doblo
             </Link>
           </div>
         </div>

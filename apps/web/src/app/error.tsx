@@ -36,7 +36,7 @@ export default function Error({
         Something tripped the guardrail
       </h1>
       <p className="mt-1.5 text-sm font-medium text-[var(--ink-muted)]">
-        We hit a temporary rendering issue. Try reloading this view or return to Invest.
+        We hit a temporary rendering issue. Try reloading this view or return to Thesis.
       </p>
       {digest && (
         <p className="mt-2 font-mono text-xs text-[var(--ink-muted)]">Reference: {digest}</p>
@@ -46,7 +46,7 @@ export default function Error({
           Try again
         </button>
         <Link href="/" className="nb-btn bg-[var(--surface)] text-sm no-underline">
-          Back to Invest
+          Back to Thesis
         </Link>
       </div>
     </section>
