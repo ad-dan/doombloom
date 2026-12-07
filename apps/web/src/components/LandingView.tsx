@@ -62,8 +62,8 @@ const GUARANTEES = [
     body: 'Connect Phantom or Solflare. Posting a thesis is free, and funds stay in your wallet until you trade.',
   },
   {
-    title: 'Both sides up front',
-    body: 'Every thesis shows its market legs and counter-take before you sign, so you can APE or FADE with full context.',
+    title: 'Ranked market resolvers',
+    body: 'Outcomes settle through public, reliability-ranked resolvers you can inspect anytime in the app.',
   },
   {
     title: 'Try risk-free on Devnet',
@@ -92,16 +92,16 @@ export function LandingView() {
 
           <nav aria-label="Primary" className="flex items-center gap-2 sm:gap-5">
             <a
-              href="#routing"
-              className="hidden text-sm font-bold text-[var(--ink-muted)] no-underline hover:text-[var(--ink)] sm:inline-block"
-            >
-              How it routes
-            </a>
-            <a
               href="#ways-to-play"
               className="hidden text-sm font-bold text-[var(--ink-muted)] no-underline hover:text-[var(--ink)] sm:inline-block"
             >
               Ways to play
+            </a>
+            <a
+              href="#routing"
+              className="hidden text-sm font-bold text-[var(--ink-muted)] no-underline hover:text-[var(--ink)] sm:inline-block"
+            >
+              How it routes
             </a>
             <Link
               href="/thesis"
@@ -155,7 +155,7 @@ export function LandingView() {
                 </Link>
 
                 <a
-                  href="#routing"
+                  href="#ways-to-play"
                   className="nb-btn bg-[var(--surface)] px-5 py-3 text-sm no-underline hover:bg-[var(--surface-muted)]"
                 >
                   See how it works
@@ -274,25 +274,267 @@ export function LandingView() {
           </div>
         </section>
 
-        {/* Liquidity Routing & Prediction Aggregation Engine */}
+        {/* Three Ways to Play — Dedicated Sections */}
+        <div id="ways-to-play" className="mx-auto max-w-6xl space-y-12 px-4 py-8 sm:space-y-16 sm:px-6 sm:py-12">
+          <div className="max-w-xl">
+            <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+              Three ways to play a view
+            </h2>
+            <p className="mt-1.5 text-sm font-medium text-[var(--ink-muted)] sm:text-base">
+              Start with a sentence, make a two-tap call, or back the whole topic.
+            </p>
+          </div>
+
+          {/* Way 1: Post a Thesis */}
+          <section
+            aria-labelledby="way-thesis-heading"
+            className="nb-reveal grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-10"
+          >
+            <div className="space-y-4 lg:col-span-5">
+              <span className="nb-badge bg-[var(--solar)] uppercase">
+                <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
+                01 · Thesis
+              </span>
+              <h3 id="way-thesis-heading" className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+                Write what you think. Let the crowd take a side.
+              </h3>
+              <p className="text-sm font-medium leading-relaxed text-[var(--ink-muted)] sm:text-base">
+                Post a market thesis in plain English—for free, with zero gas. Doblo matches it to
+                live markets and puts the opposing counter-take right underneath, so anyone can APE
+                with your call or FADE against it.
+              </p>
+              <div className="pt-1">
+                <Link
+                  href="/thesis"
+                  className="nb-btn bg-[var(--solar)] px-5 py-2.5 text-sm no-underline hover:bg-[var(--bloom)]"
+                >
+                  <span>Post a thesis</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Graphic: Thesis Composer -> Live Feed Card */}
+            <div className="lg:col-span-7" aria-hidden="true">
+              <div className="nb-card bg-[var(--solar-soft)]/70 p-5 sm:p-6">
+                <div className="space-y-3">
+                  <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                          <span>Your take</span>
+                          <span className="rounded-full border border-[#141414] bg-[var(--bloom)] px-2 py-0.5 text-[10px] text-[var(--ink)]">
+                            Free to post
+                          </span>
+                        </div>
+                        <p className="mt-2 font-display text-sm font-extrabold text-[var(--ink)] sm:text-base">
+                          “Bitcoin breaks new highs as ETF inflows keep climbing.”
+                        </p>
+                      </div>
+                      <ThesisBubbleDoodle className="h-14 w-14 shrink-0" />
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
+                    <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
+                      <span className="inline-flex items-center gap-1.5">
+                        <BloomMascot variant="badge" className="h-5 w-5 shrink-0" />
+                        APE (Back it)
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        FADE (Bet against)
+                        <DoomMascot variant="badge" className="h-5 w-5 shrink-0" />
+                      </span>
+                    </div>
+                    <div className="mt-2.5 flex h-4 overflow-hidden rounded-full border-2 border-[#141414] bg-[var(--surface-muted)]">
+                      <div className="w-[64%] border-r-2 border-[#141414] bg-[var(--bloom)]" />
+                      <div className="flex-1 bg-[var(--doom)]" />
+                    </div>
+                    <div className="mt-2 flex items-center justify-between text-[11px] font-bold text-[var(--ink-muted)]">
+                      <span>Buys thesis legs as proposed</span>
+                      <span>Flips every leg YES ↔ NO</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Way 2: Pick Doom or Bloom */}
+          <section
+            aria-labelledby="way-doblo-heading"
+            className="nb-reveal grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-10"
+          >
+            <div className="order-2 lg:order-1 lg:col-span-7" aria-hidden="true">
+              <div className="nb-card bg-[var(--surface)] p-5 sm:p-6">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <span className="nb-badge bg-[var(--surface-muted)]">Topic · Energy &amp; AI</span>
+                  <span className="nb-badge bg-[var(--solar-soft)] font-mono">$2 – $25 USDC</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-2xl border-2 border-[#141414] bg-[var(--doom)] p-4 shadow-[3px_3px_0_#141414]">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="mascot-float">
+                        <DoomMascot variant="card" className="h-16 w-16 shrink-0" />
+                      </div>
+                      <SquiggleTrend direction="down" className="mt-1 h-5 w-8" />
+                    </div>
+                    <div className="mt-2 font-display text-lg font-extrabold text-[var(--ink)]">
+                      Doom
+                    </div>
+                    <p className="mt-0.5 text-xs font-bold text-[var(--ink)]/85">
+                      Bearish outlook
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border-2 border-[#141414] bg-[var(--bloom)] p-4 shadow-[3px_3px_0_#141414]">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="mascot-wiggle">
+                        <BloomMascot variant="card" mood="excited" className="h-16 w-16 shrink-0" />
+                      </div>
+                      <SquiggleTrend direction="up" className="mt-1 h-5 w-8" />
+                    </div>
+                    <div className="mt-2 font-display text-lg font-extrabold text-[var(--ink)]">
+                      Bloom
+                    </div>
+                    <p className="mt-0.5 text-xs font-bold text-[var(--ink)]/85">
+                      Bullish outlook
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-3.5 flex items-center justify-between rounded-xl border-2 border-[#141414] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-extrabold">
+                  <span>Pick a side &amp; confirm once</span>
+                  <span className="rounded-full border border-[#141414] bg-[var(--solar)] px-2.5 py-0.5">
+                    1-Click Swap
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="order-1 space-y-4 lg:order-2 lg:col-span-5">
+              <span className="nb-badge bg-[var(--bloom)] uppercase">
+                <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+                02 · Doom or Bloom
+              </span>
+              <h3 id="way-doblo-heading" className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+                Skip the write-up. Call Doom or Bloom in two taps.
+              </h3>
+              <p className="text-sm font-medium leading-relaxed text-[var(--ink-muted)] sm:text-base">
+                Already know which way a topic is heading? Pick any trending topic, tap{' '}
+                <strong className="text-[var(--ink)]">Doom</strong> or{' '}
+                <strong className="text-[var(--ink)]">Bloom</strong>, choose a USDC stake, and
+                confirm in one wallet popup.
+              </p>
+              <div className="pt-1">
+                <Link
+                  href="/doblo"
+                  className="nb-btn bg-[var(--bloom)] px-5 py-2.5 text-sm no-underline hover:bg-[var(--solar)]"
+                >
+                  <span>Pick Doom or Bloom</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+          </section>
+
+          {/* Way 3: Stan a Topic */}
+          <section
+            aria-labelledby="way-stan-heading"
+            className="nb-reveal grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-10"
+          >
+            <div className="space-y-4 lg:col-span-5">
+              <span className="nb-badge bg-[var(--pink)] uppercase">
+                <HeartHandshake className="h-3.5 w-3.5" aria-hidden="true" />
+                03 · Stan
+              </span>
+              <h3 id="way-stan-heading" className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+                Don’t guess Yes or No. Earn fees on the whole topic.
+              </h3>
+              <p className="text-sm font-medium leading-relaxed text-[var(--ink-muted)] sm:text-base">
+                Rather be the house than pick a side? Back a topic you expect people to argue over.
+                You collect <strong className="text-[var(--ink)]">1% fees</strong> on every trade
+                inside that topic, without watching expiry dates.
+              </p>
+              <div className="pt-1">
+                <Link
+                  href="/stan"
+                  className="nb-btn bg-[var(--pink)] px-5 py-2.5 text-sm no-underline hover:bg-[var(--solar)]"
+                >
+                  <span>Stan a topic</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Graphic: Topic Pool Card (focused on the Stan benefit, distinct from #routing tracer) */}
+            <div className="lg:col-span-7" aria-hidden="true">
+              <div className="nb-card bg-[var(--pink-soft)]/75 p-5 sm:p-6">
+                <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <TopicSproutDoodle className="h-12 w-12 shrink-0" />
+                      <div>
+                        <span className="font-display block text-sm font-extrabold">
+                          Topic Pool · Macro &amp; Rates
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--ink-muted)]">
+                          <TokenIcon symbol="USDC" className="h-3.5 w-3.5 shrink-0" />
+                          Backed in USDC · $2 – $25
+                        </span>
+                      </div>
+                    </div>
+                    <span className="nb-badge bg-[var(--pink)]">1% fee per trade</span>
+                  </div>
+
+                  <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="rounded-xl border-2 border-[#141414] bg-[var(--bloom-soft)] p-3.5">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold">
+                        <Coins className="h-3.5 w-3.5" />
+                        <span>Paid by every angle</span>
+                      </div>
+                      <p className="mt-1 text-xs font-semibold text-[var(--ink-muted)]">
+                        Thesis, APE, FADE, Doom, and Bloom trades all route fees into your topic
+                        pool.
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border-2 border-[#141414] bg-[var(--lilac-soft)] p-3.5">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold">
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>Hands-off rotation</span>
+                      </div>
+                      <p className="mt-1 text-xs font-semibold text-[var(--ink-muted)]">
+                        As old markets settle, your USDC automatically rotates into fresh ones.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {/* Liquidity Routing — The Payoff (Why all three belong together) */}
         <section id="routing" className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-16">
           <div className="nb-reveal nb-card bg-[var(--surface)] p-5 sm:p-8 lg:p-10">
             <div className="flex flex-wrap items-end justify-between gap-5">
               <div className="max-w-2xl">
                 <span className="nb-badge bg-[var(--sky)] uppercase">
                   <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                  Liquidity Routing
+                  How It All Connects
                 </span>
                 <h2 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
                   Fifty different takes. One shared pool.
                 </h2>
                 <p className="mt-2.5 text-sm font-medium leading-relaxed text-[var(--ink-muted)] sm:text-base">
-                  Most takes touch more than one market. Instead of making you hunt across tabs and
-                  sign three times, Doblo splits your stake across Polymarket, Kalshi, and Jupiter
-                  Predict—or spins up a fresh Solana pool if one doesn&apos;t exist yet. Smart
-                  agents handle the messy part in the background: matching your take to real
-                  markets, checking that your YES/NO sides aren&apos;t flipped, and packing every
-                  leg into one click.
+                  Here is why all three belong in the same app. Most takes touch multiple
+                  markets—so instead of making you hunt across Polymarket, Kalshi, and Jupiter
+                  Predict and sign three times, smart agents match your take, check that your
+                  YES/NO sides aren&apos;t flipped, and pack every leg into one click. Every
+                  overlapping bet collides in the exact same pool, while Stans supply the depth and
+                  earn 1% on the action.
                 </p>
               </div>
 
@@ -525,261 +767,6 @@ export function LandingView() {
             </div>
           </div>
         </section>
-
-        {/* Three Ways to Play — Dedicated Sections */}
-        <div id="ways-to-play" className="mx-auto max-w-6xl space-y-12 px-4 py-6 sm:space-y-16 sm:px-6 sm:py-10">
-          <div className="max-w-xl">
-            <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-              Three ways to play a view
-            </h2>
-            <p className="mt-1.5 text-sm font-medium text-[var(--ink-muted)] sm:text-base">
-              Pick the flow that fits how you think—write a take, call a direction, or back a
-              topic.
-            </p>
-          </div>
-
-          {/* Way 1: Post a Thesis */}
-          <section
-            aria-labelledby="way-thesis-heading"
-            className="nb-reveal grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-10"
-          >
-            <div className="space-y-4 lg:col-span-5">
-              <span className="nb-badge bg-[var(--solar)] uppercase">
-                <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
-                01 · Thesis
-              </span>
-              <h3 id="way-thesis-heading" className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-                Write what you think. Let the crowd take a side.
-              </h3>
-              <p className="text-sm font-medium leading-relaxed text-[var(--ink-muted)] sm:text-base">
-                Post a market thesis in plain English—for free, with zero gas. Doblo matches it to
-                live markets and generates the opposing counter-take right underneath, so anyone can
-                APE with your call or FADE against it.
-              </p>
-              <div className="pt-1">
-                <Link
-                  href="/thesis"
-                  className="nb-btn bg-[var(--solar)] px-5 py-2.5 text-sm no-underline hover:bg-[var(--bloom)]"
-                >
-                  <span>Post a thesis</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-              </div>
-            </div>
-
-            {/* Graphic: Thesis Composer -> Live Feed Card */}
-            <div className="lg:col-span-7" aria-hidden="true">
-              <div className="nb-card bg-[var(--solar-soft)]/70 p-5 sm:p-6">
-                <div className="space-y-3">
-                  {/* Mock Composer Box */}
-                  <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                          <span>Your take</span>
-                          <span className="rounded-full border border-[#141414] bg-[var(--bloom)] px-2 py-0.5 text-[10px] text-[var(--ink)]">
-                            Free to post
-                          </span>
-                        </div>
-                        <p className="mt-2 font-display text-sm font-extrabold text-[var(--ink)] sm:text-base">
-                          “Bitcoin breaks new highs as ETF inflows keep climbing.”
-                        </p>
-                      </div>
-                      <ThesisBubbleDoodle className="h-14 w-14 shrink-0" />
-                    </div>
-                  </div>
-
-                  {/* Mock Social Split Bar */}
-                  <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
-                    <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
-                      <span className="inline-flex items-center gap-1.5">
-                        <BloomMascot variant="badge" className="h-5 w-5 shrink-0" />
-                        APE (Back it)
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        FADE (Bet against)
-                        <DoomMascot variant="badge" className="h-5 w-5 shrink-0" />
-                      </span>
-                    </div>
-                    <div className="mt-2.5 flex h-4 overflow-hidden rounded-full border-2 border-[#141414] bg-[var(--surface-muted)]">
-                      <div className="w-[64%] border-r-2 border-[#141414] bg-[var(--bloom)]" />
-                      <div className="flex-1 bg-[var(--doom)]" />
-                    </div>
-                    <div className="mt-2 flex items-center justify-between text-[11px] font-bold text-[var(--ink-muted)]">
-                      <span>Buys thesis legs as proposed</span>
-                      <span>Flips every leg YES ↔ NO</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Way 2: Pick Doom or Bloom */}
-          <section
-            aria-labelledby="way-doblo-heading"
-            className="nb-reveal grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-10"
-          >
-            <div className="order-2 lg:order-1 lg:col-span-7" aria-hidden="true">
-              <div className="nb-card bg-[var(--surface)] p-5 sm:p-6">
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <span className="nb-badge bg-[var(--surface-muted)]">Topic · Energy &amp; AI</span>
-                  <span className="nb-badge bg-[var(--solar-soft)] font-mono">$2 – $25 USDC</span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-2xl border-2 border-[#141414] bg-[var(--doom)] p-4 shadow-[3px_3px_0_#141414]">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="mascot-float">
-                        <DoomMascot variant="card" className="h-16 w-16 shrink-0" />
-                      </div>
-                      <SquiggleTrend direction="down" className="mt-1 h-5 w-8" />
-                    </div>
-                    <div className="mt-2 font-display text-lg font-extrabold text-[var(--ink)]">
-                      Doom
-                    </div>
-                    <p className="mt-0.5 text-xs font-bold text-[var(--ink)]/85">
-                      Bearish outlook
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl border-2 border-[#141414] bg-[var(--bloom)] p-4 shadow-[3px_3px_0_#141414]">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="mascot-wiggle">
-                        <BloomMascot variant="card" mood="excited" className="h-16 w-16 shrink-0" />
-                      </div>
-                      <SquiggleTrend direction="up" className="mt-1 h-5 w-8" />
-                    </div>
-                    <div className="mt-2 font-display text-lg font-extrabold text-[var(--ink)]">
-                      Bloom
-                    </div>
-                    <p className="mt-0.5 text-xs font-bold text-[var(--ink)]/85">
-                      Bullish outlook
-                    </p>
-                  </div>
-                </div>
-
-                <div className="mt-3.5 flex items-center justify-between rounded-xl border-2 border-[#141414] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-extrabold">
-                  <span>Pick a side &amp; confirm once</span>
-                  <span className="rounded-full border border-[#141414] bg-[var(--solar)] px-2.5 py-0.5">
-                    1-Click Swap
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="order-1 space-y-4 lg:order-2 lg:col-span-5">
-              <span className="nb-badge bg-[var(--bloom)] uppercase">
-                <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-                02 · Doom or Bloom
-              </span>
-              <h3 id="way-doblo-heading" className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-                Skip the write-up. Call Doom or Bloom in two taps.
-              </h3>
-              <p className="text-sm font-medium leading-relaxed text-[var(--ink-muted)] sm:text-base">
-                Already know which way a topic is heading? Pick any trending topic, tap{' '}
-                <strong className="text-[var(--ink)]">Doom</strong> or{' '}
-                <strong className="text-[var(--ink)]">Bloom</strong>, choose a USDC stake, and
-                confirm in one wallet popup.
-              </p>
-              <div className="pt-1">
-                <Link
-                  href="/doblo"
-                  className="nb-btn bg-[var(--bloom)] px-5 py-2.5 text-sm no-underline hover:bg-[var(--solar)]"
-                >
-                  <span>Pick Doom or Bloom</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-              </div>
-            </div>
-          </section>
-
-          {/* Way 3: Stan a Topic */}
-          <section
-            aria-labelledby="way-stan-heading"
-            className="nb-reveal grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-10"
-          >
-            <div className="space-y-4 lg:col-span-5">
-              <span className="nb-badge bg-[var(--pink)] uppercase">
-                <HeartHandshake className="h-3.5 w-3.5" aria-hidden="true" />
-                03 · Stan
-              </span>
-              <h3 id="way-stan-heading" className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-                Don’t guess Yes or No. Earn fees on the whole topic.
-              </h3>
-              <p className="text-sm font-medium leading-relaxed text-[var(--ink-muted)] sm:text-base">
-                Back a topic with USDC liquidity instead of taking a directional bet. Your deposit
-                splits across active markets for that topic, earns{' '}
-                <strong className="text-[var(--ink)]">1% fees</strong> on every trade, and
-                automatically rotates into fresh markets when old ones expire.
-              </p>
-              <div className="pt-1">
-                <Link
-                  href="/stan"
-                  className="nb-btn bg-[var(--pink)] px-5 py-2.5 text-sm no-underline hover:bg-[var(--solar)]"
-                >
-                  <span>Stan a topic</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-              </div>
-            </div>
-
-            {/* Graphic: Topic Liquidity + Fee + Auto-Rotate Card */}
-            <div className="lg:col-span-7" aria-hidden="true">
-              <div className="nb-card bg-[var(--pink-soft)]/75 p-5 sm:p-6">
-                <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <TopicSproutDoodle className="h-12 w-12 shrink-0" />
-                      <div>
-                        <span className="font-display block text-sm font-extrabold">
-                          Topic Pool · Macro &amp; Rates
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--ink-muted)]">
-                          <TokenIcon symbol="USDC" className="h-3.5 w-3.5 shrink-0" />
-                          Backed in USDC
-                        </span>
-                      </div>
-                    </div>
-                    <span className="nb-badge bg-[var(--pink)]">1% fee per trade</span>
-                  </div>
-
-                  <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                    <div className="rounded-xl border-2 border-[#141414] bg-[var(--bg-canvas)]/70 p-3">
-                      <div className="flex items-center gap-1.5 text-xs font-extrabold">
-                        <Coins className="h-3.5 w-3.5" />
-                        <span>1. Deposit</span>
-                      </div>
-                      <p className="mt-1 text-[11px] font-semibold text-[var(--ink-muted)]">
-                        USDC splits across live topic markets.
-                      </p>
-                    </div>
-
-                    <div className="rounded-xl border-2 border-[#141414] bg-[var(--bloom-soft)] p-3">
-                      <div className="flex items-center gap-1.5 text-xs font-extrabold">
-                        <TrendingUp className="h-3.5 w-3.5" />
-                        <span>2. Collect 1%</span>
-                      </div>
-                      <p className="mt-1 text-[11px] font-semibold text-[var(--ink-muted)]">
-                        Every APE, FADE, and Doom/Bloom pays fees.
-                      </p>
-                    </div>
-
-                    <div className="rounded-xl border-2 border-[#141414] bg-[var(--lilac-soft)] p-3">
-                      <div className="flex items-center gap-1.5 text-xs font-extrabold">
-                        <RefreshCw className="h-3.5 w-3.5" />
-                        <span>3. Auto-rotate</span>
-                      </div>
-                      <p className="mt-1 text-[11px] font-semibold text-[var(--ink-muted)]">
-                        Moves from expiring pools into fresh ones.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-        </div>
 
         {/* Simple Guarantees */}
         <section aria-label="What to expect" className="mx-auto max-w-6xl px-4 pb-4 pt-8 sm:px-6 sm:pt-10">
