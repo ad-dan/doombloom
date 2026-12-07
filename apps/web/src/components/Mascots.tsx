@@ -723,3 +723,166 @@ export function SquiggleTrend({
     </svg>
   );
 }
+
+/**
+ * Kawaii neo-brutalist speech-bubble doodle for thesis writing sections.
+ */
+export function ThesisBubbleDoodle({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 80 80"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <ellipse cx="40" cy="70" rx="22" ry="3.5" fill="#141414" fillOpacity="0.12" />
+      <path
+        d="M14 22C14 15.4 19.4 10 26 10H54C60.6 10 66 15.4 66 22V44C66 50.6 60.6 56 54 56H34L22 65V56H26C19.4 56 14 50.6 14 44V22Z"
+        fill="#FFE074"
+        stroke="#141414"
+        strokeWidth="3"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M21 18C22 15.8 24.2 14.5 27 14.5"
+        stroke="#FFFDF8"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+      />
+      <rect x="24" y="24" width="22" height="5" rx="2.5" fill="#FFFDF8" stroke="#141414" strokeWidth="2" />
+      <rect x="24" y="34" width="32" height="5" rx="2.5" fill="#C4EC6B" stroke="#141414" strokeWidth="2" />
+      <rect x="24" y="44" width="18" height="5" rx="2.5" fill="#FF7657" stroke="#141414" strokeWidth="2" />
+      <path
+        d="M66 10L67.8 5.5L69.6 10L74 11.8L69.6 13.6L67.8 18L66 13.6L61.5 11.8L66 10Z"
+        fill="#FFB5E8"
+        stroke="#141414"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Opposing Doom & Bloom sparks converging into a shared sky-blue liquidity pool.
+ */
+export function SharedPoolDoodle({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 80 80"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <ellipse cx="40" cy="68" rx="24" ry="4" fill="#141414" fillOpacity="0.12" />
+      {/* Left coral drop */}
+      <path
+        d="M22 13C22 13 28 20 28 24.5C28 27.8 25.3 30.5 22 30.5C18.7 30.5 16 27.8 16 24.5C16 20 22 13 22 13Z"
+        fill="#FF7657"
+        stroke="#141414"
+        strokeWidth="2.6"
+        strokeLinejoin="round"
+      />
+      {/* Right lime drop */}
+      <path
+        d="M58 13C58 13 64 20 64 24.5C64 27.8 61.3 30.5 58 30.5C54.7 30.5 52 27.8 52 24.5C52 20 58 13 58 13Z"
+        fill="#C4EC6B"
+        stroke="#141414"
+        strokeWidth="2.6"
+        strokeLinejoin="round"
+      />
+      {/* Converging motion ticks */}
+      <path
+        d="M29 31L34 36M51 31L46 36"
+        stroke="#141414"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      {/* Shared pool bowl */}
+      <path
+        d="M14 43C14 40.8 15.8 39 18 39H62C64.2 39 66 40.8 66 43V46C66 57 56 64 40 64C24 64 14 57 14 46V43Z"
+        fill="#85D3EE"
+        stroke="#141414"
+        strokeWidth="3"
+        strokeLinejoin="round"
+      />
+      <ellipse cx="40" cy="42" rx="25" ry="5.5" fill="#DCF3FB" stroke="#141414" strokeWidth="2.6" />
+      <circle cx="40" cy="42" r="5" fill="#FFE074" stroke="#141414" strokeWidth="2.2" />
+      <path
+        d="M21 51C22 54.5 24.5 57 28 58.2"
+        stroke="#FFFDF8"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Pastel pink Stan coin pot with twin lime sprouts for topic liquidity.
+ */
+export function TopicSproutDoodle({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 80 80"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <ellipse cx="40" cy="70" rx="22" ry="3.5" fill="#141414" fillOpacity="0.12" />
+      {/* Twin sprout leaves */}
+      <path
+        d="M39 36C27 36 18 29 19 20C27 18 35 23 39 32Z"
+        fill="#C4EC6B"
+        stroke="#141414"
+        strokeWidth="2.8"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M41 36C53 36 62 29 61 20C53 18 45 23 41 32Z"
+        fill="#AEE450"
+        stroke="#141414"
+        strokeWidth="2.8"
+        strokeLinejoin="round"
+      />
+      <path d="M40 31V41" stroke="#141414" strokeWidth="2.8" strokeLinecap="round" />
+      {/* Plump pink USDC pot */}
+      <rect
+        x="21"
+        y="40"
+        width="38"
+        height="26"
+        rx="11"
+        fill="#FFB5E8"
+        stroke="#141414"
+        strokeWidth="3"
+      />
+      <rect
+        x="17"
+        y="37"
+        width="46"
+        height="9"
+        rx="4.5"
+        fill="#FFE074"
+        stroke="#141414"
+        strokeWidth="2.8"
+      />
+      <path
+        d="M27 50C26.8 53.2 27.6 56 29.4 57.8"
+        stroke="#FFFDF8"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+      <path
+        d="M64 10L65.6 6L67.2 10L71.2 11.6L67.2 13.2L65.6 17.2L64 13.2L60 11.6L64 10Z"
+        fill="#FFE074"
+        stroke="#141414"
+        strokeWidth="1.9"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

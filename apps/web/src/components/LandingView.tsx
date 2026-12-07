@@ -22,8 +22,11 @@ import {
   DaisyDoodle,
   DoomBloomDuoScene,
   DoomMascot,
+  SharedPoolDoodle,
   SquiggleTrend,
+  ThesisBubbleDoodle,
   TokenIcon,
+  TopicSproutDoodle,
 } from '@/components/Mascots';
 
 type PreviewSide = 'ape' | 'fade';
@@ -161,7 +164,8 @@ export function LandingView() {
             </div>
 
             {/* Interactive Thesis Specimen Card */}
-            <div className="nb-enter lg:col-span-6">
+            <div className="nb-enter relative lg:col-span-6">
+              <DaisyDoodle className="pointer-events-none absolute -top-4 -right-2 z-10 hidden h-9 w-9 rotate-12 sm:block" />
               <div className="nb-card bg-[var(--surface)] p-5 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#141414]/12 pb-3.5">
                   <div className="flex items-center gap-2">
@@ -365,13 +369,17 @@ export function LandingView() {
 
                 {/* Step 2: Shared Pool Collision */}
                 <div className="flex flex-col justify-between rounded-2xl border-2 border-[#141414] bg-[var(--solar-soft)] p-4 shadow-[3px_3px_0_#141414]">
-                  <div>
-                    <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                      2. Takes Collide in One Pool
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                        2. Takes Collide in One Pool
+                      </div>
+                      <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--ink-muted)]">
+                        Overlapping bets from Thesis, Doom/Bloom, and opposing Fades hit the same
+                        pool.
+                      </p>
                     </div>
-                    <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--ink-muted)]">
-                      Overlapping bets from Thesis, Doom/Bloom, and opposing Fades hit the same pool.
-                    </p>
+                    <SharedPoolDoodle className="h-12 w-12 shrink-0" />
                   </div>
 
                   <div className="mt-4 space-y-2">
@@ -443,14 +451,17 @@ export function LandingView() {
 
                 {/* Step 2: Earns From Every Angle */}
                 <div className="flex flex-col justify-between rounded-2xl border-2 border-[#141414] bg-[var(--pink-soft)] p-4 shadow-[3px_3px_0_#141414]">
-                  <div>
-                    <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                      2. Catch 1% on Every Swap
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                        2. Catch 1% on Every Swap
+                      </div>
+                      <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--ink-muted)]">
+                        Your USDC spreads across active markets in that topic and earns off every
+                        side.
+                      </p>
                     </div>
-                    <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--ink-muted)]">
-                      Your USDC spreads across active markets in that topic and earns off every
-                      side.
-                    </p>
+                    <TopicSproutDoodle className="h-12 w-12 shrink-0" />
                   </div>
 
                   <div className="mt-4 grid grid-cols-2 gap-2">
@@ -562,27 +573,32 @@ export function LandingView() {
                 <div className="space-y-3">
                   {/* Mock Composer Box */}
                   <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                      <span>Your take</span>
-                      <span className="rounded-full border border-[#141414] bg-[var(--bloom)] px-2 py-0.5 text-[10px] text-[var(--ink)]">
-                        Free to post
-                      </span>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                          <span>Your take</span>
+                          <span className="rounded-full border border-[#141414] bg-[var(--bloom)] px-2 py-0.5 text-[10px] text-[var(--ink)]">
+                            Free to post
+                          </span>
+                        </div>
+                        <p className="mt-2 font-display text-sm font-extrabold text-[var(--ink)] sm:text-base">
+                          “Bitcoin breaks new highs as ETF inflows keep climbing.”
+                        </p>
+                      </div>
+                      <ThesisBubbleDoodle className="h-14 w-14 shrink-0" />
                     </div>
-                    <p className="mt-2 font-display text-sm font-extrabold text-[var(--ink)] sm:text-base">
-                      “Bitcoin breaks new highs as ETF inflows keep climbing.”
-                    </p>
                   </div>
 
                   {/* Mock Social Split Bar */}
                   <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
                     <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
                       <span className="inline-flex items-center gap-1.5">
-                        <TrendingUp className="h-3.5 w-3.5" />
+                        <BloomMascot variant="badge" className="h-5 w-5 shrink-0" />
                         APE (Back it)
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         FADE (Bet against)
-                        <TrendingDown className="h-3.5 w-3.5" />
+                        <DoomMascot variant="badge" className="h-5 w-5 shrink-0" />
                       </span>
                     </div>
                     <div className="mt-2.5 flex h-4 overflow-hidden rounded-full border-2 border-[#141414] bg-[var(--surface-muted)]">
@@ -613,11 +629,13 @@ export function LandingView() {
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="rounded-2xl border-2 border-[#141414] bg-[var(--doom)] p-4 shadow-[3px_3px_0_#141414]">
-                    <div className="flex items-center justify-between gap-2">
-                      <DoomMascot variant="badge" className="h-10 w-10 shrink-0" />
-                      <SquiggleTrend direction="down" className="h-5 w-8" />
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="mascot-float">
+                        <DoomMascot variant="card" className="h-16 w-16 shrink-0" />
+                      </div>
+                      <SquiggleTrend direction="down" className="mt-1 h-5 w-8" />
                     </div>
-                    <div className="mt-3 font-display text-lg font-extrabold text-[var(--ink)]">
+                    <div className="mt-2 font-display text-lg font-extrabold text-[var(--ink)]">
                       Doom
                     </div>
                     <p className="mt-0.5 text-xs font-bold text-[var(--ink)]/85">
@@ -626,11 +644,13 @@ export function LandingView() {
                   </div>
 
                   <div className="rounded-2xl border-2 border-[#141414] bg-[var(--bloom)] p-4 shadow-[3px_3px_0_#141414]">
-                    <div className="flex items-center justify-between gap-2">
-                      <BloomMascot variant="badge" className="h-10 w-10 shrink-0" />
-                      <SquiggleTrend direction="up" className="h-5 w-8" />
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="mascot-wiggle">
+                        <BloomMascot variant="card" mood="excited" className="h-16 w-16 shrink-0" />
+                      </div>
+                      <SquiggleTrend direction="up" className="mt-1 h-5 w-8" />
                     </div>
-                    <div className="mt-3 font-display text-lg font-extrabold text-[var(--ink)]">
+                    <div className="mt-2 font-display text-lg font-extrabold text-[var(--ink)]">
                       Bloom
                     </div>
                     <p className="mt-0.5 text-xs font-bold text-[var(--ink)]/85">
@@ -708,12 +728,18 @@ export function LandingView() {
             <div className="lg:col-span-7" aria-hidden="true">
               <div className="nb-card bg-[var(--pink-soft)]/75 p-5 sm:p-6">
                 <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <TokenIcon symbol="USDC" className="h-6 w-6 shrink-0" />
-                      <span className="font-display text-sm font-extrabold">
-                        Topic Pool · Macro &amp; Rates
-                      </span>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <TopicSproutDoodle className="h-12 w-12 shrink-0" />
+                      <div>
+                        <span className="font-display block text-sm font-extrabold">
+                          Topic Pool · Macro &amp; Rates
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--ink-muted)]">
+                          <TokenIcon symbol="USDC" className="h-3.5 w-3.5 shrink-0" />
+                          Backed in USDC
+                        </span>
+                      </div>
                     </div>
                     <span className="nb-badge bg-[var(--pink)]">1% fee per trade</span>
                   </div>
