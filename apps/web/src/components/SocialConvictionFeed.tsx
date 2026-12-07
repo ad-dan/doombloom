@@ -14,6 +14,7 @@ import {
   HeartHandshake,
   Loader2,
   Search,
+  Sparkles,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
@@ -77,6 +78,7 @@ export function SocialConvictionFeed({
     selectedThesisId,
     setSelectedThesisId,
     isLoadingSnapshot,
+    refreshSnapshot,
   } = useAppState();
 
   const [filter, setFilter] = useState<FeedFilter>('all');
@@ -84,6 +86,8 @@ export function SocialConvictionFeed({
   const [stakeByThesis, setStakeByThesis] = useState<Record<string, number>>({});
   const [loadingActionKey, setLoadingActionKey] = useState<string | null>(null);
   const [actionErrorByThesis, setActionErrorByThesis] = useState<Record<string, string>>({});
+  const [isSeedingDaily, setIsSeedingDaily] = useState(false);
+  const [seedNotice, setSeedNotice] = useState<string | null>(null);
 
   // Aggregate APE vs FADE child trades per root thesis
   const socialStatsByParent = useMemo(() => {
@@ -213,6 +217,42 @@ export function SocialConvictionFeed({
     }
   };
 
+  const handleSeedDailyTheses = async () => {
+    setIsSeedingDaily(true);
+    setSeedNotice(null);
+    try {
+      const res = await fetch('/api/backend/api/theses/seed', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ force: true }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        createdCount?: number;
+        retiredCount?: number;
+        skipped?: boolean;
+        reason?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || `Seed failed (${res.status})`);
+      }
+      if (json.skipped) {
+        setSeedNotice(`Skipped (${json.reason ?? 'already up to date'}).`);
+      } else {
+        setSeedNotice(
+          `Seeded ${json.createdCount ?? 0} daily theses${
+            (json.retiredCount ?? 0) > 0 ? `, retired ${json.retiredCount}` : ''
+          }.`,
+        );
+      }
+      await refreshSnapshot();
+    } catch (err) {
+      setSeedNotice(err instanceof Error ? err.message : 'Could not seed daily theses.');
+    } finally {
+      setIsSeedingDaily(false);
+    }
+  };
+
   return (
     <section aria-labelledby="social-feed-heading" className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -246,7 +286,7 @@ export function SocialConvictionFeed({
         </search>
       </div>
 
-      <div role="group" aria-label="Filter feed" className="flex flex-wrap gap-2">
+      <div role="group" aria-label="Filter feed" className="flex flex-wrap items-center gap-2">
         {(
           [
             { id: 'all', label: `All (${publicRoots.length})` },
@@ -271,7 +311,32 @@ export function SocialConvictionFeed({
             {tab.label}
           </button>
         ))}
+
+        {adminMode && entryModeFilter === 'all' && (
+          <button
+            type="button"
+            disabled={isSeedingDaily}
+            onClick={() => void handleSeedDailyTheses()}
+            className="nb-pill-chip ml-auto bg-[var(--solar-soft)] hover:bg-[var(--solar)] disabled:opacity-60"
+          >
+            {isSeedingDaily ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            Seed Daily
+          </button>
+        )}
       </div>
+
+      {seedNotice && (
+        <div
+          role="status"
+          className="nb-card-sm bg-[var(--solar-soft)] px-3.5 py-2 text-xs font-bold"
+        >
+          {seedNotice}
+        </div>
+      )}
 
       {isLoadingSnapshot && visibleFeed.length === 0 ? (
         <div className="nb-card flex items-center justify-center gap-2 bg-[var(--surface)] p-8 text-sm font-bold">
@@ -320,6 +385,7 @@ export function SocialConvictionFeed({
             const fadeLoading = loadingActionKey === `${thesis.id}:FADE`;
             const cardError = actionErrorByThesis[thesis.id];
             const topicStan = stanStatsByTopic.get(thesis.topic.trim().toLowerCase());
+            const isDailySeed = thesis.onchain_thesis_id.startsWith('seed:');
 
             return (
               <li key={thesis.id}>
@@ -348,8 +414,15 @@ export function SocialConvictionFeed({
                         {thesis.stance}
                       </span>
                       <span className="truncate text-xs font-extrabold">{thesis.topic}</span>
+                      {isDailySeed && (
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[#141414] bg-[var(--solar-soft)] px-1.5 py-0.5 text-[9px] font-extrabold uppercase">
+                          <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+                          Daily
+                        </span>
+                      )}
                       <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--ink-muted)]">
-                        {truncateAddress(thesis.user_address, 4, 4)} · {formatTimeAgo(thesis.created_at)}
+                        {isDailySeed ? 'Bloomer' : truncateAddress(thesis.user_address, 4, 4)} ·{' '}
+                        {formatTimeAgo(thesis.created_at)}
                       </span>
                     </div>
 

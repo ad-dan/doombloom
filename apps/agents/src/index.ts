@@ -14,8 +14,6 @@ import { PublicKey } from '@solana/web3.js';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
-import { runCritic } from './agents/critic.js';
-import { runScout } from './agents/scout.js';
 import {
   confirmStanClaim,
   confirmStanDeposit,
@@ -33,9 +31,10 @@ import {
   prepareSellPositionTx,
 } from './agents/trader.js';
 import { WardenService } from './agents/warden.js';
+import { runDraftPipeline } from './lib/draft-pipeline.js';
 import { isJupiterPredictConfigured } from './lib/jupiter-predict.js';
 import { getPriceOracleMode, isPythHermesKeyConfigured } from './lib/price-oracle.js';
-import { appendAgentLog, getThesisById, upsertThesis } from './lib/supabase.js';
+import { appendAgentLog, getThesisById, updateThesis } from './lib/supabase.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
@@ -163,96 +162,13 @@ const ConfirmTradeBodySchema = z.object({
   legs: z.array(LegBlueprintSchema).min(1),
 });
 
-async function draftPipeline(params: {
-  entryMode: 'tweet' | 'quick';
-  rawText?: string;
-  topic?: string;
-  stance?: 'doom' | 'bloom';
-  userAddress: string;
-  isPublic: boolean;
-  persistOpenThesis: boolean;
-}) {
-  const [devnetMarkets, wardenBal, resolverReputations] = await Promise.all([
-    warden.getActiveDevnetMarkets().catch(() => []),
-    warden.getWardenBalances().catch(() => ({ sol: 0, usdc: 0, usdcRaw: 0n })),
-    warden.ensureResolverReputationLoaded().catch(() => undefined),
-  ]);
-
-  const allowCustomMarkets = wardenBal.usdc >= 10;
-  const scoutOut = await runScout({
-    entryMode: params.entryMode,
-    rawText: params.rawText,
-    topic: params.topic,
-    stance: params.stance,
-    devnetMarkets,
-    catalogMarkets: warden.topicCatalog.getCachedMarkets(),
-    allowCustomMarkets,
-    wardenAuthority: warden.getWardenPubkey(),
-    resolverReputations,
+function hasExpiredBlueprintLeg(legs: ThesisLegBlueprint[]): boolean {
+  const minSafeMs = Date.now() + 10 * 60 * 1000;
+  return legs.some((leg) => {
+    if (!leg.expiryTs) return false;
+    const ms = Date.parse(leg.expiryTs);
+    return Number.isFinite(ms) && ms <= minSafeMs;
   });
-
-  const criticOut = await runCritic({
-    topic: scoutOut.topic,
-    stance: scoutOut.stance,
-    rawText: params.rawText ?? null,
-    causalThesis: scoutOut.causalNarrative,
-    candidatePicks: scoutOut.picks,
-    markets: scoutOut.candidatesByCondition,
-    evaluateAuthority: (auth) => warden.evaluateAuthority(auth),
-  });
-
-  if (criticOut.verdict === 'REJECTED' || criticOut.approvedPicks.length === 0) {
-    throw new Error(`Doomer rejected thesis: ${criticOut.summary}`);
-  }
-
-  const legs: ThesisLegBlueprint[] = criticOut.approvedPicks.map((p) => ({
-    conditionId: p.conditionId,
-    marketSlug: p.marketSlug,
-    question: p.question,
-    side: p.side,
-    entryPrice: p.entryPrice,
-    weightBps: p.weightBps,
-    rationale: p.rationale,
-    sourceType: p.sourceType ?? 'MIRRORED',
-    marketIdHex: p.marketIdHex,
-    onchainMarketId: p.onchainMarketId ?? null,
-    marketPda: p.marketPda ?? null,
-    yesMint: p.yesMint ?? null,
-    noMint: p.noMint ?? null,
-    creatorAuthority: p.creatorAuthority ?? null,
-    resolverTrust: p.resolverTrust ?? null,
-    pythFeedId: p.pythFeedId ?? null,
-    targetPrice: p.targetPrice ?? null,
-    expiryTs: p.expiryTs ?? null,
-  }));
-
-  const counterTake = criticOut.counterTake || '';
-  const thesis = params.persistOpenThesis
-    ? await upsertThesis({
-        onchain_thesis_id: `draft:${randomUUID()}`,
-        user_address: params.userAddress,
-        topic: scoutOut.topic,
-        stance: scoutOut.stance,
-        entry_mode: params.entryMode,
-        raw_text: params.rawText ?? null,
-        is_public: params.isPublic,
-        trade_action: 'ORIGINAL',
-        counter_take: counterTake,
-        legs_blueprint: legs,
-        status: 'open',
-      })
-    : null;
-
-  return {
-    thesis,
-    topic: scoutOut.topic,
-    stance: scoutOut.stance,
-    causalNarrative: scoutOut.causalNarrative,
-    counterTake,
-    verdict: criticOut.verdict,
-    summary: criticOut.summary,
-    legs,
-  };
 }
 
 app.get('/health', async (c) => {
@@ -430,7 +346,8 @@ app.post('/api/theses/draft', async (c) => {
 
     const data = parsed.data;
     const entryMode = data.entryMode ?? (data.rawText ? 'tweet' : 'quick');
-    const result = await draftPipeline({
+    const result = await runDraftPipeline({
+      warden,
       entryMode,
       rawText: data.rawText,
       topic: data.topic,
@@ -448,6 +365,29 @@ app.post('/api/theses/draft', async (c) => {
       summary: result.summary,
       legs: result.legs,
     });
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.post('/api/theses/seed', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        count: z.number().int().min(1).max(8).optional(),
+        force: z.boolean().optional(),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid seed payload' }, 400);
+    }
+
+    const res = await warden.seedDailyTheses(parsed.data);
+    return c.json({ ok: true, ...res });
   } catch (err) {
     return c.json(
       { error: err instanceof Error ? err.message : String(err) },
@@ -480,12 +420,36 @@ app.post('/api/trades/prepare', async (c) => {
       stance = existing.stance;
       counterTake = existing.counter_take ?? '';
       if (legs.length === 0 && existing.legs_blueprint && existing.legs_blueprint.length > 0) {
-        legs = existing.legs_blueprint;
+        if (
+          existing.status === 'open' &&
+          !existing.trade_tx_sig &&
+          hasExpiredBlueprintLeg(existing.legs_blueprint)
+        ) {
+          const refreshed = await runDraftPipeline({
+            warden,
+            entryMode: existing.entry_mode ?? 'tweet',
+            rawText: existing.raw_text ?? undefined,
+            topic: existing.topic,
+            stance: existing.stance,
+            userAddress: existing.user_address,
+            isPublic: existing.is_public ?? true,
+            persistOpenThesis: false,
+          });
+          legs = refreshed.legs;
+          counterTake = refreshed.counterTake;
+          await updateThesis(existing.id, {
+            legs_blueprint: refreshed.legs,
+            counter_take: refreshed.counterTake,
+          }).catch(() => undefined);
+        } else {
+          legs = existing.legs_blueprint;
+        }
       }
     }
 
     if (legs.length === 0) {
-      const drafted = await draftPipeline({
+      const drafted = await runDraftPipeline({
+        warden,
         entryMode: input.entryMode ?? (input.rawText ? 'tweet' : 'quick'),
         rawText: input.rawText,
         topic: input.topic,

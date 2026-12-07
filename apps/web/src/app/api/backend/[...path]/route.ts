@@ -16,6 +16,7 @@ const ALLOWED_POST_PATTERNS = [
   /^api\/topics\/refresh$/,
   /^api\/faucet$/,
   /^api\/theses\/draft$/,
+  /^api\/theses\/seed$/,
   /^api\/trades\/prepare$/,
   /^api\/trades\/confirm$/,
   /^api\/positions\/sell\/prepare$/,

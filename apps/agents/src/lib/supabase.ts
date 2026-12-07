@@ -110,11 +110,92 @@ export async function upsertThesis(input: UpsertThesisInput): Promise<ThesisReco
 
 export async function updateThesis(
   thesisId: string,
-  patch: Partial<Pick<ThesisRecord, 'status' | 'trade_tx_sig' | 'counter_take' | 'legs_blueprint'>>,
+  patch: Partial<
+    Pick<ThesisRecord, 'status' | 'trade_tx_sig' | 'counter_take' | 'legs_blueprint' | 'is_public'>
+  >,
 ): Promise<void> {
   const sb = getSupabaseClient();
   const { error } = await sb.from('sol_theses').update(patch).eq('id', thesisId);
   if (error) throw new Error(`Supabase updateThesis error: ${error.message}`);
+}
+
+export async function getSeededTheses(limit = 100): Promise<ThesisRecord[]> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('sol_theses')
+    .select('*')
+    .like('onchain_thesis_id', 'seed:%')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(`Supabase getSeededTheses error: ${error.message}`);
+  return (data ?? []) as ThesisRecord[];
+}
+
+export async function retireStaleSeededTheses(params: {
+  todayPrefix: string;
+  maxAgeMs?: number;
+  minLegRunwayMs?: number;
+}): Promise<{ retiredCount: number; retiredIds: string[] }> {
+  const sb = getSupabaseClient();
+  const maxAgeMs = params.maxAgeMs ?? 48 * 3600 * 1000;
+  const minLegRunwayMs = params.minLegRunwayMs ?? 12 * 3600 * 1000;
+
+  const { data, error } = await sb
+    .from('sol_theses')
+    .select('*')
+    .like('onchain_thesis_id', 'seed:%')
+    .eq('is_public', true)
+    .eq('status', 'open')
+    .is('trade_tx_sig', null)
+    .order('created_at', { ascending: false })
+    .limit(150);
+
+  if (error) throw new Error(`Supabase retireStaleSeededTheses fetch error: ${error.message}`);
+  const candidates = (data ?? []) as ThesisRecord[];
+  if (candidates.length === 0) return { retiredCount: 0, retiredIds: [] };
+
+  const candidateIds = candidates.map((c) => c.id);
+  const { data: children, error: childErr } = await sb
+    .from('sol_theses')
+    .select('parent_thesis_id')
+    .in('parent_thesis_id', candidateIds);
+
+  if (childErr) throw new Error(`Supabase retireStaleSeededTheses children error: ${childErr.message}`);
+  const parentsWithTrades = new Set(
+    (children ?? [])
+      .map((r) => (r as { parent_thesis_id?: string | null }).parent_thesis_id)
+      .filter((v): v is string => Boolean(v)),
+  );
+
+  const now = Date.now();
+  const toRetire: string[] = [];
+
+  for (const row of candidates) {
+    if (parentsWithTrades.has(row.id)) continue;
+
+    const isFromToday = row.onchain_thesis_id.startsWith(params.todayPrefix);
+    const createdMs = Date.parse(row.created_at);
+    const expiredByAge = !isFromToday && Number.isFinite(createdMs) && now - createdMs > maxAgeMs;
+    const hasExpiredLeg = (row.legs_blueprint ?? []).some((leg) => {
+      if (!leg.expiryTs) return false;
+      const expMs = Date.parse(leg.expiryTs);
+      return Number.isFinite(expMs) && expMs <= now + minLegRunwayMs;
+    });
+
+    if (expiredByAge || hasExpiredLeg) {
+      toRetire.push(row.id);
+    }
+  }
+
+  if (toRetire.length === 0) return { retiredCount: 0, retiredIds: [] };
+
+  const { error: updErr } = await sb
+    .from('sol_theses')
+    .update({ is_public: false })
+    .in('id', toRetire);
+  if (updErr) throw new Error(`Supabase retireStaleSeededTheses update error: ${updErr.message}`);
+
+  return { retiredCount: toRetire.length, retiredIds: toRetire };
 }
 
 export interface InsertPositionInput {

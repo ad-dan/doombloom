@@ -50,6 +50,7 @@ const EVENT_LABELS: Record<AgentEventType, string> = {
   stan_rotate: 'Rebalanced',
   faucet_mint: 'Faucet',
   settlement: 'Settled',
+  thesis_seed: 'Daily thesis',
 };
 
 function EventIcon({ type }: { type: AgentEventType }) {
@@ -70,6 +71,7 @@ function EventIcon({ type }: { type: AgentEventType }) {
     case 'faucet_mint':
       return <Coins className="h-3.5 w-3.5" aria-hidden="true" />;
     case 'llm_mapping':
+    case 'thesis_seed':
       return <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />;
     default:
       return <Bot className="h-3.5 w-3.5" aria-hidden="true" />;

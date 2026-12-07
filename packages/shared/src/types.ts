@@ -61,7 +61,8 @@ export type AgentEventType =
   | 'stan_fee'
   | 'stan_rotate'
   | 'faucet_mint'
-  | 'settlement';
+  | 'settlement'
+  | 'thesis_seed';
 
 export type CriticVerdict = 'APPROVED' | 'ADJUSTED' | 'REJECTED';
 

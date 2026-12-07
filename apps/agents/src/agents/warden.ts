@@ -81,6 +81,12 @@ import {
   type RawMarketEntry,
 } from '../lib/resolver-reputation.js';
 import { TopicCatalogService, getTopicRefreshIntervalMs } from '../lib/topics.js';
+import {
+  getThesisSeedIntervalMs,
+  isThesisSeedingEnabled,
+  seedDailyMarketTheses,
+  type SeedDailyThesesResult,
+} from '../lib/thesis-seeder.js';
 
 const MARKET_CACHE_TTL_MS = 120_000;
 const REPUTATION_SYNC_TTL_MS = 300_000;
@@ -116,6 +122,8 @@ export class WardenService {
 
   private topicTimer: NodeJS.Timeout | null = null;
   private positionSyncTimer: NodeJS.Timeout | null = null;
+  private thesisSeedTimer: NodeJS.Timeout | null = null;
+  private thesisSeedInFlight: Promise<SeedDailyThesesResult> | null = null;
   private cachedMarkets: DevnetPmAmmMarket[] = [];
   private cachedMarketsAt = 0;
   private marketsInFlight: Promise<DevnetPmAmmMarket[]> | null = null;
@@ -1345,13 +1353,61 @@ export class WardenService {
     }
   }
 
+  async seedDailyTheses(opts?: {
+    count?: number;
+    force?: boolean;
+  }): Promise<SeedDailyThesesResult> {
+    if (this.thesisSeedInFlight) {
+      return this.thesisSeedInFlight;
+    }
+    this.thesisSeedInFlight = seedDailyMarketTheses({
+      warden: this,
+      count: opts?.count,
+      force: opts?.force,
+    }).finally(() => {
+      this.thesisSeedInFlight = null;
+    });
+    return this.thesisSeedInFlight;
+  }
+
   async startBackgroundLoops(): Promise<void> {
-    void this.topicCatalog.refreshTopics().catch((err) => {
+    const initialTopics = this.topicCatalog.refreshTopics().catch((err) => {
       console.error('Initial topic catalog refresh error:', err);
+      return null;
     });
     void this.getActiveDevnetMarkets(true).catch((err) => {
       console.error('Initial Devnet pm-AMM market scan error:', err);
     });
+
+    if (isThesisSeedingEnabled()) {
+      void initialTopics
+        .then(() => this.seedDailyTheses())
+        .then((res) => {
+          if (!res.skipped) {
+            console.log(
+              `[thesis-seeder] Seeded ${res.createdCount} daily theses (${res.dateUtc}), retired ${res.retiredCount}.`,
+            );
+          }
+        })
+        .catch((err) => {
+          console.error('Initial daily thesis seeding error:', err);
+        });
+
+      const seedIntervalMs = getThesisSeedIntervalMs();
+      this.thesisSeedTimer = setInterval(() => {
+        void this.seedDailyTheses()
+          .then((res) => {
+            if (!res.skipped) {
+              console.log(
+                `[thesis-seeder] Scheduled seed created ${res.createdCount} theses (${res.dateUtc}), retired ${res.retiredCount}.`,
+              );
+            }
+          })
+          .catch((err) => {
+            console.error('Scheduled daily thesis seeding error:', err);
+          });
+      }, seedIntervalMs);
+    }
 
     const topicIntervalMs = getTopicRefreshIntervalMs();
     this.topicTimer = setInterval(() => {
@@ -1375,7 +1431,9 @@ export class WardenService {
   stopBackgroundLoops(): void {
     if (this.topicTimer) clearInterval(this.topicTimer);
     if (this.positionSyncTimer) clearInterval(this.positionSyncTimer);
+    if (this.thesisSeedTimer) clearInterval(this.thesisSeedTimer);
     this.topicTimer = null;
     this.positionSyncTimer = null;
+    this.thesisSeedTimer = null;
   }
 }
