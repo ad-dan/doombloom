@@ -40,7 +40,7 @@ interface NavItem {
 }
 
 function isNavCurrent(item: NavItem, pathname: string): boolean {
-  if (item.id === 'thesis') return pathname === '/';
+  if (item.id === 'thesis') return pathname === '/thesis' || pathname.startsWith('/thesis/');
   if (item.id === 'doblo') return pathname === '/doblo' || pathname.startsWith('/doblo/');
   if (item.id === 'stan') return pathname === '/stan' || pathname.startsWith('/stan/');
   if (item.id === 'portfolio') {
@@ -56,6 +56,7 @@ function isNavCurrent(item: NavItem, pathname: string): boolean {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const isLanding = pathname === '/';
   const drawerId = useId();
   const drawerRef = useRef<HTMLDialogElement | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -103,7 +104,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     () => [
       {
         id: 'thesis',
-        href: '/',
+        href: '/thesis',
         label: 'Thesis',
         activeBg: 'bg-[var(--solar)]',
       },
@@ -358,6 +359,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
     </div>
   );
+
+  if (isLanding) {
+    return <>{children}</>;
+  }
 
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">

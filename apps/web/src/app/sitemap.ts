@@ -13,6 +13,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 1.0,
     },
     {
+      url: `${siteUrl}/thesis`,
+      lastModified,
+      changeFrequency: 'daily',
+      priority: 0.96,
+    },
+    {
       url: `${siteUrl}/doblo`,
       lastModified,
       changeFrequency: 'daily',

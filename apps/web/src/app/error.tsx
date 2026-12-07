@@ -44,7 +44,7 @@ export default function Error({
         <button type="button" onClick={() => retry()} className="nb-btn bg-[var(--solar)] text-sm">
           Try again
         </button>
-        <Link href="/" className="nb-btn bg-[var(--surface)] text-sm no-underline">
+        <Link href="/thesis" className="nb-btn bg-[var(--surface)] text-sm no-underline">
           Back to Thesis
         </Link>
       </div>

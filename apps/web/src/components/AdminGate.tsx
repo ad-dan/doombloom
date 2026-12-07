@@ -36,7 +36,7 @@ export function AdminGate({
           <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
           Enable Admin Mode
         </button>
-        <Link href="/" className="nb-btn bg-[var(--surface)] text-sm no-underline">
+        <Link href="/thesis" className="nb-btn bg-[var(--surface)] text-sm no-underline">
           Back to Thesis
         </Link>
       </div>

@@ -589,7 +589,7 @@ export function PositionsBoard({
               : 'Try a different filter.'}
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-            <Link href="/" className="nb-btn bg-[var(--solar)] text-sm no-underline">
+            <Link href="/thesis" className="nb-btn bg-[var(--solar)] text-sm no-underline">
               <Rocket className="h-4 w-4" aria-hidden="true" />
               Post Thesis
             </Link>
