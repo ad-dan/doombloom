@@ -469,22 +469,11 @@ export function LandingView() {
             aria-labelledby="way-doblo-heading"
             className="nb-reveal grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-10"
           >
-            {/* Graphic: Doom vs Bloom Duel Cards (first visually on desktop, second in DOM for mobile reading order? Wait: keep visual order aligned or grid order clean!) */}
             <div className="order-2 lg:order-1 lg:col-span-7" aria-hidden="true">
               <div className="nb-card bg-[var(--surface)] p-5 sm:p-6">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <span className="nb-badge bg-[var(--surface-muted)]">Topic · Energy &amp; AI</span>
-                  <div className="flex items-center gap-1.5 font-mono text-[11px] font-extrabold">
-                    <span className="rounded-full border border-[#141414] bg-[var(--surface)] px-2.5 py-0.5">
-                      $10
-                    </span>
-                    <span className="rounded-full border border-[#141414] bg-[var(--solar)] px-2.5 py-0.5">
-                      $25
-                    </span>
-                    <span className="rounded-full border border-[#141414] bg-[var(--surface)] px-2.5 py-0.5">
-                      $100
-                    </span>
-                  </div>
+                  <span className="nb-badge bg-[var(--solar-soft)] font-mono">$2 – $25 USDC</span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">

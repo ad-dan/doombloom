@@ -1,16 +1,15 @@
 'use client';
 
 import type { PrepareTradeResponse, ThesisStance } from '@doomorbloom/shared';
-import { PROTOCOL_MIN_BET_USD } from '@doomorbloom/shared';
-import { AlertTriangle, Coins, Loader2, Wallet } from 'lucide-react';
+import { PROTOCOL_MAX_BET_USD, PROTOCOL_MIN_BET_USD } from '@doomorbloom/shared';
+import { Loader2, Wallet } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { useAppState } from '@/components/AppContext';
 import { BloomMascot, DoomMascot } from '@/components/Mascots';
 import { TopicCombobox } from '@/components/TopicCombobox';
 import type { PendingPreparedTrade } from '@/components/TradeConfirmDialog';
+import { UsdcAmountInput } from '@/components/UsdcAmountInput';
 import { formatUsd } from '@/lib/format';
-
-const STAKE_PRESETS = [10, 25, 50, 100] as const;
 
 interface DobloComposerProps {
   onPreparedTrade: (pending: PendingPreparedTrade) => void;
@@ -39,7 +38,7 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
   const [topic, setTopic] = useState('');
   const [topicTouched, setTopicTouched] = useState(false);
   const [stance, setStance] = useState<ThesisStance>('bloom');
-  const [amountInput, setAmountInput] = useState('25');
+  const [amountInput, setAmountInput] = useState('10');
   const [stakeTouched, setStakeTouched] = useState(false);
   const [quickPublic, setQuickPublic] = useState(true);
   const [isPreparingQuick, setIsPreparingQuick] = useState(false);
@@ -51,7 +50,9 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
   const parsedAmount = Number(amountInput);
   const stakeInvalid =
     stakeTouched &&
-    (!Number.isFinite(parsedAmount) || parsedAmount < PROTOCOL_MIN_BET_USD || parsedAmount > 10_000);
+    (!Number.isFinite(parsedAmount) ||
+      parsedAmount < PROTOCOL_MIN_BET_USD ||
+      parsedAmount > PROTOCOL_MAX_BET_USD);
 
   const insufficientBalance =
     walletAddress !== null &&
@@ -70,7 +71,11 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
       topicInputRef.current?.focus();
       return;
     }
-    if (!Number.isFinite(parsedAmount) || parsedAmount < PROTOCOL_MIN_BET_USD || parsedAmount > 10_000) {
+    if (
+      !Number.isFinite(parsedAmount) ||
+      parsedAmount < PROTOCOL_MIN_BET_USD ||
+      parsedAmount > PROTOCOL_MAX_BET_USD
+    ) {
       document.getElementById(stakeInputId)?.focus();
       return;
     }
@@ -200,97 +205,25 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
           </div>
         </fieldset>
 
-        <div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label
-              htmlFor={stakeInputId}
-              className="font-display text-sm font-extrabold tracking-tight"
-            >
-              Amount
-            </label>
-            <span className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums">
-              {walletAddress && usdcBalance !== null
-                ? `Balance ${formatUsd(usdcBalance)}`
-                : `Min ${formatUsd(PROTOCOL_MIN_BET_USD)}`}
-            </span>
-          </div>
-
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            {STAKE_PRESETS.map((preset) => {
-              const selected = Number(amountInput) === preset;
-              return (
-                <button
-                  key={preset}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => {
-                    setAmountInput(String(preset));
-                    setStakeTouched(false);
-                    setQuickError(null);
-                  }}
-                  className={`nb-pill-chip px-3.5 font-mono ${
-                    selected
-                      ? 'bg-[var(--solar)]'
-                      : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
-                  }`}
-                >
-                  ${preset}
-                </button>
-              );
-            })}
-
-            <div className="relative min-w-[110px] flex-1">
-              <input
-                id={stakeInputId}
-                name="amountUsd"
-                type="text"
-                inputMode="decimal"
-                required
-                value={amountInput}
-                onChange={(e) => {
-                  setAmountInput(e.target.value);
-                  setQuickError(null);
-                }}
-                onBlur={() => setStakeTouched(true)}
-                aria-invalid={stakeInvalid ? 'true' : 'false'}
-                aria-describedby={stakeInvalid ? stakeErrorId : undefined}
-                placeholder="25"
-                className={`nb-input min-h-[40px] py-1.5 font-mono text-sm ${
-                  stakeInvalid ? 'user-invalid-fallback' : ''
-                }`}
-              />
-            </div>
-          </div>
-
-          {stakeInvalid && (
-            <p
-              id={stakeErrorId}
-              className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[#991b1b]"
-            >
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              Enter ${PROTOCOL_MIN_BET_USD} to $10,000.
-            </p>
-          )}
-
-          {insufficientBalance && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#141414] bg-[var(--solar-soft)] px-3 py-2 text-xs font-bold">
-              <span>Balance below {formatUsd(parsedAmount)}.</span>
-              <button
-                type="button"
-                onClick={() => void mintTestUsdc()}
-                disabled={isMintingFaucet}
-                className="nb-pill-chip min-h-[30px] bg-[var(--bloom)] px-2.5 text-[11px]"
-              >
-                {isMintingFaucet ? (
-                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Coins className="h-3 w-3" aria-hidden="true" />
-                )}
-                Get USDC
-              </button>
-            </div>
-          )}
-        </div>
+        <UsdcAmountInput
+          id={stakeInputId}
+          value={amountInput}
+          onChange={(next) => {
+            setAmountInput(next);
+            setQuickError(null);
+          }}
+          onBlur={() => setStakeTouched(true)}
+          minUsd={PROTOCOL_MIN_BET_USD}
+          maxUsd={PROTOCOL_MAX_BET_USD}
+          balance={usdcBalance}
+          walletConnected={Boolean(walletAddress)}
+          invalid={stakeInvalid}
+          errorId={stakeErrorId}
+          accentColor={stance === 'doom' ? 'var(--doom)' : 'var(--bloom)'}
+          insufficientBalance={insufficientBalance}
+          isMintingFaucet={isMintingFaucet}
+          onMintFaucet={() => void mintTestUsdc()}
+        />
 
         {quickError && (
           <div

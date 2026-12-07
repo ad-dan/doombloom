@@ -6,6 +6,8 @@ import { serve } from '@hono/node-server';
 import {
   AGENT_DISPLAY_NAMES,
   PREDICT_DEVNET_FAUCET_URL,
+  PROTOCOL_MAX_BET_USD,
+  PROTOCOL_MAX_STAN_USD,
   PROTOCOL_MIN_BET_USD,
   PROTOCOL_MIN_STAN_USD,
   type ThesisLegBlueprint,
@@ -110,7 +112,7 @@ const PrepareTradeBodySchema = z
     thesisId: z.string().uuid().optional(),
     action: z.enum(['ORIGINAL', 'APE', 'FADE']).optional().default('ORIGINAL'),
     userAddress: PubkeySchema,
-    amountUsd: z.number().finite().min(PROTOCOL_MIN_BET_USD).max(10_000),
+    amountUsd: z.number().finite().min(PROTOCOL_MIN_BET_USD).max(PROTOCOL_MAX_BET_USD),
     entryMode: z.enum(['tweet', 'quick']).optional(),
     topic: z.string().trim().min(1).max(120).optional(),
     stance: z.enum(['doom', 'bloom']).optional(),
@@ -671,7 +673,7 @@ app.post('/api/stan/preview', async (c) => {
     const parsed = z
       .object({
         topic: z.string().trim().min(1).max(120),
-        amountUsd: z.number().finite().min(PROTOCOL_MIN_STAN_USD).max(50_000).default(25),
+        amountUsd: z.number().finite().min(PROTOCOL_MIN_STAN_USD).max(PROTOCOL_MAX_STAN_USD).default(10),
       })
       .safeParse(raw);
     if (!parsed.success) {
@@ -695,7 +697,7 @@ app.post('/api/stan/deposit/prepare', async (c) => {
       .object({
         topic: z.string().trim().min(1).max(120),
         userAddress: PubkeySchema,
-        amountUsd: z.number().finite().min(PROTOCOL_MIN_STAN_USD).max(50_000),
+        amountUsd: z.number().finite().min(PROTOCOL_MIN_STAN_USD).max(PROTOCOL_MAX_STAN_USD),
       })
       .safeParse(raw);
     if (!parsed.success) {
@@ -719,7 +721,7 @@ app.post('/api/stan/deposit/confirm', async (c) => {
         signature: z.string().trim().min(32),
         userAddress: PubkeySchema,
         topic: z.string().trim().min(1).max(120),
-        amountUsd: z.number().finite().min(PROTOCOL_MIN_STAN_USD).max(50_000),
+        amountUsd: z.number().finite().min(PROTOCOL_MIN_STAN_USD).max(PROTOCOL_MAX_STAN_USD),
         pools: z.array(StanPoolCandidateSchema).min(1),
       })
       .safeParse(raw);

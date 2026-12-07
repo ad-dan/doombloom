@@ -1,12 +1,13 @@
 'use client';
 
 import type { DraftThesisResponse, PrepareTradeResponse } from '@doomorbloom/shared';
+import { PROTOCOL_MAX_BET_USD, PROTOCOL_MIN_BET_USD } from '@doomorbloom/shared';
 import { AlertTriangle, Flame, Loader2, X } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { useAppState } from '@/components/AppContext';
 import type { PendingPreparedTrade } from '@/components/TradeConfirmDialog';
-
-const DRAFT_STAKE_PRESETS = [10, 25, 50, 100] as const;
+import { UsdcAmountInput } from '@/components/UsdcAmountInput';
+import { formatUsd } from '@/lib/format';
 
 const SAMPLE_TWEETS: Array<{ label: string; text: string }> = [
   {
@@ -30,11 +31,15 @@ interface ThesisComposerProps {
 export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
   const tweetInputId = useId();
   const tweetErrorId = useId();
+  const draftStakeInputId = useId();
   const tweetTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const {
     walletAddress,
     setWalletDialogOpen,
+    usdcBalance,
+    isMintingFaucet,
+    mintTestUsdc,
     refreshSnapshot,
     setSelectedThesisId,
   } = useAppState();
@@ -45,8 +50,16 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
   const [isDrafting, setIsDrafting] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
   const [latestDraft, setLatestDraft] = useState<DraftThesisResponse | null>(null);
-  const [draftStakeUsd, setDraftStakeUsd] = useState<number>(25);
+  const [draftStakeInput, setDraftStakeInput] = useState('10');
+  const [draftStakeTouched, setDraftStakeTouched] = useState(false);
   const [isPreparingDraftApe, setIsPreparingDraftApe] = useState(false);
+
+  const parsedDraftStake = Number(draftStakeInput);
+  const draftStakeInvalid =
+    draftStakeTouched &&
+    (!Number.isFinite(parsedDraftStake) ||
+      parsedDraftStake < PROTOCOL_MIN_BET_USD ||
+      parsedDraftStake > PROTOCOL_MAX_BET_USD);
 
   const tweetTrimmed = rawText.trim();
   const tweetInvalid = tweetTouched && tweetTrimmed.length < 8;
@@ -96,6 +109,15 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
 
   const handleApeLatestDraft = async () => {
     if (!latestDraft?.thesis) return;
+    setDraftStakeTouched(true);
+    if (
+      !Number.isFinite(parsedDraftStake) ||
+      parsedDraftStake < PROTOCOL_MIN_BET_USD ||
+      parsedDraftStake > PROTOCOL_MAX_BET_USD
+    ) {
+      document.getElementById(draftStakeInputId)?.focus();
+      return;
+    }
     if (!walletAddress) {
       setWalletDialogOpen(true);
       return;
@@ -110,7 +132,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
           thesisId: latestDraft.thesis.id,
           action: 'ORIGINAL',
           userAddress: walletAddress,
-          amountUsd: draftStakeUsd,
+          amountUsd: parsedDraftStake,
         }),
       });
       const json = (await res.json().catch(() => ({}))) as PrepareTradeResponse & {
@@ -121,7 +143,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
       }
       onPreparedTrade({
         prepared: json,
-        amountUsd: draftStakeUsd,
+        amountUsd: parsedDraftStake,
         entryMode: 'tweet',
         rawText: latestDraft.thesis.raw_text ?? null,
         isPublic: latestDraft.thesis.is_public ?? true,
@@ -267,37 +289,40 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
             </details>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#141414]/15 pt-2.5">
-            <div className="flex items-center gap-1" role="group" aria-label="Select stake amount">
-              {DRAFT_STAKE_PRESETS.map((amt) => (
-                <button
-                  key={amt}
-                  type="button"
-                  aria-pressed={draftStakeUsd === amt}
-                  onClick={() => setDraftStakeUsd(amt)}
-                  className={`nb-pill-chip min-h-[32px] px-2.5 font-mono text-[11px] ${
-                    draftStakeUsd === amt
-                      ? 'bg-[var(--solar)]'
-                      : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
-                  }`}
-                >
-                  ${amt}
-                </button>
-              ))}
-            </div>
+          <div className="space-y-3 border-t border-[#141414]/15 pt-3">
+            <UsdcAmountInput
+              id={draftStakeInputId}
+              label="Stake"
+              value={draftStakeInput}
+              onChange={(next) => {
+                setDraftStakeInput(next);
+                setDraftError(null);
+              }}
+              onBlur={() => setDraftStakeTouched(true)}
+              minUsd={PROTOCOL_MIN_BET_USD}
+              maxUsd={PROTOCOL_MAX_BET_USD}
+              balance={usdcBalance}
+              walletConnected={Boolean(walletAddress)}
+              invalid={draftStakeInvalid}
+              accentColor="var(--bloom)"
+              isMintingFaucet={isMintingFaucet}
+              onMintFaucet={() => void mintTestUsdc()}
+            />
 
             <button
               type="button"
               disabled={isPreparingDraftApe}
               onClick={() => void handleApeLatestDraft()}
-              className="nb-pill-chip bg-[var(--solar)] text-xs font-extrabold hover:bg-[var(--bloom)]"
+              className="nb-btn w-full bg-[var(--solar)] text-xs font-extrabold hover:bg-[var(--bloom)]"
             >
               {isPreparingDraftApe ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
               ) : (
                 <Flame className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              Stake ${draftStakeUsd}
+              <span>
+                Stake {formatUsd(Number.isFinite(parsedDraftStake) ? parsedDraftStake : 0)}
+              </span>
             </button>
           </div>
         </div>

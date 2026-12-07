@@ -6,7 +6,7 @@ import type {
   ThesisRecord,
   TradeAction,
 } from '@doomorbloom/shared';
-import { PROTOCOL_MIN_BET_USD } from '@doomorbloom/shared';
+import { PROTOCOL_MAX_BET_USD, PROTOCOL_MIN_BET_USD } from '@doomorbloom/shared';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import {
   AlertTriangle,
@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAppState } from '@/components/AppContext';
+import { UsdcAmountInput } from '@/components/UsdcAmountInput';
 import {
   formatCents,
   formatMarketSourceLabel,
@@ -31,8 +32,6 @@ import {
   truncateAddress,
 } from '@/lib/format';
 import { executePreparedVersionedTxs } from '@/lib/solana';
-
-const AMOUNT_PRESETS = [5, 10, 25, 50, 100] as const;
 
 export type PendingPreparedTrade =
   | {
@@ -120,7 +119,9 @@ export function TradeConfirmDialog({
   const amountInvalid =
     isSelectAmount &&
     amountTouched &&
-    (!Number.isFinite(parsedAmount) || parsedAmount < PROTOCOL_MIN_BET_USD || parsedAmount > 10_000);
+    (!Number.isFinite(parsedAmount) ||
+      parsedAmount < PROTOCOL_MIN_BET_USD ||
+      parsedAmount > PROTOCOL_MAX_BET_USD);
 
   const executeConfirmTransaction = async (params: {
     prepared: PrepareTradeResponse;
@@ -191,7 +192,7 @@ export function TradeConfirmDialog({
     if (
       !Number.isFinite(parsedAmount) ||
       parsedAmount < PROTOCOL_MIN_BET_USD ||
-      parsedAmount > 10_000
+      parsedAmount > PROTOCOL_MAX_BET_USD
     ) {
       document.getElementById(amountInputId)?.focus();
       return;
@@ -336,67 +337,23 @@ export function TradeConfirmDialog({
         )}
 
         {!confirmedSig && (
-          <div className="mt-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor={amountInputId} className="font-display text-sm font-extrabold">
-                Enter amount (USDC)
-              </label>
-              <span className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums">
-                {walletAddress && usdcBalance !== null
-                  ? `Balance ${formatUsd(usdcBalance)}`
-                  : `Min ${formatUsd(PROTOCOL_MIN_BET_USD)}`}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {AMOUNT_PRESETS.map((preset) => {
-                const selected = Number(amountInput) === preset;
-                return (
-                  <button
-                    key={preset}
-                    type="button"
-                    disabled={isSigning}
-                    aria-pressed={selected}
-                    onClick={() => {
-                      setAmountInput(String(preset));
-                      setAmountTouched(false);
-                      setErrorMsg(null);
-                    }}
-                    className={`nb-pill-chip px-3 font-mono text-xs ${
-                      selected
-                        ? 'bg-[var(--solar)]'
-                        : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
-                    }`}
-                  >
-                    ${preset}
-                  </button>
-                );
-              })}
-            </div>
-
-            <input
+          <div className="mt-4">
+            <UsdcAmountInput
               id={amountInputId}
-              type="text"
-              inputMode="decimal"
-              disabled={isSigning}
               value={amountInput}
-              onChange={(e) => {
-                setAmountInput(e.target.value);
+              onChange={(next) => {
+                setAmountInput(next);
                 setErrorMsg(null);
               }}
               onBlur={() => setAmountTouched(true)}
-              placeholder="10"
-              className={`nb-input min-h-[44px] py-2 font-mono text-base font-bold ${
-                amountInvalid ? 'user-invalid-fallback' : ''
-              }`}
+              minUsd={PROTOCOL_MIN_BET_USD}
+              maxUsd={PROTOCOL_MAX_BET_USD}
+              balance={usdcBalance}
+              walletConnected={Boolean(walletAddress)}
+              invalid={amountInvalid}
+              disabled={isSigning}
+              accentColor={pending.action === 'FADE' ? 'var(--doom)' : 'var(--bloom)'}
             />
-
-            {amountInvalid && (
-              <p className="flex items-center gap-1.5 text-xs font-bold text-[#991b1b]">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                Enter ${PROTOCOL_MIN_BET_USD} to $10,000.
-              </p>
-            )}
           </div>
         )}
 

@@ -10,7 +10,7 @@ import type {
   StanTopicPreviewResponse,
   StanTopicSummary,
 } from '@doomorbloom/shared';
-import { PROTOCOL_MIN_STAN_USD } from '@doomorbloom/shared';
+import { PROTOCOL_MAX_STAN_USD, PROTOCOL_MIN_STAN_USD } from '@doomorbloom/shared';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import {
   AlertTriangle,
@@ -30,6 +30,7 @@ import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useAppState } from '@/components/AppContext';
 import { TopicCombobox } from '@/components/TopicCombobox';
+import { UsdcAmountInput } from '@/components/UsdcAmountInput';
 import {
   formatCents,
   formatTimeAgo,
@@ -38,8 +39,6 @@ import {
   truncateAddress,
 } from '@/lib/format';
 import { executePreparedVersionedTxs } from '@/lib/solana';
-
-const STAN_PRESETS = [10, 25, 50, 100] as const;
 
 type StanTab = 'leaderboard' | 'fees' | 'rotations';
 
@@ -92,7 +91,7 @@ export function StanView() {
 
   const [topic, setTopic] = useState(initialTopicParam);
   const [topicTouched, setTopicTouched] = useState(false);
-  const [amountInput, setAmountInput] = useState('25');
+  const [amountInput, setAmountInput] = useState('10');
   const [stakeTouched, setStakeTouched] = useState(false);
 
   const [overview, setOverview] = useState<StanOverviewPayload | null>(null);
@@ -117,7 +116,9 @@ export function StanView() {
   const topicInvalid = topicTouched && topicTrimmed.length < 2;
   const stakeInvalid =
     stakeTouched &&
-    (!Number.isFinite(parsedAmount) || parsedAmount < PROTOCOL_MIN_STAN_USD || parsedAmount > 50_000);
+    (!Number.isFinite(parsedAmount) ||
+      parsedAmount < PROTOCOL_MIN_STAN_USD ||
+      parsedAmount > PROTOCOL_MAX_STAN_USD);
 
   const insufficientBalance =
     walletAddress !== null &&
@@ -149,9 +150,11 @@ export function StanView() {
       const clean = targetTopic.trim();
       if (clean.length < 2) return;
       const safeAmt =
-        Number.isFinite(targetAmount) && targetAmount >= PROTOCOL_MIN_STAN_USD
+        Number.isFinite(targetAmount) &&
+        targetAmount >= PROTOCOL_MIN_STAN_USD &&
+        targetAmount <= PROTOCOL_MAX_STAN_USD
           ? targetAmount
-          : 25;
+          : 10;
 
       setIsPreviewing(true);
       setPreviewError(null);
@@ -181,7 +184,7 @@ export function StanView() {
   useEffect(() => {
     if (initialTopicParam.length >= 2) {
       setTopic(initialTopicParam);
-      void runPreview(initialTopicParam, 25);
+      void runPreview(initialTopicParam, 10);
     }
   }, [initialTopicParam, runPreview]);
 
@@ -200,7 +203,7 @@ export function StanView() {
     if (
       !Number.isFinite(parsedAmount) ||
       parsedAmount < PROTOCOL_MIN_STAN_USD ||
-      parsedAmount > 50_000
+      parsedAmount > PROTOCOL_MAX_STAN_USD
     ) {
       document.getElementById(stakeInputId)?.focus();
       return;
@@ -569,104 +572,24 @@ export function StanView() {
               inputRef={topicInputRef}
             />
 
-            <div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label
-                  htmlFor={stakeInputId}
-                  className="font-display text-sm font-extrabold tracking-tight"
-                >
-                  Amount
-                </label>
-                <span className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums">
-                  {walletAddress && usdcBalance !== null
-                    ? `Balance ${formatUsd(usdcBalance)}`
-                    : `Min ${formatUsd(PROTOCOL_MIN_STAN_USD)}`}
-                </span>
-              </div>
-
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                {STAN_PRESETS.map((preset) => {
-                  const selected = Number(amountInput) === preset;
-                  return (
-                    <button
-                      key={preset}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => {
-                        setAmountInput(String(preset));
-                        setStakeTouched(false);
-                        setActionError(null);
-                        if (topicTrimmed.length >= 2) {
-                          void runPreview(topicTrimmed, preset);
-                        }
-                      }}
-                      className={`nb-pill-chip px-3.5 font-mono ${
-                        selected
-                          ? 'bg-[var(--pink)]'
-                          : 'bg-[var(--surface)] hover:bg-[var(--pink-soft)]'
-                      }`}
-                    >
-                      ${preset}
-                    </button>
-                  );
-                })}
-
-                <div className="relative min-w-[100px] flex-1">
-                  <input
-                    id={stakeInputId}
-                    name="amountUsd"
-                    type="text"
-                    inputMode="decimal"
-                    required
-                    value={amountInput}
-                    onChange={(e) => {
-                      setAmountInput(e.target.value);
-                      setActionError(null);
-                    }}
-                    onBlur={() => setStakeTouched(true)}
-                    aria-invalid={stakeInvalid ? 'true' : 'false'}
-                    placeholder="25"
-                    className="nb-input min-h-[40px] py-1.5 font-mono text-sm"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  disabled={topicTrimmed.length < 2 || isPreviewing}
-                  onClick={() => void runPreview(topicTrimmed, parsedAmount)}
-                  className="nb-pill-chip min-h-[40px] bg-[var(--surface-muted)] px-3 text-xs hover:bg-[var(--solar)] disabled:opacity-50"
-                >
-                  {isPreviewing && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-                  Preview
-                </button>
-              </div>
-
-              {stakeInvalid && (
-                <p className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[#991b1b]">
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  Enter ${PROTOCOL_MIN_STAN_USD} to $50,000.
-                </p>
-              )}
-
-              {insufficientBalance && (
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#141414] bg-[var(--solar-soft)] px-3 py-2 text-xs font-bold">
-                  <span>Balance below {formatUsd(parsedAmount)}.</span>
-                  <button
-                    type="button"
-                    onClick={() => void mintTestUsdc()}
-                    disabled={isMintingFaucet}
-                    className="nb-pill-chip min-h-[30px] bg-[var(--bloom)] px-2.5 text-[11px]"
-                  >
-                    {isMintingFaucet ? (
-                      <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Coins className="h-3 w-3" aria-hidden="true" />
-                    )}
-                    Get USDC
-                  </button>
-                </div>
-              )}
-            </div>
+            <UsdcAmountInput
+              id={stakeInputId}
+              value={amountInput}
+              onChange={(next) => {
+                setAmountInput(next);
+                setActionError(null);
+              }}
+              onBlur={() => setStakeTouched(true)}
+              minUsd={PROTOCOL_MIN_STAN_USD}
+              maxUsd={PROTOCOL_MAX_STAN_USD}
+              balance={usdcBalance}
+              walletConnected={Boolean(walletAddress)}
+              invalid={stakeInvalid}
+              accentColor="var(--pink)"
+              insufficientBalance={insufficientBalance}
+              isMintingFaucet={isMintingFaucet}
+              onMintFaucet={() => void mintTestUsdc()}
+            />
 
             {previewError && (
               <div className="rounded-xl border-2 border-[#141414] bg-[var(--doom-soft)] px-3 py-2 text-xs font-bold text-[#7f1d1d]">
@@ -718,31 +641,43 @@ export function StanView() {
               </p>
             </details>
 
-            <button
-              type="submit"
-              disabled={isStaning || (Boolean(walletAddress) && insufficientBalance)}
-              className="nb-btn w-full bg-[var(--pink)] py-3 text-sm font-extrabold hover:bg-[var(--solar)] disabled:opacity-55"
-            >
-              {isStaning ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  <span>{actionStatus ?? 'Adding…'}</span>
-                </>
-              ) : !walletAddress ? (
-                <>
-                  <Wallet className="h-4 w-4" aria-hidden="true" />
-                  <span>Connect Wallet</span>
-                </>
-              ) : (
-                <>
-                  <HeartHandshake className="h-4 w-4" aria-hidden="true" />
-                  <span>
-                    Back {topicTrimmed || 'Topic'} ·{' '}
-                    {formatUsd(Number.isFinite(parsedAmount) ? parsedAmount : 25)}
-                  </span>
-                </>
-              )}
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={topicTrimmed.length < 2 || isPreviewing}
+                onClick={() => void runPreview(topicTrimmed, parsedAmount)}
+                className="nb-btn bg-[var(--surface-muted)] px-4 py-3 text-xs font-extrabold hover:bg-[var(--solar)] disabled:opacity-50"
+              >
+                {isPreviewing && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                Preview
+              </button>
+
+              <button
+                type="submit"
+                disabled={isStaning || (Boolean(walletAddress) && insufficientBalance)}
+                className="nb-btn flex-1 bg-[var(--pink)] py-3 text-sm font-extrabold hover:bg-[var(--solar)] disabled:opacity-55"
+              >
+                {isStaning ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    <span>{actionStatus ?? 'Adding…'}</span>
+                  </>
+                ) : !walletAddress ? (
+                  <>
+                    <Wallet className="h-4 w-4" aria-hidden="true" />
+                    <span>Connect Wallet</span>
+                  </>
+                ) : (
+                  <>
+                    <HeartHandshake className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      Back {topicTrimmed || 'Topic'} ·{' '}
+                      {formatUsd(Number.isFinite(parsedAmount) ? parsedAmount : 10)}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
           </form>
         </section>
 

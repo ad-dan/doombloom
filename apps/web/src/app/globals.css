@@ -277,6 +277,46 @@
     font-weight: 600;
   }
 
+  .nb-amount-box {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-block-size: 56px;
+    padding-block: 0.55rem;
+    padding-inline: 0.9rem;
+    background: var(--surface);
+    border: 2.5px solid var(--border);
+    border-radius: 18px;
+    box-shadow: var(--shadow-sm);
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+
+  .nb-amount-box:has(input:focus-visible) {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 3px;
+  }
+
+  .nb-amount-box[data-invalid="true"] {
+    border-color: #b91c1c;
+    background-color: #fff1f2;
+  }
+
+  .nb-amount-input {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font-size: max(1.35rem, 1em);
+    font-weight: 800;
+    line-height: 1.2;
+    outline: none;
+  }
+
+  .nb-amount-input::placeholder {
+    color: #9b9389;
+  }
+
   .nb-input::placeholder {
     color: #6b655d;
     font-weight: 500;
@@ -892,6 +932,7 @@ dialog::backdrop {
   .nb-btn,
   .nb-icon-btn,
   .nb-input,
+  .nb-amount-box,
   .nb-badge,
   .nb-pill-chip,
   .nb-stance-card,
