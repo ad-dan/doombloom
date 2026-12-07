@@ -3,17 +3,17 @@ import type { Metadata } from 'next';
 const DEFAULT_SITE_URL = 'https://doblo.vercel.app';
 
 export const SITE_NAME = 'Doblo';
-export const SITE_TAGLINE = 'Social Prediction Markets';
+export const SITE_TAGLINE = 'Trade nouns, not numbers';
 export const DEFAULT_TITLE = `${SITE_NAME} | ${SITE_TAGLINE}`;
 export const DEFAULT_DESCRIPTION =
-  'Post a market thesis, bet Doom or Bloom, and APE or FADE the crowd.';
+  'Trade nouns, not numbers. Pick a topic or write a take, choose Doom or Bloom, and APE or FADE in one click.';
 
 export const DEFAULT_OG_IMAGE = {
   url: '/og-image.png',
   width: 1200,
   height: 630,
   type: 'image/png',
-  alt: 'Doblo — Social prediction markets on Solana.',
+  alt: 'Doblo — Trade nouns, not numbers.',
 };
 
 export const SITE_KEYWORDS = [

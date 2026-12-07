@@ -1,11 +1,15 @@
 'use client';
 
 import {
+  ArrowDown,
   ArrowRight,
   CheckCircle2,
+  Coins,
   Flame,
   HeartHandshake,
+  Layers,
   MessageSquareText,
+  RefreshCw,
   ShieldCheck,
   TrendingDown,
   TrendingUp,
@@ -13,12 +17,13 @@ import {
 import Link from 'next/link';
 import { useState } from 'react';
 import {
-  AgentAvatar,
   BloomMascot,
   BrandDuoAvatar,
   DaisyDoodle,
   DoomBloomDuoScene,
   DoomMascot,
+  SquiggleTrend,
+  TokenIcon,
 } from '@/components/Mascots';
 
 type PreviewSide = 'ape' | 'fade';
@@ -40,88 +45,25 @@ const PREVIEW_LEGS = [
   },
 ];
 
-const MODES = [
-  {
-    id: 'thesis',
-    badge: 'Free to post',
-    badgeBg: 'bg-[var(--solar)]',
-    cardBg: 'bg-[var(--surface)]',
-    href: '/thesis',
-    cta: 'Post a thesis',
-    title: 'Write what you think.',
-    body: 'Say what you expect in plain English. Doblo matches your take to live markets and puts the opposing view right beside it.',
-    icon: MessageSquareText,
-    iconBg: 'bg-[var(--solar)]',
-  },
-  {
-    id: 'doblo',
-    badge: 'Quick call',
-    badgeBg: 'bg-[var(--bloom)]',
-    cardBg: 'bg-[var(--surface)]',
-    href: '/doblo',
-    cta: 'Pick Doom or Bloom',
-    title: 'Tap a topic, take a side.',
-    body: 'Skip the blank page. Choose a live topic, pick Doom or Bloom, set your stake, and confirm once in your wallet.',
-    icon: Flame,
-    iconBg: 'bg-[var(--bloom)]',
-  },
-  {
-    id: 'stan',
-    badge: 'Earn 1% fees',
-    badgeBg: 'bg-[var(--pink)]',
-    cardBg: 'bg-[var(--surface)]',
-    href: '/stan',
-    cta: 'Stan a topic',
-    title: 'Back the whole conversation.',
-    body: 'Rather not guess a direction? Supply USDC to a topic pool, earn 1% on every trade, and auto-rotate into new markets.',
-    icon: HeartHandshake,
-    iconBg: 'bg-[var(--pink)]',
-  },
-] as const;
-
-const SPECIALISTS = [
-  {
-    role: 'scout' as const,
-    name: 'Bloomer',
-    job: 'Finds the markets',
-    cardBg: 'bg-[var(--bloom-soft)]',
-    detail: 'Reads your take, pulls active prediction markets, and drafts custom pools if none exist.',
-  },
-  {
-    role: 'critic' as const,
-    name: 'Doomer',
-    job: 'Writes the counter-take',
-    cardBg: 'bg-[var(--solar-soft)]',
-    detail: 'Checks for flipped odds or weak assumptions, then states the strongest case against you.',
-  },
-  {
-    role: 'trader' as const,
-    name: 'Zoomer',
-    job: 'Packs one transaction',
-    cardBg: 'bg-[var(--sky-soft)]',
-    detail: 'Routes every leg into a single Solana transaction so you only approve once.',
-  },
-  {
-    role: 'warden' as const,
-    name: 'Boomer',
-    job: 'Seeds & settles',
-    cardBg: 'bg-[var(--lilac-soft)]',
-    detail: 'Seeds pool liquidity and resolves finished markets through ranked resolvers.',
-  },
+const AGGREGATION_SOURCES = [
+  { name: 'Polymarket', tag: 'Global events', bg: 'bg-[var(--sky-soft)]' },
+  { name: 'Kalshi', tag: 'Macro & rates', bg: 'bg-[var(--solar-soft)]' },
+  { name: 'Jupiter Predict', tag: 'Solana native', bg: 'bg-[var(--bloom-soft)]' },
+  { name: 'Custom Pools', tag: 'When markets are missing', bg: 'bg-[var(--lilac-soft)]' },
 ] as const;
 
 const GUARANTEES = [
   {
-    title: 'Non-custodial wallet',
+    title: 'Your wallet, your keys',
     body: 'Connect Phantom or Solflare. Posting a thesis is free, and funds stay in your wallet until you trade.',
   },
   {
-    title: 'Both sides on every card',
-    body: 'Every thesis shows its market legs and counter-take up front, so you can APE with it or FADE against it.',
+    title: 'Both sides up front',
+    body: 'Every thesis shows its market legs and counter-take before you sign, so you can APE or FADE with full context.',
   },
   {
-    title: 'Live on Solana Devnet',
-    body: 'Grab free test USDC from the in-app faucet and try every flow without risking real funds.',
+    title: 'Try risk-free on Devnet',
+    body: 'Grab free test USDC from the built-in faucet and try every flow before using real funds.',
   },
 ] as const;
 
@@ -144,16 +86,16 @@ export function LandingView() {
 
           <nav aria-label="Primary" className="flex items-center gap-2 sm:gap-5">
             <a
+              href="#routing"
+              className="hidden text-sm font-bold text-[var(--ink-muted)] no-underline hover:text-[var(--ink)] sm:inline-block"
+            >
+              How it routes
+            </a>
+            <a
               href="#ways-to-play"
               className="hidden text-sm font-bold text-[var(--ink-muted)] no-underline hover:text-[var(--ink)] sm:inline-block"
             >
               Ways to play
-            </a>
-            <a
-              href="#how-it-works"
-              className="hidden text-sm font-bold text-[var(--ink-muted)] no-underline hover:text-[var(--ink)] sm:inline-block"
-            >
-              How it works
             </a>
             <Link
               href="/thesis"
@@ -183,21 +125,18 @@ export function LandingView() {
               </div>
 
               <h1 className="text-4xl font-extrabold leading-[1.12] tracking-tight sm:text-5xl">
-                <span>Write a take. Pick </span>
-                <span className="nb-sticker-word mx-0.5 -rotate-2 bg-[var(--doom)] text-[var(--ink)]">
-                  Doom
+                <span>Trade </span>
+                <span className="nb-sticker-word mx-0.5 -rotate-1 bg-[var(--solar)] text-[var(--ink)]">
+                  nouns
                 </span>
-                <span> or </span>
-                <span className="nb-sticker-word mx-0.5 rotate-1 bg-[var(--bloom)] text-[var(--ink)]">
-                  Bloom
-                </span>
-                <span>.</span>
+                <span>, not numbers.</span>
               </h1>
 
               <p className="max-w-xl text-base font-medium leading-relaxed text-[var(--ink-muted)] sm:text-lg">
-                Say what you think happens next, or pick a topic in two taps. Doblo pairs your view
-                with live prediction markets, writes the counter-take beside it, and lets anyone
-                back you or bet against you in one click.
+                Pick a topic or write what you think happens next. Choose{' '}
+                <strong className="text-[var(--ink)]">Doom</strong> or{' '}
+                <strong className="text-[var(--ink)]">Bloom</strong>, and Doblo matches the
+                markets, writes the counter-take, and settles in one click.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -210,7 +149,7 @@ export function LandingView() {
                 </Link>
 
                 <a
-                  href="#how-it-works"
+                  href="#routing"
                   className="nb-btn bg-[var(--surface)] px-5 py-3 text-sm no-underline hover:bg-[var(--surface-muted)]"
                 >
                   See how it works
@@ -281,9 +220,8 @@ export function LandingView() {
 
                 {/* Counter-Take */}
                 <div className="nb-card-inset mt-3.5 px-3.5 py-2.5">
-                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                    <AgentAvatar role="critic" className="h-5 w-5 shrink-0" />
-                    <span>Doomer counter-take</span>
+                  <div className="font-display text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                    Counter-take
                   </div>
                   <p className="mt-1 text-xs font-semibold leading-relaxed text-[var(--ink)]">
                     Sticky inflation keeps rate cuts on hold even if chip spending slows down.
@@ -329,106 +267,372 @@ export function LandingView() {
           </div>
         </section>
 
-        {/* Three Ways to Play */}
-        <section
-          id="ways-to-play"
-          className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14"
-        >
+        {/* Liquidity Routing & Prediction Aggregation Engine */}
+        <section id="routing" className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-16">
+          <div className="nb-reveal nb-card bg-[var(--surface)] p-5 sm:p-8 lg:p-10">
+            <div className="max-w-2xl">
+              <span className="nb-badge bg-[var(--sky)] uppercase">
+                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                Aggregation &amp; Liquidity Routing
+              </span>
+              <h2 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
+                Every market in one place, routed into a single trade.
+              </h2>
+              <p className="mt-2.5 text-sm font-medium leading-relaxed text-[var(--ink-muted)] sm:text-base">
+                Instead of hunting across five tabs for odds, Doblo pulls live prediction markets
+                together and routes every matching bet into shared Solana pools. An agentic fleet
+                handles the rest for you—matching markets, checking odds, and packing every leg
+                into one signature.
+              </p>
+            </div>
+
+            {/* Visual Pipeline Diagram */}
+            <div className="mt-7 grid grid-cols-1 items-stretch gap-4 lg:grid-cols-11 lg:gap-3">
+              {/* Step 1: Aggregated Prediction Sources */}
+              <div className="nb-card-inset flex flex-col justify-between p-4 lg:col-span-4">
+                <div>
+                  <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                    1. Prediction Aggregator
+                  </div>
+                  <p className="mt-1 text-xs font-semibold text-[var(--ink)]">
+                    Scans live odds across venues or spins up a custom pool when none exists.
+                  </p>
+                </div>
+
+                <ul role="list" className="mt-4 grid grid-cols-2 gap-2">
+                  {AGGREGATION_SOURCES.map((src) => (
+                    <li
+                      key={src.name}
+                      className={`rounded-xl border-2 border-[#141414] px-3 py-2 ${src.bg}`}
+                    >
+                      <div className="font-display text-xs font-extrabold text-[var(--ink)]">
+                        {src.name}
+                      </div>
+                      <div className="text-[11px] font-semibold text-[var(--ink-muted)]">
+                        {src.tag}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Arrow */}
+              <div className="flex items-center justify-center lg:col-span-1" aria-hidden="true">
+                <ArrowDown className="h-5 w-5 text-[var(--ink)] lg:hidden" />
+                <ArrowRight className="hidden h-5 w-5 text-[var(--ink)] lg:block" />
+              </div>
+
+              {/* Step 2: Shared Liquidity Router */}
+              <div className="flex flex-col justify-between rounded-2xl border-2 border-[#141414] bg-[var(--solar-soft)] p-4 shadow-[3px_3px_0_#141414] lg:col-span-3">
+                <div>
+                  <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                    2. Liquidity Router
+                  </div>
+                  <h3 className="mt-1 text-base font-extrabold tracking-tight">
+                    Shared topic pools
+                  </h3>
+                  <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--ink-muted)]">
+                    Different takes on the same event route into the same pool instead of splitting
+                    liquidity.
+                  </p>
+                </div>
+
+                <div className="mt-4 space-y-2">
+                  <div className="flex items-center justify-between rounded-xl border-2 border-[#141414] bg-[var(--surface)] px-3 py-2 text-xs font-bold">
+                    <span>APE &amp; FADE flow</span>
+                    <span className="font-mono text-[11px] font-extrabold text-[#166534]">
+                      Same curve
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl border-2 border-[#141414] bg-[var(--surface)] px-3 py-2 text-xs font-bold">
+                    <span>Pool depth</span>
+                    <span className="font-mono text-[11px] font-extrabold">Backed by Stans</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Arrow */}
+              <div className="flex items-center justify-center lg:col-span-1" aria-hidden="true">
+                <ArrowDown className="h-5 w-5 text-[var(--ink)] lg:hidden" />
+                <ArrowRight className="hidden h-5 w-5 text-[var(--ink)] lg:block" />
+              </div>
+
+              {/* Step 3: 1-Click Execution */}
+              <div className="flex flex-col justify-between rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] p-4 shadow-[3px_3px_0_#141414] lg:col-span-2">
+                <div>
+                  <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                    3. One Sign
+                  </div>
+                  <h3 className="mt-1 text-base font-extrabold tracking-tight">
+                    Bundled legs
+                  </h3>
+                  <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--ink-muted)]">
+                    Every market leg packs into a single Solana confirmation.
+                  </p>
+                </div>
+
+                <div className="mt-4 flex items-center gap-2 rounded-xl border-2 border-[#141414] bg-[var(--surface)] px-3 py-2">
+                  <TokenIcon symbol="USDC" className="h-5 w-5 shrink-0" />
+                  <span className="font-mono text-xs font-extrabold">1 Wallet Tx</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Three Ways to Play — Dedicated Sections */}
+        <div id="ways-to-play" className="mx-auto max-w-6xl space-y-12 px-4 py-6 sm:space-y-16 sm:px-6 sm:py-10">
           <div className="max-w-xl">
             <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
               Three ways to play a view
             </h2>
-            <p className="mt-2 text-sm font-medium text-[var(--ink-muted)] sm:text-base">
-              Write a full thesis, make a quick directional call, or back a topic pool for fees.
+            <p className="mt-1.5 text-sm font-medium text-[var(--ink-muted)] sm:text-base">
+              Pick the flow that fits how you think—write a take, call a direction, or back a
+              topic.
             </p>
           </div>
 
-          <ul role="list" className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-3">
-            {MODES.map((mode) => {
-              const Icon = mode.icon;
-              return (
-                <li key={mode.id} className="nb-reveal flex">
-                  <article
-                    className={`nb-card flex w-full flex-col justify-between p-5 sm:p-6 ${mode.cardBg}`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-3">
-                        <span
-                          className={`flex h-10 w-10 items-center justify-center rounded-2xl border-2 border-[#141414] shadow-[2px_2px_0_#141414] ${mode.iconBg}`}
-                        >
-                          <Icon className="h-5 w-5 text-[var(--ink)]" aria-hidden="true" />
-                        </span>
-                        <span className={`nb-badge ${mode.badgeBg}`}>{mode.badge}</span>
-                      </div>
-
-                      <h3 className="mt-4 text-lg font-extrabold tracking-tight sm:text-xl">
-                        {mode.title}
-                      </h3>
-                      <p className="mt-2 text-sm font-medium leading-relaxed text-[var(--ink-muted)]">
-                        {mode.body}
-                      </p>
-                    </div>
-
-                    <div className="mt-5 pt-2">
-                      <Link
-                        href={mode.href}
-                        className="inline-flex items-center gap-1.5 font-display text-sm font-extrabold text-[var(--ink)] underline decoration-2 underline-offset-4 hover:opacity-75"
-                      >
-                        <span>{mode.cta}</span>
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </Link>
-                    </div>
-                  </article>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-
-        {/* How It Works: The 4 Specialists */}
-        <section
-          id="how-it-works"
-          className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14"
-        >
-          <div className="max-w-xl">
-            <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-              Four specialists check every trade
-            </h2>
-            <p className="mt-2 text-sm font-medium text-[var(--ink-muted)] sm:text-base">
-              Before you sign, a four-step pipeline finds the markets, tests the logic, and bundles
-              the transaction.
-            </p>
-          </div>
-
-          <ol className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {SPECIALISTS.map((agent, index) => (
-              <li key={agent.role} className="nb-reveal flex">
-                <div
-                  className={`nb-card-sm flex w-full flex-col justify-between p-4 sm:p-5 ${agent.cardBg}`}
+          {/* Way 1: Post a Thesis */}
+          <section
+            aria-labelledby="way-thesis-heading"
+            className="nb-reveal grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-10"
+          >
+            <div className="space-y-4 lg:col-span-5">
+              <span className="nb-badge bg-[var(--solar)] uppercase">
+                <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
+                01 · Thesis
+              </span>
+              <h3 id="way-thesis-heading" className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+                Write what you think. Let the crowd take a side.
+              </h3>
+              <p className="text-sm font-medium leading-relaxed text-[var(--ink-muted)] sm:text-base">
+                Post a market thesis in plain English—for free, with zero gas. Doblo matches it to
+                live markets and generates the opposing counter-take right underneath, so anyone can
+                APE with your call or FADE against it.
+              </p>
+              <div className="pt-1">
+                <Link
+                  href="/thesis"
+                  className="nb-btn bg-[var(--solar)] px-5 py-2.5 text-sm no-underline hover:bg-[var(--bloom)]"
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <AgentAvatar role={agent.role} className="h-11 w-11 shrink-0" />
-                      <span className="nb-badge bg-[var(--surface)] font-mono">0{index + 1}</span>
+                  <span>Post a thesis</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Graphic: Thesis Composer -> Live Feed Card */}
+            <div className="lg:col-span-7" aria-hidden="true">
+              <div className="nb-card bg-[var(--solar-soft)]/70 p-5 sm:p-6">
+                <div className="space-y-3">
+                  {/* Mock Composer Box */}
+                  <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                      <span>Your take</span>
+                      <span className="rounded-full border border-[#141414] bg-[var(--bloom)] px-2 py-0.5 text-[10px] text-[var(--ink)]">
+                        Free to post
+                      </span>
                     </div>
-                    <h3 className="mt-3.5 text-base font-extrabold tracking-tight">
-                      {agent.name}
-                    </h3>
-                    <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                      {agent.job}
+                    <p className="mt-2 font-display text-sm font-extrabold text-[var(--ink)] sm:text-base">
+                      “Bitcoin breaks new highs as ETF inflows keep climbing.”
                     </p>
-                    <p className="mt-2 text-sm font-medium leading-relaxed text-[var(--ink)]/85">
-                      {agent.detail}
+                  </div>
+
+                  {/* Mock Social Split Bar */}
+                  <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
+                    <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
+                      <span className="inline-flex items-center gap-1.5">
+                        <TrendingUp className="h-3.5 w-3.5" />
+                        APE (Back it)
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        FADE (Bet against)
+                        <TrendingDown className="h-3.5 w-3.5" />
+                      </span>
+                    </div>
+                    <div className="mt-2.5 flex h-4 overflow-hidden rounded-full border-2 border-[#141414] bg-[var(--surface-muted)]">
+                      <div className="w-[64%] border-r-2 border-[#141414] bg-[var(--bloom)]" />
+                      <div className="flex-1 bg-[var(--doom)]" />
+                    </div>
+                    <div className="mt-2 flex items-center justify-between text-[11px] font-bold text-[var(--ink-muted)]">
+                      <span>Buys thesis legs as proposed</span>
+                      <span>Flips every leg YES ↔ NO</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Way 2: Pick Doom or Bloom */}
+          <section
+            aria-labelledby="way-doblo-heading"
+            className="nb-reveal grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-10"
+          >
+            {/* Graphic: Doom vs Bloom Duel Cards (first visually on desktop, second in DOM for mobile reading order? Wait: keep visual order aligned or grid order clean!) */}
+            <div className="order-2 lg:order-1 lg:col-span-7" aria-hidden="true">
+              <div className="nb-card bg-[var(--surface)] p-5 sm:p-6">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <span className="nb-badge bg-[var(--surface-muted)]">Topic · Energy &amp; AI</span>
+                  <div className="flex items-center gap-1.5 font-mono text-[11px] font-extrabold">
+                    <span className="rounded-full border border-[#141414] bg-[var(--surface)] px-2.5 py-0.5">
+                      $10
+                    </span>
+                    <span className="rounded-full border border-[#141414] bg-[var(--solar)] px-2.5 py-0.5">
+                      $25
+                    </span>
+                    <span className="rounded-full border border-[#141414] bg-[var(--surface)] px-2.5 py-0.5">
+                      $100
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-2xl border-2 border-[#141414] bg-[var(--doom)] p-4 shadow-[3px_3px_0_#141414]">
+                    <div className="flex items-center justify-between gap-2">
+                      <DoomMascot variant="badge" className="h-10 w-10 shrink-0" />
+                      <SquiggleTrend direction="down" className="h-5 w-8" />
+                    </div>
+                    <div className="mt-3 font-display text-lg font-extrabold text-[var(--ink)]">
+                      Doom
+                    </div>
+                    <p className="mt-0.5 text-xs font-bold text-[var(--ink)]/85">
+                      Bearish outlook
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border-2 border-[#141414] bg-[var(--bloom)] p-4 shadow-[3px_3px_0_#141414]">
+                    <div className="flex items-center justify-between gap-2">
+                      <BloomMascot variant="badge" className="h-10 w-10 shrink-0" />
+                      <SquiggleTrend direction="up" className="h-5 w-8" />
+                    </div>
+                    <div className="mt-3 font-display text-lg font-extrabold text-[var(--ink)]">
+                      Bloom
+                    </div>
+                    <p className="mt-0.5 text-xs font-bold text-[var(--ink)]/85">
+                      Bullish outlook
                     </p>
                   </div>
                 </div>
-              </li>
-            ))}
-          </ol>
-        </section>
+
+                <div className="mt-3.5 flex items-center justify-between rounded-xl border-2 border-[#141414] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-extrabold">
+                  <span>Pick a side &amp; confirm once</span>
+                  <span className="rounded-full border border-[#141414] bg-[var(--solar)] px-2.5 py-0.5">
+                    1-Click Swap
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="order-1 space-y-4 lg:order-2 lg:col-span-5">
+              <span className="nb-badge bg-[var(--bloom)] uppercase">
+                <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+                02 · Doom or Bloom
+              </span>
+              <h3 id="way-doblo-heading" className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+                Skip the write-up. Call Doom or Bloom in two taps.
+              </h3>
+              <p className="text-sm font-medium leading-relaxed text-[var(--ink-muted)] sm:text-base">
+                Already know which way a topic is heading? Pick any trending topic, tap{' '}
+                <strong className="text-[var(--ink)]">Doom</strong> or{' '}
+                <strong className="text-[var(--ink)]">Bloom</strong>, choose a USDC stake, and
+                confirm in one wallet popup.
+              </p>
+              <div className="pt-1">
+                <Link
+                  href="/doblo"
+                  className="nb-btn bg-[var(--bloom)] px-5 py-2.5 text-sm no-underline hover:bg-[var(--solar)]"
+                >
+                  <span>Pick Doom or Bloom</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+          </section>
+
+          {/* Way 3: Stan a Topic */}
+          <section
+            aria-labelledby="way-stan-heading"
+            className="nb-reveal grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-10"
+          >
+            <div className="space-y-4 lg:col-span-5">
+              <span className="nb-badge bg-[var(--pink)] uppercase">
+                <HeartHandshake className="h-3.5 w-3.5" aria-hidden="true" />
+                03 · Stan
+              </span>
+              <h3 id="way-stan-heading" className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+                Don’t guess Yes or No. Earn fees on the whole topic.
+              </h3>
+              <p className="text-sm font-medium leading-relaxed text-[var(--ink-muted)] sm:text-base">
+                Back a topic with USDC liquidity instead of taking a directional bet. Your deposit
+                splits across active markets for that topic, earns{' '}
+                <strong className="text-[var(--ink)]">1% fees</strong> on every trade, and
+                automatically rotates into fresh markets when old ones expire.
+              </p>
+              <div className="pt-1">
+                <Link
+                  href="/stan"
+                  className="nb-btn bg-[var(--pink)] px-5 py-2.5 text-sm no-underline hover:bg-[var(--solar)]"
+                >
+                  <span>Stan a topic</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Graphic: Topic Liquidity + Fee + Auto-Rotate Card */}
+            <div className="lg:col-span-7" aria-hidden="true">
+              <div className="nb-card bg-[var(--pink-soft)]/75 p-5 sm:p-6">
+                <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <TokenIcon symbol="USDC" className="h-6 w-6 shrink-0" />
+                      <span className="font-display text-sm font-extrabold">
+                        Topic Pool · Macro &amp; Rates
+                      </span>
+                    </div>
+                    <span className="nb-badge bg-[var(--pink)]">1% fee per trade</span>
+                  </div>
+
+                  <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <div className="rounded-xl border-2 border-[#141414] bg-[var(--bg-canvas)]/70 p-3">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold">
+                        <Coins className="h-3.5 w-3.5" />
+                        <span>1. Deposit</span>
+                      </div>
+                      <p className="mt-1 text-[11px] font-semibold text-[var(--ink-muted)]">
+                        USDC splits across live topic markets.
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border-2 border-[#141414] bg-[var(--bloom-soft)] p-3">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold">
+                        <TrendingUp className="h-3.5 w-3.5" />
+                        <span>2. Collect 1%</span>
+                      </div>
+                      <p className="mt-1 text-[11px] font-semibold text-[var(--ink-muted)]">
+                        Every APE, FADE, and Doom/Bloom pays fees.
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border-2 border-[#141414] bg-[var(--lilac-soft)] p-3">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold">
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>3. Auto-rotate</span>
+                      </div>
+                      <p className="mt-1 text-[11px] font-semibold text-[var(--ink-muted)]">
+                        Moves from expiring pools into fresh ones.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
 
         {/* Simple Guarantees */}
-        <section aria-label="What to expect" className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <section aria-label="What to expect" className="mx-auto max-w-6xl px-4 pb-4 pt-8 sm:px-6 sm:pt-10">
           <div className="nb-card bg-[var(--surface)] p-5 sm:p-7">
             <ul role="list" className="grid grid-cols-1 gap-6 md:grid-cols-3">
               {GUARANTEES.map((item) => (
@@ -485,8 +689,10 @@ export function LandingView() {
       {/* Footer */}
       <footer className="border-t-2 border-[#141414]/15 bg-[var(--bg-canvas)]/80 px-4 py-5 text-xs font-semibold text-[var(--ink-muted)] sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-display font-extrabold text-[var(--ink)]">Doblo</span>
+            <span aria-hidden="true">·</span>
+            <span>Trade nouns, not numbers</span>
             <span aria-hidden="true">·</span>
             <span>Solana Devnet</span>
           </div>
