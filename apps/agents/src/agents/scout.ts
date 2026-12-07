@@ -112,31 +112,44 @@ interface UnifiedCandidateMarket {
   description?: string;
 }
 
+function escapeQueryRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function scoreDevnetRelevance(
   question: string,
   queries: string[],
   lEff: number,
   trustScore = 50,
-): number {
+): { score: number; keywordHits: number } {
   const qLower = question.toLowerCase();
   let keywordScore = 0;
+  let keywordHits = 0;
   for (let i = 0; i < queries.length; i++) {
     const terms = queries[i]
       .toLowerCase()
-      .split(/\s+/)
+      .split(/[^a-z0-9]+/)
       .filter((t) => t.length >= 2);
     let hits = 0;
     for (const term of terms) {
-      if (qLower.includes(term)) hits++;
+      if (term.length <= 3) {
+        if (new RegExp(`\\b${escapeQueryRegex(term)}\\b`, 'i').test(qLower)) hits++;
+      } else if (qLower.includes(term)) {
+        hits++;
+      }
     }
     if (hits > 0) {
+      keywordHits += hits;
       keywordScore += (i === 0 ? 30 : 18) * hits;
     }
   }
   const readableBonus = isHumanReadableDevnetMarket(question) ? 15 : -20;
   const liquidityScore = Math.log10(Math.max(1, lEff) + 1) * 4;
   const trustBonus = trustScore * 0.45;
-  return keywordScore + readableBonus + liquidityScore + trustBonus;
+  return {
+    score: keywordScore + readableBonus + liquidityScore + trustBonus,
+    keywordHits,
+  };
 }
 
 function dedupeReadableDevnetCandidates(
@@ -153,6 +166,7 @@ function dedupeReadableDevnetCandidates(
   const trustedWithMeta: Array<{
     market: DevnetPmAmmMarket;
     score: number;
+    keywordHits: number;
     resolverTrust: ResolverTrustSummary | null;
   }> = [];
 
@@ -173,14 +187,16 @@ function dedupeReadableDevnetCandidates(
       resolverTrust = check.summary;
     }
 
+    const scored = scoreDevnetRelevance(m.question, queries, m.lEff, resolverTrust?.trustScore ?? 50);
     trustedWithMeta.push({
       market: m,
-      score: scoreDevnetRelevance(m.question, queries, m.lEff, resolverTrust?.trustScore ?? 50),
+      score: scored.score,
+      keywordHits: scored.keywordHits,
       resolverTrust,
     });
   }
 
-  trustedWithMeta.sort((a, b) => b.score - a.score);
+  trustedWithMeta.sort((a, b) => b.keywordHits - a.keywordHits || b.score - a.score);
 
   const selected: UnifiedCandidateMarket[] = [];
   const seenQuestions = new Set<string>();
@@ -206,7 +222,7 @@ function dedupeReadableDevnetCandidates(
       creatorAuthority: item.market.creatorAuthority,
       resolverTrust: item.resolverTrust,
       expiryTs: item.market.expiryIso,
-      retrievalSource: item.score > 45 ? 'devnet_pm_amm_match' : 'devnet_pm_amm_liquid',
+      retrievalSource: item.keywordHits > 0 ? 'devnet_pm_amm_match' : 'devnet_pm_amm_liquid',
     });
     if (selected.length >= limit) break;
   }
@@ -589,7 +605,7 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
     model: llmModel,
   });
 
-  // 1. Prioritize funded live Predict Devnet pm-AMM pools (filtered by resolver trust policy)
+  // 1. Prioritize direct Devnet pm-AMM matches first; keep unrelated Devnet pools as small fallback padding
   const devnetFilterResult =
     input.devnetMarkets && input.devnetMarkets.length > 0
       ? dedupeReadableDevnetCandidates(input.devnetMarkets, expansion.searchQueries, {
@@ -599,17 +615,17 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
         })
       : { selected: [], filteredUntrustedCount: 0 };
   const devnetPool = devnetFilterResult.selected;
+  const directDevnetMatches = devnetPool.filter((m) => m.retrievalSource === 'devnet_pm_amm_match');
+  const liquidDevnetFallback = devnetPool.filter((m) => m.retrievalSource !== 'devnet_pm_amm_match');
 
   let usedFallbackMarkets = false;
-  let candidates: UnifiedCandidateMarket[] = [...devnetPool];
+  let candidates: UnifiedCandidateMarket[] = [...directDevnetMatches];
 
   // 2. If few direct Devnet matches OR custom market creation is enabled, fetch Gamma, Kalshi, Jupiter (if keyed), & optional Pyth price-threshold candidates
   let kalshiCount = 0;
   let jupiterCount = 0;
   let pythCount = 0;
-  const directDevnetMatchCount = devnetPool.filter(
-    (m) => m.retrievalSource === 'devnet_pm_amm_match',
-  ).length;
+  const directDevnetMatchCount = directDevnetMatches.length;
   const includePythThresholds =
     input.allowPythThresholds ?? Boolean(input.allowCustomMarkets);
 
@@ -644,7 +660,7 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
       return true;
     };
 
-    for (const gm of gammaRes.markets.slice(0, 10)) {
+    for (const gm of gammaRes.markets.slice(0, 14)) {
       pushUnique(fromGammaMarket(gm));
     }
     for (const km of kalshiRes.slice(0, 6)) {
@@ -655,6 +671,13 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
     }
     for (const pm of pythRes.slice(0, 3)) {
       if (pushUnique(fromPythCandidate(pm))) pythCount++;
+    }
+
+    // Pad lightly with liquid Devnet pools only if off-chain search returned few candidates
+    if (candidates.length < 8) {
+      for (const fallbackMkt of liquidDevnetFallback.slice(0, 4)) {
+        pushUnique(fallbackMkt);
+      }
     }
   }
 

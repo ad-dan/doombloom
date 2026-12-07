@@ -3,6 +3,7 @@ import type { CriticVerdict, ThesisLegBlueprint, ThesisRecord } from '@doomorblo
 import { runCritic } from '../agents/critic.js';
 import { runScout } from '../agents/scout.js';
 import type { WardenService } from '../agents/warden.js';
+import type { GammaMarket } from './polymarket.js';
 import { upsertThesis } from './supabase.js';
 
 export interface DraftPipelineInput {
@@ -15,6 +16,7 @@ export interface DraftPipelineInput {
   isPublic: boolean;
   persistOpenThesis: boolean;
   onchainThesisId?: string;
+  extraCatalogMarkets?: GammaMarket[];
 }
 
 export interface DraftPipelineOutput {
@@ -40,6 +42,22 @@ export async function runDraftPipeline(params: DraftPipelineInput): Promise<Draf
     warden.ensureResolverReputationLoaded().catch(() => undefined),
   ]);
 
+  const baseCatalog = warden.topicCatalog.getCachedMarkets();
+  const mergedCatalog =
+    params.extraCatalogMarkets && params.extraCatalogMarkets.length > 0
+      ? (() => {
+          const byCond = new Map<string, GammaMarket>();
+          for (const m of params.extraCatalogMarkets) {
+            byCond.set(m.conditionId.toLowerCase(), m);
+          }
+          for (const m of baseCatalog) {
+            const k = m.conditionId.toLowerCase();
+            if (!byCond.has(k)) byCond.set(k, m);
+          }
+          return Array.from(byCond.values());
+        })()
+      : baseCatalog;
+
   const allowCustomMarkets = wardenBal.sol >= 0.06 || wardenBal.usdc >= 10;
   const allowPythThresholds = wardenBal.usdc >= 10;
   const scoutOut = await runScout({
@@ -48,7 +66,7 @@ export async function runDraftPipeline(params: DraftPipelineInput): Promise<Draf
     topic: params.topic,
     stance: params.stance,
     devnetMarkets,
-    catalogMarkets: warden.topicCatalog.getCachedMarkets(),
+    catalogMarkets: mergedCatalog,
     allowCustomMarkets,
     allowPythThresholds,
     wardenAuthority: warden.getWardenPubkey(),
