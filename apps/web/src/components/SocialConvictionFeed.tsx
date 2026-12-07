@@ -1,40 +1,15 @@
 'use client';
 
-import type {
-  PrepareTradeResponse,
-  SolMarketRecord,
-  ThesisLegBlueprint,
-  ThesisRecord,
-  TradeAction,
-} from '@doomorbloom/shared';
-import {
-  ArrowUpRight,
-  ChevronRight,
-  Flame,
-  HeartHandshake,
-  Loader2,
-  Search,
-  Sparkles,
-  TrendingDown,
-  TrendingUp,
-} from 'lucide-react';
-import Link from 'next/link';
+import type { ThesisRecord, TradeAction } from '@doomorbloom/shared';
+import { Flame, Loader2, Search, Sparkles, TrendingDown, TrendingUp } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useAppState } from '@/components/AppContext';
 import { BloomMascot, DoomMascot } from '@/components/Mascots';
 import type { PendingPreparedTrade } from '@/components/TradeConfirmDialog';
-import {
-  formatCents,
-  formatTimeAgo,
-  formatUsd,
-  solanaExplorerTxUrl,
-  truncateAddress,
-} from '@/lib/format';
+import { formatTimeAgo, formatUsd, truncateAddress } from '@/lib/format';
 import { getThesisFallbackStakeUsd } from '@/lib/positions';
 
 type FeedFilter = 'all' | 'trending' | 'doom' | 'bloom' | 'mine';
-
-const FEED_STAKE_PILLS = [5, 10, 25, 50] as const;
 
 interface SocialConvictionFeedProps {
   onPreparedTrade: (pending: PendingPreparedTrade) => void;
@@ -44,37 +19,51 @@ interface SocialConvictionFeedProps {
   emptyPrompt?: string;
 }
 
-function resolveLiveLegPrice(
-  leg: ThesisLegBlueprint,
-  marketsByKey: Map<string, SolMarketRecord>,
-): number {
-  const m =
-    (leg.marketPda ? marketsByKey.get(leg.marketPda) : undefined) ??
-    (leg.marketIdHex ? marketsByKey.get(leg.marketIdHex) : undefined) ??
-    (leg.conditionId ? marketsByKey.get(leg.conditionId) : undefined);
-
-  if (!m) {
-    return leg.entryPrice;
+export function extractThesisDisplay(thesis: ThesisRecord): {
+  headline: string;
+  body: string | null;
+} {
+  const raw = thesis.raw_text?.trim() ?? '';
+  if (!raw) {
+    return {
+      headline: thesis.topic,
+      body:
+        thesis.stance === 'doom'
+          ? `Bearish outlook on ${thesis.topic}.`
+          : `Bullish outlook on ${thesis.topic}.`,
+    };
   }
-  const yes = Number(m.yes_price ?? 0.5);
-  return leg.side === 'YES' ? yes : 1 - yes;
+
+  const parts = raw
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length >= 2) {
+    return {
+      headline: parts[0],
+      body: parts.slice(1).join(' '),
+    };
+  }
+
+  return {
+    headline: thesis.topic,
+    body: raw,
+  };
 }
 
 export function SocialConvictionFeed({
   onPreparedTrade,
   entryModeFilter = 'all',
   heading = 'Live Theses',
-  subtitle = 'APE backs a thesis; FADE bets against it.',
+  subtitle = 'Back a thesis with APE or bet against it with FADE.',
   emptyPrompt = 'No theses match this filter.',
 }: SocialConvictionFeedProps) {
   const {
     adminMode,
     walletAddress,
-    setWalletDialogOpen,
     theses,
     positions,
-    marketsByKey,
-    stanStatsByTopic,
     selectedThesisId,
     setSelectedThesisId,
     isLoadingSnapshot,
@@ -83,13 +72,9 @@ export function SocialConvictionFeed({
 
   const [filter, setFilter] = useState<FeedFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [stakeByThesis, setStakeByThesis] = useState<Record<string, number>>({});
-  const [loadingActionKey, setLoadingActionKey] = useState<string | null>(null);
-  const [actionErrorByThesis, setActionErrorByThesis] = useState<Record<string, string>>({});
   const [isSeedingDaily, setIsSeedingDaily] = useState(false);
   const [seedNotice, setSeedNotice] = useState<string | null>(null);
 
-  // Aggregate APE vs FADE child trades per root thesis
   const socialStatsByParent = useMemo(() => {
     const map = new Map<
       string,
@@ -147,9 +132,7 @@ export function SocialConvictionFeed({
         if (!walletAddress || t.user_address !== walletAddress) return false;
       }
       if (!q) return true;
-      const haystack = `${t.topic} ${t.raw_text ?? ''} ${t.counter_take ?? ''} ${
-        t.legs_blueprint?.map((l) => l.question).join(' ') ?? ''
-      }`.toLowerCase();
+      const haystack = `${t.topic} ${t.raw_text ?? ''}`.toLowerCase();
       return haystack.includes(q);
     });
 
@@ -157,8 +140,10 @@ export function SocialConvictionFeed({
       list = [...list].sort((a, b) => {
         const sa = socialStatsByParent.get(a.id);
         const sb = socialStatsByParent.get(b.id);
-        const scoreA = (sa?.apeUsd ?? 0) + (sa?.fadeUsd ?? 0) + ((sa?.apeCount ?? 0) + (sa?.fadeCount ?? 0)) * 5;
-        const scoreB = (sb?.apeUsd ?? 0) + (sb?.fadeUsd ?? 0) + ((sb?.apeCount ?? 0) + (sb?.fadeCount ?? 0)) * 5;
+        const scoreA =
+          (sa?.apeUsd ?? 0) + (sa?.fadeUsd ?? 0) + ((sa?.apeCount ?? 0) + (sa?.fadeCount ?? 0)) * 5;
+        const scoreB =
+          (sb?.apeUsd ?? 0) + (sb?.fadeUsd ?? 0) + ((sb?.apeCount ?? 0) + (sb?.fadeCount ?? 0)) * 5;
         if (scoreB !== scoreA) return scoreB - scoreA;
         return Date.parse(b.created_at) - Date.parse(a.created_at);
       });
@@ -166,55 +151,19 @@ export function SocialConvictionFeed({
     return list;
   }, [filter, publicRoots, searchQuery, socialStatsByParent, walletAddress]);
 
-  const handleApeOrFade = async (thesis: ThesisRecord, action: Extract<TradeAction, 'APE' | 'FADE'>) => {
-    if (!walletAddress) {
-      setWalletDialogOpen(true);
-      return;
-    }
-
-    const amountUsd = stakeByThesis[thesis.id] ?? 10;
-    const key = `${thesis.id}:${action}`;
-    setLoadingActionKey(key);
-    setActionErrorByThesis((prev) => {
-      const next = { ...prev };
-      delete next[thesis.id];
-      return next;
+  const handleOpenTradeDialog = (
+    thesis: ThesisRecord,
+    action: Extract<TradeAction, 'APE' | 'FADE'>,
+  ) => {
+    const { headline, body } = extractThesisDisplay(thesis);
+    setSelectedThesisId(thesis.id);
+    onPreparedTrade({
+      mode: 'select_amount',
+      thesis,
+      action,
+      headline,
+      body,
     });
-
-    try {
-      const res = await fetch('/api/backend/api/trades/prepare', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          thesisId: thesis.id,
-          action,
-          userAddress: walletAddress,
-          amountUsd,
-        }),
-      });
-      const json = (await res.json().catch(() => ({}))) as PrepareTradeResponse & {
-        error?: string;
-      };
-      if (!res.ok) {
-        throw new Error(json.error || `Request failed (${res.status})`);
-      }
-
-      setSelectedThesisId(thesis.id);
-      onPreparedTrade({
-        prepared: json,
-        amountUsd,
-        entryMode: thesis.entry_mode ?? 'tweet',
-        rawText: thesis.raw_text ?? null,
-        isPublic: false,
-      });
-    } catch (err) {
-      setActionErrorByThesis((prev) => ({
-        ...prev,
-        [thesis.id]: err instanceof Error ? err.message : `Could not prepare ${action}.`,
-      }));
-    } finally {
-      setLoadingActionKey(null);
-    }
   };
 
   const handleSeedDailyTheses = async () => {
@@ -358,34 +307,9 @@ export function SocialConvictionFeed({
               fadeCount: 0,
               fadeUsd: 0,
             };
-            const totalSocialVol = stats.apeUsd + stats.fadeUsd;
-            const apePct =
-              totalSocialVol > 0 ? Math.round((stats.apeUsd / totalSocialVol) * 100) : 50;
-            const fadePct = totalSocialVol > 0 ? 100 - apePct : 50;
-
-            const thesisPositions = positions.filter((p) => p.thesis_id === thesis.id);
-            const blueprintLegs: ThesisLegBlueprint[] =
-              thesis.legs_blueprint && thesis.legs_blueprint.length > 0
-                ? thesis.legs_blueprint
-                : thesisPositions.map((p) => ({
-                    conditionId: p.condition_id,
-                    marketSlug: p.market_slug,
-                    question: p.question,
-                    side: p.side,
-                    entryPrice: Number(p.current_price || p.entry_price || 0.5),
-                    weightBps: Math.round(10_000 / Math.max(1, thesisPositions.length)),
-                    rationale: p.rationale,
-                    sourceType: p.source_type ?? 'MIRRORED',
-                    marketIdHex: p.market_id_hex ?? undefined,
-                    marketPda: p.market_pda ?? undefined,
-                  }));
-
-            const chosenStake = stakeByThesis[thesis.id] ?? 10;
-            const apeLoading = loadingActionKey === `${thesis.id}:APE`;
-            const fadeLoading = loadingActionKey === `${thesis.id}:FADE`;
-            const cardError = actionErrorByThesis[thesis.id];
-            const topicStan = stanStatsByTopic.get(thesis.topic.trim().toLowerCase());
+            const hasActivity = stats.apeCount + stats.fadeCount > 0;
             const isDailySeed = thesis.onchain_thesis_id.startsWith('seed:');
+            const { headline, body } = extractThesisDisplay(thesis);
 
             return (
               <li key={thesis.id}>
@@ -394,7 +318,7 @@ export function SocialConvictionFeed({
                     isSelected ? 'ring-2 ring-[#141414]' : ''
                   }`}
                 >
-                  {/* Card Top Bar */}
+                  {/* Subtle Card Header */}
                   <div
                     className={`flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#141414] px-4 py-2 ${
                       isDoom ? 'bg-[var(--doom-soft)]' : 'bg-[var(--bloom-soft)]'
@@ -402,9 +326,9 @@ export function SocialConvictionFeed({
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       {isDoom ? (
-                        <DoomMascot variant="badge" className="h-6 w-6 shrink-0" />
+                        <DoomMascot variant="badge" className="h-5 w-5 shrink-0" />
                       ) : (
-                        <BloomMascot variant="badge" className="h-6 w-6 shrink-0" />
+                        <BloomMascot variant="badge" className="h-5 w-5 shrink-0" />
                       )}
                       <span
                         className={`rounded-full border-[1.5px] border-[#141414] px-2 py-0.5 text-[10px] font-extrabold uppercase ${
@@ -420,27 +344,13 @@ export function SocialConvictionFeed({
                           Daily
                         </span>
                       )}
-                      <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--ink-muted)]">
-                        {isDailySeed ? 'Bloomer' : truncateAddress(thesis.user_address, 4, 4)} ·{' '}
-                        {formatTimeAgo(thesis.created_at)}
-                      </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
-                      <Link
-                        href={`/stan?topic=${encodeURIComponent(thesis.topic)}`}
-                        className={`inline-flex items-center gap-1 rounded-full border border-[#141414] px-2 py-0.5 text-[10px] font-extrabold transition-colors ${
-                          topicStan && topicStan.stanCount > 0
-                            ? 'bg-[var(--pink-soft)] hover:bg-[var(--pink)]'
-                            : 'bg-[var(--surface)] hover:bg-[var(--pink-soft)]'
-                        }`}
-                        title={`Provide liquidity for ${thesis.topic} and earn 1% fees`}
-                      >
-                        <HeartHandshake className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        {topicStan && topicStan.stanCount > 0
-                          ? `${topicStan.stanCount} Stan${topicStan.stanCount === 1 ? '' : 's'}`
-                          : 'Stan'}
-                      </Link>
+                    <div className="flex items-center gap-2">
+                      <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--ink-muted)]">
+                        {isDailySeed ? '' : `${truncateAddress(thesis.user_address, 4, 4)} · `}
+                        {formatTimeAgo(thesis.created_at)}
+                      </span>
                       {adminMode && (
                         <button
                           type="button"
@@ -453,155 +363,49 @@ export function SocialConvictionFeed({
                     </div>
                   </div>
 
-                  {/* Body */}
-                  <div className="flex flex-1 flex-col gap-3 p-4">
-                    {thesis.raw_text && (
-                      <p className="text-sm font-bold leading-snug">
-                        &ldquo;{thesis.raw_text}&rdquo;
+                  {/* Simple Human-Readable Body */}
+                  <div className="flex flex-1 flex-col gap-2.5 p-4 sm:p-5">
+                    <h3 className="text-base font-extrabold leading-snug tracking-tight sm:text-lg">
+                      {headline}
+                    </h3>
+
+                    {body && (
+                      <p className="text-sm font-medium leading-relaxed text-[var(--ink-muted)]">
+                        {body}
                       </p>
                     )}
 
-                    {blueprintLegs.length > 0 && (
-                      <ul className="space-y-1.5">
-                        {blueprintLegs.map((leg, idx) => {
-                          const oddsPrice = resolveLiveLegPrice(leg, marketsByKey);
-                          return (
-                            <li
-                              key={`${leg.conditionId}-${idx}`}
-                              className="flex items-center justify-between gap-2.5 rounded-xl border-[1.5px] border-[#141414]/70 bg-[var(--surface-muted)]/55 px-2.5 py-2 text-xs"
-                            >
-                              <span
-                                className={`shrink-0 rounded-full border border-[#141414] px-1.5 py-0.5 font-mono text-[9px] font-extrabold ${
-                                  leg.side === 'YES'
-                                    ? 'bg-[var(--bloom)]'
-                                    : 'bg-[var(--doom)]'
-                                }`}
-                              >
-                                {leg.side}
-                              </span>
-                              <span className="min-w-0 flex-1 truncate font-bold text-[var(--ink)]">
-                                {leg.question}
-                              </span>
-                              <span className="shrink-0 font-mono text-xs font-extrabold tabular-nums">
-                                {formatCents(oddsPrice)}
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-
-                    {thesis.counter_take && (
-                      <details className="nb-details rounded-xl border border-[#141414]/30 bg-[var(--solar-soft)]/70 px-3 py-1.5 text-xs">
-                        <summary className="flex cursor-pointer items-center gap-1.5 font-bold text-[var(--ink-muted)] hover:text-[var(--ink)]">
-                          <ChevronRight
-                            className="nb-details-chevron h-3.5 w-3.5 shrink-0"
-                            aria-hidden="true"
-                          />
-                          <span>Counter-take</span>
-                        </summary>
-                        <p className="mt-1.5 font-medium text-[var(--ink-muted)]">
-                          {thesis.counter_take}
-                        </p>
-                      </details>
-                    )}
-
-                    {/* APE vs FADE Bar */}
-                    <div className="mt-auto space-y-1.5 pt-1">
-                      <div className="flex items-center justify-between text-[11px] font-extrabold tabular-nums">
-                        <span className="text-[#14532d]">
-                          APE {formatUsd(stats.apeUsd)} ({stats.apeCount})
-                        </span>
-                        <span className="text-[#991b1b]">
-                          FADE {formatUsd(stats.fadeUsd)} ({stats.fadeCount})
-                        </span>
-                      </div>
-                      <div
-                        className="flex h-2 overflow-hidden rounded-full border-[1.5px] border-[#141414] bg-[var(--surface-muted)]"
-                        aria-hidden="true"
-                      >
-                        <div className="bg-[var(--bloom)]" style={{ width: `${apePct}%` }} />
-                        <div
-                          className="border-s border-[#141414] bg-[var(--doom)]"
-                          style={{ width: `${fadePct}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    {cardError && (
-                      <div
-                        role="alert"
-                        className="rounded-xl border border-[#141414] bg-[var(--doom-soft)] px-3 py-2 text-xs font-bold text-[#7f1d1d]"
-                      >
-                        {cardError}
-                      </div>
-                    )}
-
-                    {/* Stake Pills + APE / FADE */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-[#141414]/12 pt-3">
-                      <div className="flex items-center gap-1" role="group" aria-label="Select stake amount">
-                        {FEED_STAKE_PILLS.map((amt) => (
-                          <button
-                            key={amt}
-                            type="button"
-                            aria-pressed={chosenStake === amt}
-                            onClick={() =>
-                              setStakeByThesis((prev) => ({ ...prev, [thesis.id]: amt }))
-                            }
-                            className={`nb-pill-chip min-h-[32px] px-2.5 font-mono text-[11px] ${
-                              chosenStake === amt
-                                ? 'bg-[var(--solar)]'
-                                : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
-                            }`}
-                          >
-                            ${amt}
-                          </button>
-                        ))}
-                      </div>
-
+                    {/* Clean [APE] [FADE] Footer */}
+                    <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3">
                       <div className="flex items-center gap-2">
-                        {adminMode && thesis.trade_tx_sig && (
-                          <a
-                            href={solanaExplorerTxUrl(thesis.trade_tx_sig)}
-                            target="_blank"
-                            rel="noreferrer"
-                            aria-label="View transaction"
-                            className="nb-icon-btn min-h-[36px] min-w-[36px] bg-[var(--surface)] hover:bg-[var(--sky-soft)]"
-                          >
-                            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                          </a>
-                        )}
-
                         <button
                           type="button"
                           title="Back this thesis"
-                          disabled={Boolean(loadingActionKey)}
-                          onClick={() => void handleApeOrFade(thesis, 'APE')}
-                          className="nb-pill-chip min-h-[36px] bg-[var(--bloom)] px-3.5 text-xs font-extrabold hover:bg-[var(--solar)] disabled:opacity-55"
+                          onClick={() => handleOpenTradeDialog(thesis, 'APE')}
+                          className="nb-pill-chip min-h-[38px] bg-[var(--bloom)] px-4 text-xs font-extrabold hover:bg-[var(--solar)]"
                         >
-                          {apeLoading ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                          ) : (
-                            <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
+                          <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
                           APE
                         </button>
 
                         <button
                           type="button"
                           title="Bet against this thesis"
-                          disabled={Boolean(loadingActionKey)}
-                          onClick={() => void handleApeOrFade(thesis, 'FADE')}
-                          className="nb-pill-chip min-h-[36px] bg-[var(--doom)] px-3.5 text-xs font-extrabold hover:bg-[var(--solar)] disabled:opacity-55"
+                          onClick={() => handleOpenTradeDialog(thesis, 'FADE')}
+                          className="nb-pill-chip min-h-[38px] bg-[var(--doom)] px-4 text-xs font-extrabold hover:bg-[var(--solar)]"
                         >
-                          {fadeLoading ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                          ) : (
-                            <TrendingDown className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
+                          <TrendingDown className="h-3.5 w-3.5" aria-hidden="true" />
                           FADE
                         </button>
                       </div>
+
+                      {hasActivity && (
+                        <span className="font-mono text-[11px] font-bold text-[var(--ink-muted)] tabular-nums">
+                          {stats.apeCount > 0 ? `APE ${formatUsd(stats.apeUsd)}` : ''}
+                          {stats.apeCount > 0 && stats.fadeCount > 0 ? ' · ' : ''}
+                          {stats.fadeCount > 0 ? `FADE ${formatUsd(stats.fadeUsd)}` : ''}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </article>

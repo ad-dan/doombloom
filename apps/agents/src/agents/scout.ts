@@ -540,6 +540,7 @@ export interface RunScoutInput {
   devnetMarkets?: DevnetPmAmmMarket[];
   catalogMarkets?: GammaMarket[];
   allowCustomMarkets?: boolean;
+  allowPythThresholds?: boolean;
   wardenAuthority?: string;
   resolverReputations?: Map<string, ResolverReputationRecord>;
 }
@@ -602,11 +603,17 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
   let usedFallbackMarkets = false;
   let candidates: UnifiedCandidateMarket[] = [...devnetPool];
 
-  // 2. If few Devnet candidates matched OR custom market creation is enabled, fetch Gamma, Kalshi, Jupiter (if keyed), & Pyth price-threshold candidates
+  // 2. If few direct Devnet matches OR custom market creation is enabled, fetch Gamma, Kalshi, Jupiter (if keyed), & optional Pyth price-threshold candidates
   let kalshiCount = 0;
   let jupiterCount = 0;
   let pythCount = 0;
-  if (candidates.length < 6 || input.allowCustomMarkets) {
+  const directDevnetMatchCount = devnetPool.filter(
+    (m) => m.retrievalSource === 'devnet_pm_amm_match',
+  ).length;
+  const includePythThresholds =
+    input.allowPythThresholds ?? Boolean(input.allowCustomMarkets);
+
+  if (candidates.length < 6 || directDevnetMatchCount < 3 || input.allowCustomMarkets) {
     const [gammaRes, kalshiRes, jupiterRes, pythRes] = await Promise.all([
       searchPolymarketMarketsBatch(expansion.searchQueries, {
         minLiquidity: 500,
@@ -620,7 +627,7 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
       searchJupiterPredictMarkets(expansion.searchQueries, { limit: 8 }).catch(
         () => [] as JupiterPredictNormalizedMarket[],
       ),
-      input.allowCustomMarkets
+      includePythThresholds
         ? generatePythThresholdCandidates(expansion.searchQueries, expansion.stance).catch(
             () => [] as PythThresholdCandidate[],
           )

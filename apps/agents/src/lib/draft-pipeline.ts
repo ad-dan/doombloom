@@ -40,7 +40,8 @@ export async function runDraftPipeline(params: DraftPipelineInput): Promise<Draf
     warden.ensureResolverReputationLoaded().catch(() => undefined),
   ]);
 
-  const allowCustomMarkets = wardenBal.usdc >= 10;
+  const allowCustomMarkets = wardenBal.sol >= 0.06 || wardenBal.usdc >= 10;
+  const allowPythThresholds = wardenBal.usdc >= 10;
   const scoutOut = await runScout({
     entryMode: params.entryMode,
     rawText: params.rawText,
@@ -49,6 +50,7 @@ export async function runDraftPipeline(params: DraftPipelineInput): Promise<Draf
     devnetMarkets,
     catalogMarkets: warden.topicCatalog.getCachedMarkets(),
     allowCustomMarkets,
+    allowPythThresholds,
     wardenAuthority: warden.getWardenPubkey(),
     resolverReputations,
   });
