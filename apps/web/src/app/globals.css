@@ -731,6 +731,18 @@ details[open] > .nb-admin-summary .nb-admin-chevron {
   transform: rotate(90deg);
 }
 
+/* Native <dialog> modal scroll containment & neo-brutalist backdrop (Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgba(20, 20, 20, 0.56);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 @media (forced-colors: active) {
   .nb-card,
   .nb-card-sm,

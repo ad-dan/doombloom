@@ -24,7 +24,7 @@ import {
   DoomBloomDuoScene,
   DoomMascot,
 } from '@/components/Mascots';
-import { etherscanTxUrl, formatTimeAgo, formatUsd, truncateHex } from '@/lib/format';
+import { formatTimeAgo, formatUsd, solanaExplorerTxUrl, truncateAddress } from '@/lib/format';
 import { summarizeConviction } from '@/lib/positions';
 
 interface ActiveTradeTrackerProps {
@@ -40,10 +40,10 @@ const FLEET_BLUEPRINT: Array<{
   task: string;
   tint: string;
 }> = [
-  { role: 'scout', name: 'Bloomer', task: 'Find Live Markets', tint: 'bg-[var(--bloom-soft)]' },
-  { role: 'critic', name: 'Doomer', task: 'Risk & Fit Check', tint: 'bg-[var(--solar-soft)]' },
-  { role: 'trader', name: 'Zoomer', task: 'Size Your Stake', tint: 'bg-[var(--sky-soft)]' },
-  { role: 'warden', name: 'Boomer', task: 'Protect Vault', tint: 'bg-[var(--lilac-soft)]' },
+  { role: 'scout', name: 'Bloomer', task: 'Scan + Map Basket', tint: 'bg-[var(--bloom-soft)]' },
+  { role: 'critic', name: 'Doomer', task: 'Audit + Counter-Take', tint: 'bg-[var(--solar-soft)]' },
+  { role: 'trader', name: 'Zoomer', task: 'Pack 1-Click v0 Tx', tint: 'bg-[var(--sky-soft)]' },
+  { role: 'warden', name: 'Boomer', task: 'Seed + Settle pm-AMM', tint: 'bg-[var(--lilac-soft)]' },
 ];
 
 export function ActiveTradeTracker({
@@ -70,9 +70,10 @@ export function ActiveTradeTracker({
 
     const scoutLog = findLatest(['llm_mapping', 'gamma_scan']);
     const criticLog = findLatest(['critic_audit']);
-    const traderLog = findLatest(['uniswap_swap']);
-    const wardenLog = findLatest(['bloxchain_allowed', 'bloxchain_rejected', 'settlement']);
+    const traderLog = findLatest(['pm_amm_swap']);
+    const wardenLog = findLatest(['pm_amm_seed', 'settlement', 'pm_amm_claim']);
 
+    const isOpenDraft = activeThesis.status === 'open';
     const isLive = activeThesis.status === 'active' || activeThesis.status === 'settled';
     const isSwapping = activeThesis.status === 'swapping';
     const isFailed = activeThesis.status === 'failed';
@@ -80,8 +81,8 @@ export function ActiveTradeTracker({
     const criticVerdict =
       typeof criticLog?.metadata?.verdict === 'string' ? criticLog.metadata.verdict : null;
 
-    const scoutDone = Boolean(scoutLog) || isSwapping || isLive;
-    const criticDone = Boolean(criticLog) || isSwapping || isLive;
+    const scoutDone = Boolean(scoutLog) || isOpenDraft || isSwapping || isLive;
+    const criticDone = Boolean(criticLog) || isOpenDraft || isSwapping || isLive;
     const traderDone = Boolean(traderLog) || isLive;
     const wardenDone = isLive;
 
@@ -91,7 +92,7 @@ export function ActiveTradeTracker({
         name: 'Bloomer · Scout',
         subtitle:
           (adminMode ? scoutLog?.message : null) ??
-          (scoutDone ? 'Matched live prediction markets' : 'Finding live markets…'),
+          (scoutDone ? 'Matched prediction markets' : 'Finding live markets…'),
         done: scoutDone,
         active:
           !isFailed &&
@@ -106,11 +107,7 @@ export function ActiveTradeTracker({
         name: 'Doomer · Critic',
         subtitle:
           (adminMode ? criticLog?.message : null) ??
-          (isFailed && !criticDone
-            ? 'Stopped during safety check'
-            : criticDone
-              ? 'Risk and alignment checks passed'
-              : 'Waiting for market matches…'),
+          (criticDone ? 'Audit & FADE counter-take ready' : 'Auditing polarity & expiry…'),
         done: criticDone,
         active: !isFailed && scoutDone && !criticDone,
         failed: isFailed && criticVerdict === 'REJECTED',
@@ -122,34 +119,24 @@ export function ActiveTradeTracker({
         name: 'Zoomer · Trader',
         subtitle:
           (adminMode ? traderLog?.message : null) ??
-          (isFailed
-            ? 'Full stake returned to Wallet'
-            : traderDone
-              ? 'Stake split across best markets'
-              : isSwapping
-                ? 'Placing your order…'
-                : 'Waiting for risk check…'),
+          (traderDone ? '1-click VersionedTransaction confirmed' : 'Ready to bundle swaps…'),
         done: traderDone,
         active: !isFailed && isSwapping,
         failed: isFailed,
         badge: null,
-        txHash: adminMode ? (traderLog?.tx_hash ?? activeThesis.swap_tx_hash ?? null) : null,
+        txHash: adminMode ? (traderLog?.tx_hash ?? activeThesis.trade_tx_sig ?? null) : null,
       },
       {
         role: 'warden' as AgentRole,
         name: 'Boomer · Warden',
         subtitle:
           (adminMode ? wardenLog?.message : null) ??
-          (isFailed
-            ? 'Refunded safely to Wallet'
-            : wardenDone
-              ? 'Safety limits verified · Position live'
-              : 'Standing by to confirm…'),
+          (wardenDone ? 'pm-AMM pools live on Devnet' : 'Standing by to seed & settle…'),
         done: wardenDone,
         active: false,
         failed: isFailed,
-        badge: wardenDone ? (adminMode ? 'GUARDED' : 'PROTECTED') : null,
-        txHash: adminMode ? (wardenLog?.tx_hash ?? activeThesis.position_tx_hash ?? null) : null,
+        badge: wardenDone ? 'PM-AMM LIVE' : null,
+        txHash: adminMode ? (wardenLog?.tx_hash ?? null) : null,
       },
     ];
   }, [activeThesis, adminMode, thesisLogs]);
@@ -166,10 +153,9 @@ export function ActiveTradeTracker({
             Ready when you are
           </h2>
           <p className="mt-1 text-xs font-semibold text-[var(--ink-muted)]">
-            Every bet goes through four quick checks to find the best odds and guard your limits.
+            Every thesis runs through four Solana agents and executes in 1 Phantom click on Paradigm pm-AMM.
           </p>
 
-          {/* Mini 4-Agent Blueprint Cards */}
           <div className="mt-4 grid w-full grid-cols-2 gap-2 text-left">
             {FLEET_BLUEPRINT.map((agent) => (
               <div
@@ -190,15 +176,15 @@ export function ActiveTradeTracker({
 
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--nav-dark)] px-3.5 py-2.5 text-xs font-bold text-[#FAF2E4]">
-            <span>{adminMode ? 'Bloxchain Smart Account' : 'Protected Vault'}</span>
+            <span>Solana Devnet pm-AMM</span>
             <span className="rounded-full border border-[#141414] bg-[var(--bloom)] px-2.5 py-0.5 text-[10px] font-extrabold text-[var(--ink)]">
-              {adminMode ? 'Whitelist Enforced' : 'Spend Limits Active'}
+              Non-Custodial Phantom
             </span>
           </div>
 
           <Link href="/positions" className="nb-btn w-full bg-[var(--solar)] text-sm no-underline">
             <TrendingUp className="h-4 w-4" aria-hidden="true" />
-            View Positions
+            View Portfolio
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </div>
@@ -207,13 +193,16 @@ export function ActiveTradeTracker({
   }
 
   const statusBadge = (() => {
+    if (activeThesis.status === 'open') {
+      return { label: 'OPEN DRAFT', className: 'bg-[var(--sky)]' };
+    }
     switch (summary.lifecycle) {
       case 'closed':
         return { label: 'CLOSED', className: 'bg-[var(--surface-muted)]' };
       case 'settled':
         return { label: 'SETTLED', className: 'bg-[var(--bloom)]' };
       case 'failed':
-        return { label: 'REFUNDED', className: 'bg-[var(--doom)]' };
+        return { label: 'FAILED', className: 'bg-[var(--doom)]' };
       case 'live':
       case 'partial':
         return { label: 'LIVE', className: 'bg-[var(--bloom)]' };
@@ -223,7 +212,7 @@ export function ActiveTradeTracker({
   })();
 
   const isDoom = activeThesis.stance === 'doom';
-  const isOpening = summary.lifecycle === 'opening';
+  const isOpening = summary.lifecycle === 'opening' && activeThesis.status !== 'open';
   const isFailed = summary.lifecycle === 'failed';
 
   return (
@@ -281,7 +270,6 @@ export function ActiveTradeTracker({
           </span>
         </div>
 
-        {/* Connected 4-Agent Relay */}
         <ol className="relative mt-4 space-y-2.5">
           {relayStages.map((stage) => (
             <li
@@ -333,12 +321,12 @@ export function ActiveTradeTracker({
 
                 {stage.txHash && (
                   <a
-                    href={etherscanTxUrl(stage.txHash)}
+                    href={solanaExplorerTxUrl(stage.txHash)}
                     target="_blank"
                     rel="noreferrer"
                     className="mt-1 inline-flex items-center gap-0.5 rounded-full border border-[#141414] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-bold underline"
                   >
-                    Tx {truncateHex(stage.txHash, 6, 4)}
+                    Tx {truncateAddress(stage.txHash, 6, 4)}
                     <ArrowUpRight className="h-2.5 w-2.5" aria-hidden="true" />
                   </a>
                 )}
@@ -351,7 +339,7 @@ export function ActiveTradeTracker({
       <div className="mt-5 flex flex-wrap gap-2">
         <Link href="/positions" className="nb-btn flex-1 bg-[var(--solar)] text-sm no-underline">
           <TrendingUp className="h-4 w-4" aria-hidden="true" />
-          Open Positions
+          Open Portfolio
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Link>
 

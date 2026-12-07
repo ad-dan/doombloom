@@ -542,7 +542,7 @@ export function normalizeGammaMarket(
   const parsed = parseOutcomePrices(raw.outcomes, raw.outcomePrices);
   if (!parsed) return null;
 
-  // Must stay within DoomBloomMarketSim bounds (100..9900 bps -> 0.01..0.99); use 0.02..0.98 buffer
+  // Keep implied probability inside safe [0.02, 0.98] pm-AMM bounds
   if (
     parsed.yesPrice < 0.02 ||
     parsed.yesPrice > 0.98 ||

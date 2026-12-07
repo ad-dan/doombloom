@@ -1,15 +1,17 @@
-export function truncateHex(value: string | null | undefined, start = 6, end = 4): string {
+export function truncateAddress(value: string | null | undefined, start = 5, end = 4): string {
   if (!value) return '—';
   if (value.length <= start + end + 2) return value;
   return `${value.slice(0, start)}…${value.slice(-end)}`;
 }
 
-export function etherscanTxUrl(txHash: string): string {
-  return `https://sepolia.etherscan.io/tx/${txHash}`;
+export const truncateHex = truncateAddress;
+
+export function solanaExplorerTxUrl(signature: string, cluster = 'devnet'): string {
+  return `https://explorer.solana.com/tx/${encodeURIComponent(signature)}?cluster=${encodeURIComponent(cluster)}`;
 }
 
-export function etherscanAddressUrl(address: string): string {
-  return `https://sepolia.etherscan.io/address/${address}`;
+export function solanaExplorerAddressUrl(address: string, cluster = 'devnet'): string {
+  return `https://explorer.solana.com/address/${encodeURIComponent(address)}?cluster=${encodeURIComponent(cluster)}`;
 }
 
 export function polymarketMarketUrl(slug: string): string {

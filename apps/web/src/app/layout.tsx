@@ -109,7 +109,7 @@ const structuredData = {
       operatingSystem: 'Web',
       description: DEFAULT_DESCRIPTION,
       image: `${siteUrl}/og-image.png`,
-      browserRequirements: 'Requires JavaScript. Web3 wallet supported on Ethereum Sepolia.',
+      browserRequirements: 'Requires JavaScript. Phantom or Solflare wallet supported on Solana Devnet.',
     },
   ],
 };

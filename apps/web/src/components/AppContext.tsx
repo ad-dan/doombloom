@@ -4,11 +4,12 @@ import type {
   AgentLogRecord,
   PolymarketTopic,
   PositionRecord,
+  SolMarketRecord,
   ThesisRecord,
   TopicsFeedResponse,
-  WalletSummaryResponse,
 } from '@doomorbloom/shared';
 import { FALLBACK_TOPICS, TOP_TOPIC_BUTTON_COUNT } from '@doomorbloom/shared';
+import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import {
   createContext,
   useCallback,
@@ -19,36 +20,49 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useConnection, useSignMessage } from 'wagmi';
-import {
-  authenticateWithSiwe,
-  clearStoredSiweSession,
-  getStoredSiweSession,
-} from '@/lib/auth';
+import { fetchDevnetBalances } from '@/lib/solana';
 import {
   fetchDashboardSnapshot,
   subscribeToDashboardRealtime,
-  subscribeToWalletRealtime,
 } from '@/lib/supabase';
 
 export interface HealthPayload {
   ok: boolean;
-  blockNumber?: string;
-  bloxchainAccount?: string;
-  balances?: {
-    eth: string;
-    weth: string;
-    usdc: string;
-    marketSimReserveUsdc: string;
-  };
+  cluster?: string;
+  slot?: number | null;
+  pmAmmProgramId?: string | null;
+  usdcMint?: string | null;
+  wardenPubkey?: string | null;
+  wardenSolBalance?: number | null;
+  wardenUsdcBalance?: number | null;
+  activeDevnetMarketsCount?: number;
+}
+
+export interface FaucetNotice {
+  text: string;
+  txSig?: string | null;
+  isError?: boolean;
 }
 
 interface AppContextValue {
   adminMode: boolean;
   setAdminMode: (next: boolean) => void;
   toggleAdminMode: () => void;
+  walletAddress: string | null;
+  walletDialogOpen: boolean;
+  setWalletDialogOpen: (open: boolean) => void;
+  solBalance: number | null;
+  usdcBalance: number | null;
+  isLoadingBalances: boolean;
+  refreshBalances: () => Promise<void>;
+  isMintingFaucet: boolean;
+  faucetNotice: FaucetNotice | null;
+  clearFaucetNotice: () => void;
+  mintTestUsdc: () => Promise<void>;
   theses: ThesisRecord[];
   positions: PositionRecord[];
+  markets: SolMarketRecord[];
+  marketsByKey: Map<string, SolMarketRecord>;
   logs: AgentLogRecord[];
   selectedThesisId: string | null;
   setSelectedThesisId: (id: string | null) => void;
@@ -63,14 +77,6 @@ interface AppContextValue {
   isLoadingTopics: boolean;
   isRefreshingTopics: boolean;
   topicsError: string | null;
-  walletSummary: WalletSummaryResponse | null;
-  isLoadingWallet: boolean;
-  walletError: string | null;
-  siweToken: string | null;
-  isSigningIn: boolean;
-  ensureSiweSession: () => Promise<string>;
-  signOutSiwe: () => void;
-  refreshWallet: () => Promise<void>;
   refreshSnapshot: () => Promise<void>;
   refreshHealth: () => Promise<void>;
   refreshTopics: (force?: boolean) => Promise<void>;
@@ -81,19 +87,27 @@ const ADMIN_STORAGE_KEY = 'doomorbloom_admin_mode';
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
-  const { address, isConnected, status } = useConnection();
-  const { mutateAsync: signMessageAsync } = useSignMessage();
-  const siweInFlightRef = useRef<{ address: string; promise: Promise<string> } | null>(null);
-  const autoPromptedAddressesRef = useRef<Set<string>>(new Set());
-  const addressRef = useRef<string | undefined>(address);
-  addressRef.current = address;
-  const isConnectedRef = useRef(isConnected);
-  isConnectedRef.current = isConnected;
-  const walletLoadedRef = useRef(false);
+  const { connection } = useConnection();
+  const { publicKey } = useWallet();
+
+  const walletAddress = useMemo(
+    () => (publicKey ? publicKey.toBase58() : null),
+    [publicKey],
+  );
+  const walletRef = useRef<string | null>(walletAddress);
+  walletRef.current = walletAddress;
+
+  const [walletDialogOpen, setWalletDialogOpen] = useState(false);
+  const [solBalance, setSolBalance] = useState<number | null>(null);
+  const [usdcBalance, setUsdcBalance] = useState<number | null>(null);
+  const [isLoadingBalances, setIsLoadingBalances] = useState(false);
+  const [isMintingFaucet, setIsMintingFaucet] = useState(false);
+  const [faucetNotice, setFaucetNotice] = useState<FaucetNotice | null>(null);
 
   const [adminMode, setAdminModeState] = useState(false);
   const [theses, setTheses] = useState<ThesisRecord[]>([]);
   const [positions, setPositions] = useState<PositionRecord[]>([]);
+  const [markets, setMarkets] = useState<SolMarketRecord[]>([]);
   const [logs, setLogs] = useState<AgentLogRecord[]>([]);
   const [selectedThesisId, setSelectedThesisId] = useState<string | null>(null);
   const [realtimeStatus, setRealtimeStatus] = useState<string>('CONNECTING');
@@ -104,12 +118,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [isLoadingTopics, setIsLoadingTopics] = useState(true);
   const [isRefreshingTopics, setIsRefreshingTopics] = useState(false);
   const [topicsError, setTopicsError] = useState<string | null>(null);
-
-  const [walletSummary, setWalletSummary] = useState<WalletSummaryResponse | null>(null);
-  const [isLoadingWallet, setIsLoadingWallet] = useState(false);
-  const [walletError, setWalletError] = useState<string | null>(null);
-  const [siweToken, setSiweToken] = useState<string | null>(null);
-  const [isSigningIn, setIsSigningIn] = useState(false);
 
   useEffect(() => {
     try {
@@ -144,154 +152,72 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setAdminMode(!adminMode);
   }, [adminMode, setAdminMode]);
 
-  const refreshWallet = useCallback(async () => {
-    if (!address || !isConnected) {
-      walletLoadedRef.current = false;
-      setWalletSummary(null);
-      setWalletError(null);
-      setIsLoadingWallet(false);
+  const refreshBalances = useCallback(async () => {
+    if (!publicKey) {
+      setSolBalance(null);
+      setUsdcBalance(null);
       return;
     }
-
-    if (!walletLoadedRef.current) {
-      setIsLoadingWallet(true);
-    }
+    setIsLoadingBalances(true);
     try {
-      const res = await fetch(`/api/backend/api/wallet/${address}`, { cache: 'no-store' });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(json?.error || `Failed to load wallet (HTTP ${res.status})`);
-      }
-      walletLoadedRef.current = true;
-      setWalletSummary(json as WalletSummaryResponse);
-      setWalletError(null);
-    } catch (err) {
-      setWalletError(err instanceof Error ? err.message : 'Failed to load wallet balance');
+      const bal = await fetchDevnetBalances(connection, publicKey);
+      setSolBalance(bal.sol);
+      setUsdcBalance(bal.usdc);
+    } catch {
+      // Keep previous balances on transient RPC failure
     } finally {
-      setIsLoadingWallet(false);
+      setIsLoadingBalances(false);
     }
-  }, [address, isConnected]);
+  }, [connection, publicKey]);
 
   useEffect(() => {
-    walletLoadedRef.current = false;
-    if (!isConnected || !address) {
-      setSiweToken(null);
-      setWalletSummary(null);
-      setWalletError(null);
+    void refreshBalances();
+  }, [refreshBalances]);
+
+  const clearFaucetNotice = useCallback(() => setFaucetNotice(null), []);
+
+  const mintTestUsdc = useCallback(async () => {
+    if (!walletAddress) {
+      setWalletDialogOpen(true);
       return;
     }
-
-    const existing = getStoredSiweSession(address);
-    setSiweToken(existing?.token ?? null);
-    void refreshWallet();
-
-    const unsubscribeWallet = subscribeToWalletRealtime(address, () => {
-      void refreshWallet();
-    });
-    return () => {
-      unsubscribeWallet();
-    };
-  }, [address, isConnected, refreshWallet]);
-
-  const hasPendingWalletTx = useMemo(() => {
-    if (!walletSummary) return false;
-    return (
-      walletSummary.lockedUsd > 0 ||
-      walletSummary.transactions.some(
-        (tx) => tx.status === 'pending' || tx.status === 'swapping' || tx.status === 'confirming',
-      )
-    );
-  }, [walletSummary]);
-
-  // Poll wallet summary while any deposit/bet/withdrawal is in flight
-  useEffect(() => {
-    if (!isConnected || !address || !hasPendingWalletTx) return;
-
-    const timer = setInterval(() => {
-      void refreshWallet();
-    }, 3_500);
-    return () => clearInterval(timer);
-  }, [address, hasPendingWalletTx, isConnected, refreshWallet]);
-
-  const ensureSiweSession = useCallback(async (): Promise<string> => {
-    if (!address || !isConnected) {
-      throw new Error('Connect your wallet first.');
-    }
-
-    const stored = getStoredSiweSession(address);
-    if (stored) {
-      setSiweToken(stored.token);
-      return stored.token;
-    }
-
-    const targetAddress = address;
-    const targetNormalized = targetAddress.toLowerCase();
-    if (siweInFlightRef.current?.address === targetNormalized) {
-      return siweInFlightRef.current.promise;
-    }
-
-    setIsSigningIn(true);
-    const promise = authenticateWithSiwe({
-      address: targetAddress,
-      signMessageAsync: ({ message }) =>
-        signMessageAsync({ account: targetAddress, message }),
-    })
-      .then((session) => {
-        if (
-          isConnectedRef.current &&
-          addressRef.current?.toLowerCase() === targetNormalized
-        ) {
-          setSiweToken(session.token);
-        }
-        return session.token;
-      })
-      .finally(() => {
-        if (siweInFlightRef.current?.promise === promise) {
-          siweInFlightRef.current = null;
-          setIsSigningIn(false);
-        }
+    setIsMintingFaucet(true);
+    setFaucetNotice(null);
+    try {
+      const res = await fetch('/api/backend/api/faucet', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ wallet: walletAddress }),
       });
-
-    siweInFlightRef.current = { address: targetNormalized, promise };
-    return promise;
-  }, [address, isConnected, signMessageAsync]);
-
-  useEffect(() => {
-    if (status === 'disconnected') {
-      autoPromptedAddressesRef.current.clear();
-      siweInFlightRef.current = null;
-      setIsSigningIn(false);
-      return;
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        amount?: number;
+        signature?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || `Faucet failed (HTTP ${res.status})`);
+      }
+      setFaucetNotice({
+        text: `Minted ${json.amount ?? 1000} Devnet Test USDC!`,
+        txSig: json.signature ?? null,
+      });
+      await refreshBalances();
+    } catch (err) {
+      setFaucetNotice({
+        text: err instanceof Error ? err.message : 'Faucet request failed.',
+        isError: true,
+      });
+    } finally {
+      setIsMintingFaucet(false);
     }
-
-    if (status !== 'connected' || !address) {
-      return;
-    }
-
-    const normalizedAddress = address.toLowerCase();
-    if (getStoredSiweSession(address)) {
-      autoPromptedAddressesRef.current.add(normalizedAddress);
-      return;
-    }
-
-    if (autoPromptedAddressesRef.current.has(normalizedAddress)) {
-      return;
-    }
-
-    autoPromptedAddressesRef.current.add(normalizedAddress);
-    void ensureSiweSession().catch(() => undefined);
-  }, [address, ensureSiweSession, status]);
-
-  const signOutSiwe = useCallback(() => {
-    clearStoredSiweSession(address);
-    setSiweToken(null);
-  }, [address]);
+  }, [refreshBalances, walletAddress]);
 
   const refreshSnapshot = useCallback(async () => {
     try {
-      const snap = await fetchDashboardSnapshot(addressRef.current);
+      const snap = await fetchDashboardSnapshot(walletRef.current ?? undefined);
       setTheses(snap.theses);
       setPositions(snap.positions);
+      setMarkets(snap.markets);
       setLogs(snap.logs);
       setSnapshotError(null);
       setSelectedThesisId((prev) => {
@@ -354,9 +280,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           return next;
         });
         setSelectedThesisId((prev) => prev ?? record.id);
-        if (record.status === 'active' || record.status === 'settled' || record.status === 'failed') {
-          void refreshWallet();
-        }
       },
       onPositionChange: (record) => {
         setPositions((prev) => {
@@ -366,9 +289,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           next[idx] = record;
           return next;
         });
-        if (record.status === 'WON') {
-          void refreshWallet();
-        }
+      },
+      onMarketChange: (record) => {
+        setMarkets((prev) => {
+          const idx = prev.findIndex((item) => item.id === record.id);
+          if (idx === -1) return [record, ...prev];
+          const next = [...prev];
+          next[idx] = record;
+          return next;
+        });
       },
       onAgentLogInsert: (record) => {
         setLogs((prev) => {
@@ -386,7 +315,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       unsubscribe();
       clearInterval(healthTimer);
     };
-  }, [refreshHealth, refreshTopics, refreshWallet]);
+  }, [refreshHealth, refreshTopics]);
 
   useEffect(() => {
     const checkRefreshIfStale = () => {
@@ -423,26 +352,19 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     return theses.find((t) => t.id === selectedThesisId) ?? theses[0];
   }, [selectedThesisId, theses]);
 
+  const marketsByKey = useMemo(() => {
+    const map = new Map<string, SolMarketRecord>();
+    for (const m of markets) {
+      if (m.market_pda) map.set(m.market_pda, m);
+      if (m.market_id_hex) map.set(m.market_id_hex, m);
+      if (m.external_condition_id) map.set(m.external_condition_id, m);
+    }
+    return map;
+  }, [markets]);
+
   useEffect(() => {
     void refreshSnapshot();
-  }, [address, refreshSnapshot]);
-
-  useEffect(() => {
-    const now = Date.now();
-    const hasInFlight = theses.some(
-      (t) =>
-        (t.status === 'queued' || t.status === 'analyzing' || t.status === 'swapping') &&
-        now - Date.parse(t.created_at) < 10 * 60_000,
-    );
-    if (!hasInFlight) {
-      return;
-    }
-
-    const timer = setInterval(() => {
-      void refreshSnapshot();
-    }, 3_500);
-    return () => clearInterval(timer);
-  }, [refreshSnapshot, theses]);
+  }, [walletAddress, refreshSnapshot]);
 
   const topics = useMemo(
     () => (topicsFeed?.topics.length ? topicsFeed.topics : [...FALLBACK_TOPICS]),
@@ -463,8 +385,21 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       adminMode,
       setAdminMode,
       toggleAdminMode,
+      walletAddress,
+      walletDialogOpen,
+      setWalletDialogOpen,
+      solBalance,
+      usdcBalance,
+      isLoadingBalances,
+      refreshBalances,
+      isMintingFaucet,
+      faucetNotice,
+      clearFaucetNotice,
+      mintTestUsdc,
       theses,
       positions,
+      markets,
+      marketsByKey,
       logs,
       selectedThesisId,
       setSelectedThesisId,
@@ -479,14 +414,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       isLoadingTopics,
       isRefreshingTopics,
       topicsError,
-      walletSummary,
-      isLoadingWallet,
-      walletError,
-      siweToken,
-      isSigningIn,
-      ensureSiweSession,
-      signOutSiwe,
-      refreshWallet,
       refreshSnapshot,
       refreshHealth,
       refreshTopics,
@@ -495,8 +422,20 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       adminMode,
       setAdminMode,
       toggleAdminMode,
+      walletAddress,
+      walletDialogOpen,
+      solBalance,
+      usdcBalance,
+      isLoadingBalances,
+      refreshBalances,
+      isMintingFaucet,
+      faucetNotice,
+      clearFaucetNotice,
+      mintTestUsdc,
       theses,
       positions,
+      markets,
+      marketsByKey,
       logs,
       selectedThesisId,
       activeThesis,
@@ -510,14 +449,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       isLoadingTopics,
       isRefreshingTopics,
       topicsError,
-      walletSummary,
-      isLoadingWallet,
-      walletError,
-      siweToken,
-      isSigningIn,
-      ensureSiweSession,
-      signOutSiwe,
-      refreshWallet,
       refreshSnapshot,
       refreshHealth,
       refreshTopics,

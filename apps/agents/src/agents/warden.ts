@@ -1,1535 +1,898 @@
-import { randomUUID } from 'node:crypto';
-import { ABIS, GUARD_CONTROLLER_OPERATION_TYPES, explainError } from '@bloxchain/sdk';
 import {
-  PROTOCOL_MIN_BET_USD,
-  SEPOLIA_ADDRESSES,
-  SUPPORTED_DEPOSIT_ASSETS,
-  doomBloomDepositGatewayAbi,
-  doomBloomMarketSimAbi,
-  findSupportedAssetByAddress,
-  findSupportedAssetBySymbol,
-  type AgentEventType,
-  type PositionRecord,
-  type ThesisRecord,
-  type ThesisStance,
-  type WalletAccountRecord,
-  type WalletSummaryResponse,
-  type WalletTransactionRecord,
+  MarketSourceType,
+  MarketStatus,
+  PositionRecord,
+  PositionSide,
+  SOLANA_ADDRESSES,
+  SOLANA_CLUSTER,
+  SOLANA_DEFAULT_DEVNET_RPC,
+  SolMarketRecord,
+  ThesisEntryMode,
+  ThesisLegBlueprint,
+  ThesisRecord,
+  ThesisStance,
+  TradeAction,
+  TradeLegQuoteSummary,
+  getPmAmmProgramId,
+  getTestUsdcMint,
 } from '@doomorbloom/shared';
+import { AddressLookupTableAccount, Keypair, PublicKey } from '@solana/web3.js';
 import {
-  decodeEventLog,
-  encodeFunctionData,
-  erc20Abi,
-  formatUnits,
-  getAddress,
-  keccak256,
-  parseAbiItem,
-  parseUnits,
-  toBytes,
-  toFunctionSelector,
-  type Address,
-  type Hex,
-  type PublicClient,
-  type TransactionReceipt,
-  type WalletClient,
-} from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
-import {
-  DOOMBLOOM_COMBINED_ERROR_ABI,
-  createGovernedAccountClients,
-  createSepoliaPublicClient,
-  createSepoliaWalletClient,
-  executeSignedMetaTxAsBroadcaster,
-  waitForSignerNonce,
-} from '../lib/bloxchain.js';
-import { fetchLiveMarketQuote } from '../lib/polymarket.js';
+  DevnetPmAmmMarket,
+  buildMissingFeeAtaInstructions,
+  createReadOnlyPmAmmClient,
+  createWardenPmAmmClient,
+  deterministicSlugHex,
+  ensureSharedAddressLookupTable,
+  fetchActiveDevnetMarkets,
+  fetchMarkets,
+  getSolanaConnection,
+  getWalletBalances,
+  loadWardenKeypair,
+  marketIdToHex,
+  marketState,
+  toDevnetPmAmmMarket,
+} from '../lib/pm-amm.js';
 import {
   appendAgentLog,
-  creditWalletBalance,
-  debitWalletWithdrawal,
-  ensureWalletAccount,
-  finalizeBetDebit,
+  getMarketByHexId,
   getOpenPositions,
   getPositionById,
   getPositionsByThesisId,
+  getSupabaseClient,
   getThesisById,
-  getThesisByOnchainId,
-  getThesisSwapTxHash,
-  getWalletTransactions,
-  getWalletTxByDepositId,
-  getWalletTxByHashAndType,
   insertPositions,
-  insertWalletTransaction,
-  lockWalletBalanceForBet,
-  markPositionSettled,
-  refundLockedBet,
-  syncWalletAvailableFromChain,
   updatePositionPrice,
+  updateSolMarketStatus,
   updateThesis,
-  updateWalletLimits,
-  updateWalletTransaction,
+  upsertSolMarket,
   upsertThesis,
 } from '../lib/supabase.js';
 import { TopicCatalogService, getTopicRefreshIntervalMs } from '../lib/topics.js';
-import { getUniswapSwapCalldata } from '../lib/uniswap.js';
-import { runCritic } from './critic.js';
-import { runScout } from './scout.js';
-import {
-  executeDepositSwapAndCredit,
-  executeTraderPipeline,
-  type MetaTxBroadcaster,
-} from './trader.js';
 
-const THESIS_DEPOSITED_EVENT = parseAbiItem(
-  'event ThesisDeposited(bytes32 indexed thesisId, address indexed user, string topic, bool isDoom, address indexed token, uint256 amount)',
-);
+const MARKET_CACHE_TTL_MS = 120_000;
+const POSITION_SYNC_INTERVAL_MS = 60_000;
+const DEFAULT_SEED_USDC = 10;
 
-const WALLET_DEPOSITED_EVENT = parseAbiItem(
-  'event WalletDeposited(bytes32 indexed depositId, address indexed user, address indexed token, uint256 amount)',
-);
-
-const WALLET_WITHDRAWN_EVENT = parseAbiItem(
-  'event WalletWithdrawn(address indexed user, address indexed recipient, uint256 amount)',
-);
-
-export interface DepositThesisPayload {
-  onchainThesisId: Hex;
-  userAddress: Address;
-  topic: string;
-  stance: ThesisStance;
-  depositToken: Address;
-  depositAmountRaw: bigint;
-  depositTxHash: Hex;
+function truncateMarketName64(question: string): string {
+  const clean = question.replace(/\s+/g, ' ').trim();
+  const buf = Buffer.from(clean, 'utf8');
+  if (buf.byteLength <= 64) return clean;
+  return buf.subarray(0, 61).toString('utf8').replace(/\uFFFD/g, '') + '...';
 }
 
-export interface WalletDepositPayload {
-  depositId: Hex;
-  userAddress: Address;
-  token: Address;
-  amountRaw: bigint;
-  depositTxHash: Hex;
-}
-
-export class ClosePositionError extends Error {
-  readonly status: 400 | 403 | 404 | 409;
-
-  constructor(message: string, status: 400 | 403 | 404 | 409 = 400) {
-    super(message);
-    this.name = 'ClosePositionError';
-    this.status = status;
-  }
-}
-
-export interface PlaceWalletBetInput {
-  userAddress: Address;
-  topic: string;
-  stance: ThesisStance;
-  amountUsd: number;
+export interface EnsuredPoolLeg {
+  blueprint: ThesisLegBlueprint;
+  marketRecord: SolMarketRecord;
+  marketAccount: NonNullable<Awaited<ReturnType<typeof fetchMarkets>>[number]>;
+  needsLiquiditySeed: boolean;
 }
 
 /**
  * Boomer (`warden`):
- * - Broadcasts `trader`'s signed meta-txs via Bloxchain `BROADCASTER_ROLE`
- * - Processes Wallet deposits (swapping non-USDC crypto to USDC & crediting `DoomBloomMarketSim`)
- * - Executes `$`-denominated wallet bets (`openPositionsFromBalance`) enforcing user min/max limits
- * - Watches on-chain deposit/withdrawal events on Sepolia
- * - Runs 60s mark-to-market ticker for visual P&L updates (auto-settlement disabled)
+ * Predict Devnet pm-AMM pool seeder, Devnet market index cache, ALT maintainer,
+ * tx verifier/indexer, and market settlement keeper.
  */
 export class WardenService {
-  readonly publicClient: PublicClient;
-  readonly wardenWallet: WalletClient;
-  readonly traderWallet: WalletClient;
-  readonly wardenAddress: Address;
-  readonly traderAddress: Address;
-  readonly bloxchainAccount: Address;
-  private readonly wardenPk: Hex;
-  private readonly traderPk: Hex;
-  private executionChain: Promise<void> = Promise.resolve();
-  private inFlightTheses = new Map<
-    string,
-    Promise<{
-      thesis: ThesisRecord;
-      positions: PositionRecord[];
-      alreadyProcessed: boolean;
-    }>
-  >();
-  private inFlightDeposits = new Map<string, Promise<WalletTransactionRecord>>();
-  private depositTimer: NodeJS.Timeout | null = null;
-  private tickerTimer: NodeJS.Timeout | null = null;
-  private topicTimer: NodeJS.Timeout | null = null;
-  private lastScannedBlock: bigint | null = null;
+  readonly rpcUrl: string;
+  readonly connection;
+  readonly readClient;
+  readonly wardenKeypair: Keypair | null;
+  readonly wardenClient;
   readonly topicCatalog = new TopicCatalogService();
 
+  private topicTimer: NodeJS.Timeout | null = null;
+  private positionSyncTimer: NodeJS.Timeout | null = null;
+  private cachedMarkets: DevnetPmAmmMarket[] = [];
+  private cachedMarketsAt = 0;
+  private marketsInFlight: Promise<DevnetPmAmmMarket[]> | null = null;
+  private altPubkey: PublicKey | null = null;
+
   constructor() {
-    const rpcUrl = process.env.SEPOLIA_RPC_URL?.trim();
-    const wardenPk = process.env.WARDEN_PRIVATE_KEY?.trim() as Hex | undefined;
-    const traderPk = process.env.TRADER_PRIVATE_KEY?.trim() as Hex | undefined;
-    const bloxAddr =
-      process.env.BLOXCHAIN_ACCOUNT_ADDRESS?.trim() ||
-      SEPOLIA_ADDRESSES.contracts.bloxchainAccount;
+    this.rpcUrl = process.env.SOLANA_RPC_URL?.trim() || SOLANA_DEFAULT_DEVNET_RPC;
+    this.connection = getSolanaConnection();
+    this.readClient = createReadOnlyPmAmmClient(this.connection);
+    this.wardenKeypair = loadWardenKeypair();
+    this.wardenClient = this.wardenKeypair
+      ? createWardenPmAmmClient(this.wardenKeypair, this.connection)
+      : null;
 
-    if (!rpcUrl) throw new Error('Missing SEPOLIA_RPC_URL');
-    if (!wardenPk) throw new Error('Missing WARDEN_PRIVATE_KEY');
-    if (!traderPk) throw new Error('Missing TRADER_PRIVATE_KEY');
-    if (!bloxAddr) throw new Error('Missing BLOXCHAIN_ACCOUNT_ADDRESS');
-
-    this.wardenPk = wardenPk;
-    this.traderPk = traderPk;
-    this.publicClient = createSepoliaPublicClient(rpcUrl);
-    this.wardenWallet = createSepoliaWalletClient(rpcUrl, wardenPk);
-    this.traderWallet = createSepoliaWalletClient(rpcUrl, traderPk);
-    this.wardenAddress = privateKeyToAccount(wardenPk).address;
-    this.traderAddress = privateKeyToAccount(traderPk).address;
-    this.bloxchainAccount = getAddress(bloxAddr);
-  }
-
-  private withExecutionLock<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.executionChain.then(fn, fn);
-    this.executionChain = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    return next;
-  }
-
-  private createBroadcaster(thesisId: string | null = null): MetaTxBroadcaster {
-    const { guardController } = createGovernedAccountClients({
-      publicClient: this.publicClient,
-      walletClient: this.wardenWallet,
-      accountAddress: this.bloxchainAccount,
-      readAs: this.traderAddress,
-    });
-
-    return async ({ eventType, message, signedMetaTx, metadata }) => {
-      const prevNonce = await guardController.getSignerNonce(
-        this.traderAddress,
-        this.traderAddress,
-      );
-      const { txHash, receipt } = await executeSignedMetaTxAsBroadcaster(
-        guardController,
-        signedMetaTx,
-        this.wardenAddress,
-      );
-      await waitForSignerNonce(
-        guardController,
-        this.traderAddress,
-        prevNonce + 1n,
-        this.traderAddress,
-      );
-      await appendAgentLog({
-        thesisId,
-        agentRole: 'warden',
-        eventType,
-        message,
-        txHash,
-        metadata: {
-          ...metadata,
-          signer: this.traderAddress,
-          broadcaster: this.wardenAddress,
-        },
-      });
-      return { txHash, receipt };
-    };
-  }
-
-  /**
-   * Returns complete Wallet tab state (DB account + on-chain MarketSim balance + ledger).
-   */
-  async getWalletSummary(userAddressRaw: string): Promise<WalletSummaryResponse> {
-    const userAddress = getAddress(userAddressRaw);
-    const marketSimAddress = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim);
-
-    const [onchainBalanceRaw, initialAccount, transactions] = await Promise.all([
-      this.publicClient.readContract({
-        address: marketSimAddress,
-        abi: doomBloomMarketSimAbi,
-        functionName: 'userBalanceOf',
-        args: [userAddress],
-      }) as Promise<bigint>,
-      ensureWalletAccount(userAddress),
-      getWalletTransactions(userAddress, 40),
-    ]);
-
-    const hasPendingDepositOrWithdrawal = transactions.some(
-      (tx) =>
-        (tx.type === 'deposit' || tx.type === 'withdrawal') &&
-        (tx.status === 'pending' || tx.status === 'swapping' || tx.status === 'confirming'),
-    );
-
-    const account: WalletAccountRecord =
-      !hasPendingDepositOrWithdrawal &&
-      initialAccount.available_usdc_raw + initialAccount.locked_usdc_raw !== Number(onchainBalanceRaw)
-        ? await syncWalletAvailableFromChain({ userAddress, onchainBalanceRaw: onchainBalanceRaw })
-        : initialAccount;
-
-    const availableUsd = account.available_usdc_raw / 1_000_000;
-    const lockedUsd = account.locked_usdc_raw / 1_000_000;
-    const onchainUsd = Number(formatUnits(onchainBalanceRaw, 6));
-    const withdrawableUsd = Math.max(0, Math.min(availableUsd, onchainUsd));
-
-    return {
-      account,
-      onchainBalanceUsdcRaw: onchainBalanceRaw.toString(),
-      availableUsd,
-      lockedUsd,
-      withdrawableUsd,
-      protocolMinBetUsd: PROTOCOL_MIN_BET_USD,
-      supportedAssets: [...SUPPORTED_DEPOSIT_ASSETS],
-      transactions,
-    };
-  }
-
-  /**
-   * Updates a user's preferred min/max bet size in USD.
-   */
-  async setUserBetLimits(params: {
-    userAddress: Address;
-    minBetUsd: number | null;
-    maxBetUsd: number | null;
-  }): Promise<WalletAccountRecord> {
-    const min = params.minBetUsd;
-    const max = params.maxBetUsd;
-
-    if (min !== null) {
-      if (!Number.isFinite(min) || min < PROTOCOL_MIN_BET_USD) {
-        throw new Error(`Minimum bet must be at least $${PROTOCOL_MIN_BET_USD.toFixed(2)}`);
-      }
-    }
-    if (max !== null) {
-      if (!Number.isFinite(max) || max < PROTOCOL_MIN_BET_USD) {
-        throw new Error(`Maximum bet must be at least $${PROTOCOL_MIN_BET_USD.toFixed(2)}`);
-      }
-    }
-    if (min !== null && max !== null && max < min) {
-      throw new Error('Maximum bet size cannot be less than minimum bet size');
-    }
-
-    return updateWalletLimits({
-      userAddress: params.userAddress,
-      minBetUsd: min,
-      maxBetUsd: max,
-    });
-  }
-
-  /**
-   * Quotes how much USD/USDC a deposit token amount will credit via Uniswap.
-   */
-  async quoteDepositInUsd(symbol: string, amountInput: string): Promise<{
-    symbol: string;
-    estimatedUsd: number;
-    estimatedUsdcRaw: string;
-    source: 'direct' | 'uniswap';
-  }> {
-    const asset = findSupportedAssetBySymbol(symbol);
-    if (!asset) {
-      throw new Error(`Unsupported cryptocurrency: ${symbol}`);
-    }
-    const raw = parseUnits(amountInput.trim(), asset.decimals);
-    if (raw <= 0n) {
-      throw new Error('Amount must be greater than zero');
-    }
-
-    if (!asset.swapToUsdc) {
-      return {
-        symbol: asset.symbol,
-        estimatedUsd: Number(formatUnits(raw, 6)),
-        estimatedUsdcRaw: raw.toString(),
-        source: 'direct',
-      };
-    }
-
-    const uniswapKey = process.env.UNISWAP_API_KEY?.trim();
-    if (!uniswapKey) {
-      throw new Error('Missing UNISWAP_API_KEY for deposit conversion quote');
-    }
-
-    const quote = await getUniswapSwapCalldata({
-      apiKey: uniswapKey,
-      tokenIn: asset.address,
-      tokenOut: getAddress(SEPOLIA_ADDRESSES.tokens.usdc),
-      amountRaw: raw,
-      swapper: this.bloxchainAccount,
-      slippageTolerance: 5,
-    });
-
-    return {
-      symbol: asset.symbol,
-      estimatedUsd: Number(formatUnits(quote.expectedOutRaw, 6)),
-      estimatedUsdcRaw: quote.expectedOutRaw.toString(),
-      source: 'uniswap',
-    };
-  }
-
-  /**
-   * Verifies a Sepolia `WalletDeposited` tx hash from `DoomBloomDepositGateway`.
-   */
-  async decodeWalletDepositTx(depositTxHash: Hex): Promise<WalletDepositPayload> {
-    const receipt = await this.publicClient.waitForTransactionReceipt({ hash: depositTxHash });
-    if (receipt.status !== 'success') {
-      throw new Error(`Deposit transaction reverted on Sepolia: ${depositTxHash}`);
-    }
-
-    const gatewayAddr = getAddress(SEPOLIA_ADDRESSES.contracts.depositGateway).toLowerCase();
-    for (const log of receipt.logs) {
-      if (log.address.toLowerCase() !== gatewayAddr) continue;
+    const configuredAlt = process.env.WARDEN_ALT_ADDRESS?.trim();
+    if (configuredAlt) {
       try {
-        const parsed = decodeEventLog({
-          abi: doomBloomDepositGatewayAbi,
-          data: log.data,
-          topics: log.topics,
-        });
-        if (parsed.eventName === 'WalletDeposited') {
-          return {
-            depositId: parsed.args.depositId,
-            userAddress: getAddress(parsed.args.user),
-            token: getAddress(parsed.args.token),
-            amountRaw: parsed.args.amount,
-            depositTxHash,
-          };
-        }
+        this.altPubkey = new PublicKey(configuredAlt);
       } catch {
-        // ignore unrelated logs
+        this.altPubkey = null;
       }
     }
-
-    throw new Error(`No WalletDeposited event found in tx ${depositTxHash}`);
   }
 
-  /**
-   * Idempotently swaps (if non-USDC) and credits a `WalletDeposited` deposit into `DoomBloomMarketSim`.
-   */
-  async processWalletDeposit(payload: WalletDepositPayload): Promise<WalletTransactionRecord> {
-    const normalizedDepositId = payload.depositId.toLowerCase();
-    const existing = await getWalletTxByDepositId(normalizedDepositId);
-    if (existing && existing.status === 'completed') {
-      return existing;
-    }
-
-    const inFlight = this.inFlightDeposits.get(normalizedDepositId);
-    if (inFlight) {
-      return inFlight;
-    }
-
-    const promise = this.runWalletDepositPipeline(normalizedDepositId, payload, existing);
-    this.inFlightDeposits.set(normalizedDepositId, promise);
-
-    try {
-      return await promise;
-    } finally {
-      this.inFlightDeposits.delete(normalizedDepositId);
-    }
+  getWardenPubkey(): string {
+    return this.wardenKeypair?.publicKey.toBase58() || SOLANA_ADDRESSES.actors.warden;
   }
 
-  private async runWalletDepositPipeline(
-    normalizedDepositId: string,
-    payload: WalletDepositPayload,
-    existingRow: WalletTransactionRecord | null,
-  ): Promise<WalletTransactionRecord> {
-    const usdcAddress = getAddress(SEPOLIA_ADDRESSES.tokens.usdc);
-    const asset = findSupportedAssetByAddress(payload.token);
-    const tokenSymbol =
-      asset?.symbol ??
-      (payload.token.toLowerCase() === SEPOLIA_ADDRESSES.tokens.weth.toLowerCase()
-        ? 'WETH'
-        : payload.token.toLowerCase() === usdcAddress.toLowerCase()
-          ? 'USDC'
-          : 'TOKEN');
-    const tokenDecimals = asset?.decimals ?? (tokenSymbol === 'USDC' ? 6 : 18);
-    const isUsdc = payload.token.toLowerCase() === usdcAddress.toLowerCase();
-
-    const txRecord =
-      existingRow ??
-      (await insertWalletTransaction({
-        user_address: payload.userAddress,
-        type: 'deposit',
-        token_address: payload.token,
-        token_symbol: tokenSymbol,
-        token_amount_raw: payload.amountRaw.toString(),
-        usdc_amount_raw: isUsdc ? Number(payload.amountRaw) : 0,
-        usd_amount: isUsdc ? Number(formatUnits(payload.amountRaw, 6)) : 0,
-        onchain_deposit_id: normalizedDepositId,
-        tx_hash: payload.depositTxHash,
-        status: isUsdc ? 'confirming' : 'swapping',
-      }));
-
-    try {
-      const execResult = await this.withExecutionLock(() =>
-        executeDepositSwapAndCredit({
-          publicClient: this.publicClient,
-          bloxchainAccount: this.bloxchainAccount,
-          depositId: payload.depositId,
-          userAddress: payload.userAddress,
-          depositToken: payload.token,
-          depositAmountRaw: payload.amountRaw,
-          tokenSymbol,
-          tokenDecimals,
-          broadcastMetaTx: this.createBroadcaster(null),
-        }),
-      );
-
-      await creditWalletBalance({
-        userAddress: payload.userAddress,
-        amountRaw: execResult.usdcCreditedRaw,
-      });
-
-      const creditedUsd = Number(formatUnits(execResult.usdcCreditedRaw, 6));
-      return updateWalletTransaction(txRecord.id, {
-        usdc_amount_raw: Number(execResult.usdcCreditedRaw),
-        usd_amount: creditedUsd,
-        swap_tx_hash: execResult.swapTxHash?.toLowerCase() ?? null,
-        credit_tx_hash: execResult.creditTxHash.toLowerCase(),
-        status: 'completed',
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      await updateWalletTransaction(txRecord.id, {
-        status: 'failed',
-        metadata: { error: msg },
-      }).catch(() => undefined);
-      await appendAgentLog({
-        thesisId: null,
-        agentRole: 'warden',
-        eventType: 'bloxchain_rejected',
-        message: `Wallet deposit credit failed: ${msg}`,
-        txHash: payload.depositTxHash,
-      });
-      throw err;
-    }
+  async getWardenBalances(): Promise<{ sol: number; usdc: number; usdcRaw: bigint }> {
+    const pubkey = new PublicKey(this.getWardenPubkey());
+    return getWalletBalances(this.connection, pubkey, this.readClient.collateralMint);
   }
 
-  /**
-   * Verifies and records a user's direct `DoomBloomMarketSim.withdraw` tx.
-   */
-  async recordWithdrawalTx(
-    expectedUserAddress: Address,
-    withdrawTxHash: Hex,
-  ): Promise<WalletTransactionRecord> {
-    const existing = await getWalletTxByHashAndType(withdrawTxHash, 'withdrawal');
-    if (existing && existing.status === 'completed') {
-      return existing;
-    }
-
-    const receipt = await this.publicClient.waitForTransactionReceipt({ hash: withdrawTxHash });
-    if (receipt.status !== 'success') {
-      throw new Error(`Withdrawal transaction reverted on Sepolia: ${withdrawTxHash}`);
-    }
-
-    const marketSimAddr = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim).toLowerCase();
-    for (const log of receipt.logs) {
-      if (log.address.toLowerCase() !== marketSimAddr) continue;
-      try {
-        const parsed = decodeEventLog({
-          abi: doomBloomMarketSimAbi,
-          data: log.data,
-          topics: log.topics,
-        });
-        if (parsed.eventName === 'WalletWithdrawn') {
-          const eventUser = getAddress(parsed.args.user);
-          if (eventUser.toLowerCase() !== getAddress(expectedUserAddress).toLowerCase()) {
-            throw new Error('Withdrawal transaction belongs to a different wallet');
-          }
-          return this.processWalletWithdrawalEvent({
-            userAddress: eventUser,
-            amountRaw: parsed.args.amount,
-            txHash: withdrawTxHash,
-          });
-        }
-      } catch (err) {
-        if (err instanceof Error && err.message.includes('different wallet')) throw err;
-      }
-    }
-
-    throw new Error(`No WalletWithdrawn event found in tx ${withdrawTxHash}`);
-  }
-
-  async processWalletWithdrawalEvent(params: {
-    userAddress: Address;
-    amountRaw: bigint;
-    txHash: Hex;
-  }): Promise<WalletTransactionRecord> {
-    const existing = await getWalletTxByHashAndType(params.txHash, 'withdrawal');
-    if (existing && existing.status === 'completed') {
-      return existing;
-    }
-
-    await debitWalletWithdrawal({
-      userAddress: params.userAddress,
-      amountRaw: params.amountRaw,
-    });
-
-    const usdAmount = Number(formatUnits(params.amountRaw, 6));
-    const txRow = await insertWalletTransaction({
-      user_address: params.userAddress,
-      type: 'withdrawal',
-      token_address: getAddress(SEPOLIA_ADDRESSES.tokens.usdc),
-      token_symbol: 'USDC',
-      token_amount_raw: params.amountRaw.toString(),
-      usdc_amount_raw: Number(params.amountRaw),
-      usd_amount: usdAmount,
-      tx_hash: params.txHash,
-      status: 'completed',
-    });
-
-    await appendAgentLog({
-      thesisId: null,
-      agentRole: 'warden',
-      eventType: 'wallet_withdrawal',
-      message: `${params.userAddress.slice(0, 8)}… withdrew $${usdAmount.toFixed(2)} USDC from Wallet.`,
-      txHash: params.txHash,
-      metadata: {
-        userAddress: params.userAddress,
-        amountUsdc: usdAmount,
-      },
-    });
-
-    return txRow;
-  }
-
-  /**
-   * Reserves wallet balance & kicks off a `$`-denominated bet (`scout` -> `critic` -> `openPositionsFromBalance`).
-   * Refunds locked funds automatically if validation, critic, or on-chain execution fails.
-   */
-  async prepareWalletBet(input: PlaceWalletBetInput): Promise<{
-    thesis: ThesisRecord;
-    stakeUsdcRaw: bigint;
-    betDebitTxId: string;
+  async getDevnetHealth(): Promise<{
+    cluster: string;
+    rpcUrl: string;
+    slot: number | null;
+    pmAmmProgramId: string;
+    usdcMint: string;
+    wardenPubkey: string;
+    wardenSolBalance: number | null;
+    wardenUsdcBalance: number | null;
+    activeDevnetMarketsCount: number;
+    altAddress: string | null;
   }> {
-    if (!Number.isFinite(input.amountUsd) || input.amountUsd <= 0) {
-      throw new Error('Enter a dollar amount greater than $0.');
-    }
-
-    const stakeUsdcRaw = BigInt(Math.round(input.amountUsd * 1_000_000));
-    if (stakeUsdcRaw <= 0n) {
-      throw new Error('Bet amount too small.');
-    }
-
-    const userAddress = getAddress(input.userAddress);
-    const marketSimAddress = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim);
-
-    await lockWalletBalanceForBet({
-      userAddress,
-      amountRaw: stakeUsdcRaw,
-      protocolMinUsd: PROTOCOL_MIN_BET_USD,
-    });
+    let slot: number | null = null;
+    let wardenSolBalance: number | null = null;
+    let wardenUsdcBalance: number | null = null;
 
     try {
-      const onchainBal = (await this.publicClient.readContract({
-        address: marketSimAddress,
-        abi: doomBloomMarketSimAbi,
-        functionName: 'userBalanceOf',
-        args: [userAddress],
-      })) as bigint;
+      const [s, bal] = await Promise.all([
+        this.connection.getSlot('confirmed'),
+        this.getWardenBalances(),
+      ]);
+      slot = s;
+      wardenSolBalance = Number(bal.sol.toFixed(4));
+      wardenUsdcBalance = Number(bal.usdc.toFixed(2));
+    } catch {
+      // Keep nullable health values on transient RPC error
+    }
 
-      if (onchainBal < stakeUsdcRaw) {
+    return {
+      cluster: SOLANA_CLUSTER,
+      rpcUrl: this.rpcUrl,
+      slot,
+      pmAmmProgramId: getPmAmmProgramId(),
+      usdcMint: getTestUsdcMint(),
+      wardenPubkey: this.getWardenPubkey(),
+      wardenSolBalance,
+      wardenUsdcBalance,
+      activeDevnetMarketsCount: this.cachedMarkets.length,
+      altAddress: this.altPubkey?.toBase58() ?? null,
+    };
+  }
+
+  async getActiveDevnetMarkets(forceRefresh = false): Promise<DevnetPmAmmMarket[]> {
+    const fresh = Date.now() - this.cachedMarketsAt < MARKET_CACHE_TTL_MS;
+    if (!forceRefresh && fresh && this.cachedMarkets.length > 0) {
+      return this.cachedMarkets;
+    }
+    if (this.marketsInFlight) {
+      return this.marketsInFlight;
+    }
+
+    this.marketsInFlight = (async () => {
+      try {
+        const list = await fetchActiveDevnetMarkets(this.readClient, {
+          minLiquidityUsdc: 2,
+          minSecondsLeft: 300,
+        });
+        this.cachedMarkets = list;
+        this.cachedMarketsAt = Date.now();
+        return list;
+      } finally {
+        this.marketsInFlight = null;
+      }
+    })();
+
+    return this.marketsInFlight;
+  }
+
+  async getLookupTableForMarkets(marketPdas: PublicKey[]): Promise<AddressLookupTableAccount | null> {
+    if (!this.wardenKeypair || marketPdas.length === 0) return null;
+    try {
+      const addresses: PublicKey[] = [];
+      const fetched = await fetchMarkets(this.readClient, marketPdas);
+      marketPdas.forEach((pda, idx) => {
+        const acct = fetched[idx];
+        addresses.push(
+          pda,
+          this.readClient.yesMint(pda),
+          this.readClient.noMint(pda),
+          this.readClient.marketVault(pda),
+        );
+        if (acct) {
+          addresses.push(acct.authority);
+        }
+      });
+      const alt = await ensureSharedAddressLookupTable({
+        connection: this.connection,
+        wardenKeypair: this.wardenKeypair,
+        existingAltPubkey: this.altPubkey,
+        addresses,
+      });
+      if (alt) {
+        this.altPubkey = alt.key;
+      }
+      return alt;
+    } catch (err) {
+      console.warn('Boomer ALT maintenance warning (falling back without ALT):', err);
+      return null;
+    }
+  }
+
+  /**
+   * Resolves every thesis leg to a live on-chain Predict pm-AMM market (reusing existing Devnet markets
+   * or lazily creating new CUSTOM markets via Boomer's keypair), persisting rows in `sol_markets`.
+   */
+  async ensurePoolsForLegs(params: {
+    legs: ThesisLegBlueprint[];
+    thesisId?: string | null;
+  }): Promise<EnsuredPoolLeg[]> {
+    const results: EnsuredPoolLeg[] = [];
+    const activeDevnet = await this.getActiveDevnetMarkets().catch(() => [] as DevnetPmAmmMarket[]);
+    const devnetByPda = new Map(activeDevnet.map((m) => [m.marketPda, m]));
+
+    let wardenBal: { sol: number; usdc: number } | null = null;
+    const ensureWardenBal = async () => {
+      if (!wardenBal) wardenBal = await this.getWardenBalances();
+      return wardenBal;
+    };
+
+    for (const leg of params.legs) {
+      let candidatePda = leg.marketPda?.trim() || null;
+
+      // Also check if conditionId itself is already a base58 Predict market PDA
+      if (!candidatePda && leg.conditionId && !leg.conditionId.startsWith('0x') && !leg.conditionId.startsWith('custom:')) {
+        try {
+          new PublicKey(leg.conditionId);
+          candidatePda = leg.conditionId;
+        } catch {
+          candidatePda = null;
+        }
+      }
+
+      // Check existing DB cache by condition_id or market_id_hex
+      let dbRow: SolMarketRecord | null = null;
+      if (leg.marketIdHex) {
+        dbRow = await getMarketByHexId(leg.marketIdHex);
+      }
+      if (!dbRow && leg.conditionId) {
+        const sb = getSupabaseClient();
+        const { data } = await sb
+          .from('sol_markets')
+          .select('*')
+          .eq('external_condition_id', leg.conditionId)
+          .eq('status', 'OPEN')
+          .maybeSingle();
+        if (data) dbRow = data as SolMarketRecord;
+      }
+      if (!candidatePda && dbRow?.market_pda) {
+        candidatePda = dbRow.market_pda;
+      }
+
+      // Fetch live on-chain MarketAccount if we have a PDA
+      if (candidatePda) {
+        const pda = new PublicKey(candidatePda);
+        const liveAccount =
+          devnetByPda.get(candidatePda)?.account ?? (await this.readClient.fetchMarket(pda));
+        if (liveAccount) {
+          const decoded = toDevnetPmAmmMarket(this.readClient, pda, liveAccount);
+          if (!decoded.resolved && decoded.secondsLeft >= 60) {
+            const upserted = await upsertSolMarket({
+              market_id_hex: decoded.marketIdHex,
+              onchain_market_id: decoded.onchainMarketId,
+              market_pda: decoded.marketPda,
+              vault_pda: decoded.vaultPda,
+              yes_mint: decoded.yesMint,
+              no_mint: decoded.noMint,
+              source_type: (leg.sourceType ?? dbRow?.source_type ?? 'MIRRORED') as MarketSourceType,
+              external_condition_id: leg.conditionId || decoded.marketPda,
+              question: decoded.question || leg.question,
+              yes_price: decoded.yesPrice,
+              reserve_yes: decoded.reserveYes,
+              reserve_no: decoded.reserveNo,
+              liquidity_l0: decoded.lZero,
+              expiry_ts: decoded.expiryIso,
+              pyth_feed_id: leg.pythFeedId ?? dbRow?.pyth_feed_id ?? null,
+              target_price: leg.targetPrice ?? dbRow?.target_price ?? null,
+              status: 'OPEN',
+              init_tx_sig: dbRow?.init_tx_sig ?? null,
+            });
+
+            results.push({
+              blueprint: {
+                ...leg,
+                sourceType: upserted.source_type,
+                marketIdHex: upserted.market_id_hex,
+                onchainMarketId: upserted.onchain_market_id ?? decoded.onchainMarketId,
+                marketPda: decoded.marketPda,
+                yesMint: decoded.yesMint,
+                noMint: decoded.noMint,
+                creatorAuthority: decoded.creatorAuthority,
+                entryPrice: leg.side === 'YES' ? decoded.yesPrice : decoded.noPrice,
+                expiryTs: decoded.expiryIso,
+              },
+              marketRecord: upserted,
+              marketAccount: liveAccount,
+              needsLiquiditySeed: decoded.lZero <= 0,
+            });
+            continue;
+          }
+        }
+      }
+
+      // Otherwise, lazily create a new CUSTOM Predict pm-AMM market on Devnet
+      if (!this.wardenClient) {
         throw new Error(
-          `On-chain wallet balance ($${formatUnits(onchainBal, 6)}) is below $${formatUnits(stakeUsdcRaw, 6)}. Wait for pending deposits to settle.`,
+          `Cannot lazily create custom market "${leg.question}": WARDEN_KEYPAIR is not configured on the backend.`,
         );
       }
 
-      const amountUsd = Number(formatUnits(stakeUsdcRaw, 6));
-      const onchainThesisId = keccak256(
-        toBytes(
-          `${userAddress.toLowerCase()}:${Date.now()}:${randomUUID()}:${input.topic}:${input.stance}`,
-        ),
-      );
-
-      const thesis = await upsertThesis({
-        onchain_thesis_id: onchainThesisId,
-        user_address: userAddress,
-        topic: input.topic.trim(),
-        stance: input.stance,
-        deposit_token: SEPOLIA_ADDRESSES.tokens.usdc,
-        deposit_amount_raw: stakeUsdcRaw.toString(),
-        deposit_tx_hash: null,
-        amount_usd: amountUsd,
-        stake_usdc_raw: stakeUsdcRaw.toString(),
-        funding_source: 'wallet_balance',
-        status: 'analyzing',
-      });
-
-      const debitTx = await insertWalletTransaction({
-        user_address: userAddress,
-        type: 'bet_debit',
-        token_address: getAddress(SEPOLIA_ADDRESSES.tokens.usdc),
-        token_symbol: 'USDC',
-        token_amount_raw: stakeUsdcRaw.toString(),
-        usdc_amount_raw: Number(stakeUsdcRaw),
-        usd_amount: amountUsd,
-        reference_id: thesis.id,
-        status: 'pending',
-        metadata: { topic: input.topic.trim(), stance: input.stance },
-      });
-
-      return {
-        thesis,
-        stakeUsdcRaw,
-        betDebitTxId: debitTx.id,
-      };
-    } catch (err) {
-      await refundLockedBet({ userAddress, amountRaw: stakeUsdcRaw }).catch(() => undefined);
-      throw err;
-    }
-  }
-
-  async executePreparedWalletBet(params: {
-    thesis: ThesisRecord;
-    stakeUsdcRaw: bigint;
-    betDebitTxId: string;
-  }): Promise<{
-    thesis: ThesisRecord;
-    positions: PositionRecord[];
-  }> {
-    const { thesis, stakeUsdcRaw, betDebitTxId } = params;
-    const userAddress = getAddress(thesis.user_address);
-
-    try {
-      const scoutResult = await runScout({
-        thesisId: thesis.id,
-        topic: thesis.topic,
-        stance: thesis.stance,
-      });
-
-      const criticResult = await runCritic({
-        thesisId: thesis.id,
-        topic: thesis.topic,
-        stance: thesis.stance,
-        candidatePicks: scoutResult.picks,
-        markets: scoutResult.markets,
-      });
-
-      if (criticResult.verdict === 'REJECTED' || criticResult.approvedPicks.length === 0) {
-        throw new Error(`Doomer (critic) rejected all candidate markets: ${criticResult.summary}`);
+      const bal = await ensureWardenBal();
+      if (bal.sol < 0.06) {
+        throw new Error(
+          `Warden (${this.getWardenPubkey()}) needs at least 0.06 Devnet SOL to initialize "${leg.question}".`,
+        );
       }
 
-      await updateThesis(thesis.id, { status: 'swapping' });
+      const durationSecs = leg.expiryTs
+        ? Math.max(600, Math.floor((new Date(leg.expiryTs).getTime() - Date.now()) / 1000))
+        : 7 * 24 * 3600;
+      const clampedEntry = Math.max(0.05, Math.min(0.95, leg.entryPrice || 0.5));
+      const initialYesProb = leg.side === 'YES' ? clampedEntry : 1 - clampedEntry;
+      const initialPriceBps = Math.max(500, Math.min(9500, Math.round(initialYesProb * 10_000)));
 
-      const execResult = await this.withExecutionLock(() =>
-        executeTraderPipeline({
-          publicClient: this.publicClient,
-          bloxchainAccount: this.bloxchainAccount,
-          thesisDbId: thesis.id,
-          onchainThesisId: thesis.onchain_thesis_id as Hex,
-          userAddress,
-          fundingSource: 'wallet_balance',
-          depositAmountRaw: stakeUsdcRaw,
-          approvedPicks: criticResult.approvedPicks,
-          broadcastMetaTx: this.createBroadcaster(thesis.id),
-        }),
-      );
-
-      const insertedPositions = await insertPositions(
-        execResult.openedPositions.map((op) => ({
-          thesis_id: thesis.id,
-          onchain_position_id: op.onchainPositionId || null,
-          condition_id: op.pick.conditionId,
-          market_slug: op.pick.marketSlug,
-          question: op.pick.question,
-          side: op.pick.side,
-          entry_price: op.entryPriceBps / 10_000,
-          current_price: op.entryPriceBps / 10_000,
-          collateral_usdc: op.collateralUsdc,
-          shares: op.shares,
-          rationale: op.pick.rationale,
-          status: 'OPEN',
-        })),
-      );
-
-      await finalizeBetDebit({ userAddress, amountRaw: stakeUsdcRaw });
-      await updateWalletTransaction(betDebitTxId, {
-        status: 'completed',
-        tx_hash: execResult.positionTxHash.toLowerCase(),
-      });
-      await updateThesis(thesis.id, {
-        status: 'active',
-        position_tx_hash: execResult.positionTxHash.toLowerCase(),
+      const canSeedWithWarden = bal.usdc >= DEFAULT_SEED_USDC;
+      const created = await this.wardenClient.send.createMarket({
+        name: truncateMarketName64(leg.question),
+        durationSecs,
+        initialPriceBps,
+        depositUsdc: canSeedWithWarden ? DEFAULT_SEED_USDC : 0,
       });
 
-      const updatedThesis = (await getThesisById(thesis.id)) ?? thesis;
-      return {
-        thesis: updatedThesis,
-        positions: insertedPositions,
-      };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      await refundLockedBet({ userAddress, amountRaw: stakeUsdcRaw }).catch(() => undefined);
-      await updateWalletTransaction(betDebitTxId, {
-        status: 'refunded',
-        metadata: { error: msg, topic: thesis.topic, stance: thesis.stance },
-      }).catch(() => undefined);
-      await insertWalletTransaction({
-        user_address: userAddress,
-        type: 'bet_refund',
-        token_address: getAddress(SEPOLIA_ADDRESSES.tokens.usdc),
-        token_symbol: 'USDC',
-        token_amount_raw: stakeUsdcRaw.toString(),
-        usdc_amount_raw: Number(stakeUsdcRaw),
-        usd_amount: Number(formatUnits(stakeUsdcRaw, 6)),
-        reference_id: thesis.id,
-        status: 'completed',
-        metadata: { reason: msg, topic: thesis.topic },
-      }).catch(() => undefined);
-      await updateThesis(thesis.id, { status: 'failed' }).catch(() => undefined);
+      if (canSeedWithWarden) {
+        bal.usdc -= DEFAULT_SEED_USDC;
+      }
+      bal.sol = Math.max(0, bal.sol - 0.045);
+
+      const newPda = new PublicKey(created.marketPda);
+      const freshAccount = await this.readClient.fetchMarket(newPda);
+      if (!freshAccount) {
+        throw new Error(`Created market ${created.marketPda} not found immediately after confirm.`);
+      }
+      const decoded = toDevnetPmAmmMarket(this.readClient, newPda, freshAccount);
+
+      const sourceType: MarketSourceType = leg.sourceType ?? (leg.pythFeedId ? 'CUSTOM_PYTH' : 'CUSTOM_EVENT');
+      const marketIdHex = decoded.marketIdHex || deterministicSlugHex(created.marketPda);
+
+      const upserted = await upsertSolMarket({
+        market_id_hex: marketIdHex,
+        onchain_market_id: decoded.onchainMarketId,
+        market_pda: decoded.marketPda,
+        vault_pda: decoded.vaultPda,
+        yes_mint: decoded.yesMint,
+        no_mint: decoded.noMint,
+        source_type: sourceType,
+        external_condition_id: leg.conditionId || decoded.marketPda,
+        question: decoded.question || leg.question,
+        yes_price: decoded.yesPrice,
+        reserve_yes: decoded.reserveYes,
+        reserve_no: decoded.reserveNo,
+        liquidity_l0: decoded.lZero,
+        expiry_ts: decoded.expiryIso,
+        pyth_feed_id: leg.pythFeedId ?? null,
+        target_price: leg.targetPrice ?? null,
+        status: 'OPEN',
+        init_tx_sig: created.signature,
+      });
+
       await appendAgentLog({
-        thesisId: thesis.id,
+        thesisId: params.thesisId,
         agentRole: 'warden',
-        eventType: 'bloxchain_rejected',
-        message: `Bet refunded to Wallet: ${msg}`,
+        eventType: 'pm_amm_seed',
+        message: `Boomer initialized Devnet pm-AMM pool "${decoded.question}" (${decoded.marketPda})${
+          canSeedWithWarden ? ` with ${DEFAULT_SEED_USDC} mUSDC LP` : ' (SOL-only init; user LP seed ready)'
+        }.`,
+        txHash: created.signature,
+        metadata: {
+          marketId: decoded.onchainMarketId,
+          marketPda: decoded.marketPda,
+          initialPriceBps,
+          seededUsdc: canSeedWithWarden ? DEFAULT_SEED_USDC : 0,
+        },
       });
-      throw err;
+
+      results.push({
+        blueprint: {
+          ...leg,
+          sourceType,
+          marketIdHex,
+          onchainMarketId: decoded.onchainMarketId,
+          marketPda: decoded.marketPda,
+          yesMint: decoded.yesMint,
+          noMint: decoded.noMint,
+          creatorAuthority: decoded.creatorAuthority,
+          expiryTs: decoded.expiryIso,
+        },
+        marketRecord: upserted,
+        marketAccount: freshAccount,
+        needsLiquiditySeed: !canSeedWithWarden || decoded.lZero <= 0,
+      });
     }
+
+    return results;
   }
 
   /**
-   * Legacy: Verifies a Sepolia deposit tx hash by decoding `ThesisDeposited` from `DoomBloomDepositGateway`.
+   * Builds any missing DAO / creator mUSDC fee ATAs before swap execution so Phantom transactions never fail on 3012.
    */
-  async decodeDepositTx(depositTxHash: Hex): Promise<DepositThesisPayload> {
-    const receipt = await this.publicClient.waitForTransactionReceipt({ hash: depositTxHash });
-    if (receipt.status !== 'success') {
-      throw new Error(`Deposit transaction reverted on Sepolia: ${depositTxHash}`);
-    }
+  async getMissingFeeAtaInstructions(
+    payer: PublicKey,
+    creatorAuthorities: PublicKey[],
+  ) {
+    return buildMissingFeeAtaInstructions({
+      connection: this.connection,
+      payer,
+      collateralMint: this.readClient.collateralMint,
+      creatorAuthorities,
+    });
+  }
 
-    const gatewayAddr = getAddress(SEPOLIA_ADDRESSES.contracts.depositGateway).toLowerCase();
-    for (const log of receipt.logs) {
-      if (log.address.toLowerCase() !== gatewayAddr) continue;
-      try {
-        const parsed = decodeEventLog({
-          abi: doomBloomDepositGatewayAbi,
-          data: log.data,
-          topics: log.topics,
-        });
-        if (parsed.eventName === 'ThesisDeposited') {
-          return {
-            onchainThesisId: parsed.args.thesisId,
-            userAddress: getAddress(parsed.args.user),
-            topic: parsed.args.topic,
-            stance: parsed.args.isDoom ? 'doom' : 'bloom',
-            depositToken: getAddress(parsed.args.token),
-            depositAmountRaw: parsed.args.amount,
-            depositTxHash,
-          };
+  /**
+   * Polls Devnet for a confirmed transaction signature.
+   */
+  async waitForConfirmedTransaction(signature: string, maxAttempts = 6) {
+    for (let i = 0; i < maxAttempts; i++) {
+      const tx = await this.connection.getTransaction(signature, {
+        commitment: 'confirmed',
+        maxSupportedTransactionVersion: 0,
+      });
+      if (tx) {
+        if (tx.meta?.err) {
+          throw new Error(`On-chain transaction failed: ${JSON.stringify(tx.meta.err)}`);
         }
-      } catch {
-        // skip unrelated logs
+        return tx;
+      }
+      if (i < maxAttempts - 1) {
+        await new Promise((r) => setTimeout(r, 1_000));
       }
     }
-
-    throw new Error(`No ThesisDeposited event found in tx ${depositTxHash}`);
+    throw new Error(`Transaction ${signature} not confirmed on Devnet yet. Please retry in a few seconds.`);
   }
 
   /**
-   * Legacy: Idempotently runs the full `scout` -> `critic` -> `trader` -> `warden` pipeline for a `ThesisDeposited` tx.
+   * Indexes a confirmed multi-leg swap tx into `sol_theses`, `sol_positions`, `sol_markets`, and `sol_agent_logs`.
    */
-  async processThesisDeposit(payload: DepositThesisPayload): Promise<{
-    thesis: ThesisRecord;
-    positions: PositionRecord[];
-    alreadyProcessed: boolean;
-  }> {
-    const normalizedId = payload.onchainThesisId.toLowerCase();
+  async confirmTradeExecution(params: {
+    signature: string;
+    userAddress: string;
+    thesisId?: string | null;
+    onchainThesisId?: string | null;
+    action: TradeAction;
+    topic: string;
+    stance: ThesisStance;
+    entryMode: ThesisEntryMode;
+    rawText?: string | null;
+    isPublic?: boolean;
+    amountUsd: number;
+    counterTake?: string | null;
+    quoteSummary: TradeLegQuoteSummary[];
+    legs: ThesisLegBlueprint[];
+  }): Promise<{ thesis: ThesisRecord; positions: PositionRecord[] }> {
+    const sb = getSupabaseClient();
 
-    const inFlight = this.inFlightTheses.get(normalizedId);
-    if (inFlight) {
-      const result = await inFlight;
-      return { ...result, alreadyProcessed: true };
-    }
-
-    const runPromise = this.runThesisDepositPipeline(normalizedId, payload);
-    this.inFlightTheses.set(normalizedId, runPromise);
-
-    try {
-      return await runPromise;
-    } finally {
-      this.inFlightTheses.delete(normalizedId);
-    }
-  }
-
-  private async runThesisDepositPipeline(
-    normalizedId: string,
-    payload: DepositThesisPayload,
-  ): Promise<{
-    thesis: ThesisRecord;
-    positions: PositionRecord[];
-    alreadyProcessed: boolean;
-  }> {
-    const existing = await getThesisByOnchainId(normalizedId);
-    if (existing && (existing.status === 'active' || existing.status === 'settled')) {
-      const positions = await getPositionsByThesisId(existing.id);
-      return { thesis: existing, positions, alreadyProcessed: true };
-    }
-
-    const priorSwapTxHash =
-      existing?.swap_tx_hash ??
-      (existing ? await getThesisSwapTxHash(existing.id) : null);
-
-    try {
-      const thesis = await upsertThesis({
-        onchain_thesis_id: normalizedId,
-        user_address: payload.userAddress,
-        topic: payload.topic,
-        stance: payload.stance,
-        deposit_token: payload.depositToken,
-        deposit_amount_raw: payload.depositAmountRaw.toString(),
-        deposit_tx_hash: payload.depositTxHash,
-        funding_source: 'legacy_deposit',
-        status: 'analyzing',
-      });
-
-      const scoutResult = await runScout({
-        thesisId: thesis.id,
-        topic: payload.topic,
-        stance: payload.stance,
-      });
-
-      const criticResult = await runCritic({
-        thesisId: thesis.id,
-        topic: payload.topic,
-        stance: payload.stance,
-        candidatePicks: scoutResult.picks,
-        markets: scoutResult.markets,
-      });
-
-      if (criticResult.verdict === 'REJECTED' || criticResult.approvedPicks.length === 0) {
-        await updateThesis(thesis.id, { status: 'failed' });
-        throw new Error(`Doomer (critic) rejected all candidate markets: ${criticResult.summary}`);
-      }
-
-      await updateThesis(thesis.id, { status: 'swapping' });
-
-      const execResult = await this.withExecutionLock(() =>
-        executeTraderPipeline({
-          publicClient: this.publicClient,
-          bloxchainAccount: this.bloxchainAccount,
-          thesisDbId: thesis.id,
-          onchainThesisId: payload.onchainThesisId,
-          userAddress: payload.userAddress,
-          fundingSource: 'legacy_deposit',
-          depositToken: payload.depositToken,
-          depositAmountRaw: payload.depositAmountRaw,
-          approvedPicks: criticResult.approvedPicks,
-          existingSwapTxHash: priorSwapTxHash ? (priorSwapTxHash as Hex) : null,
-          onSwapCompleted: async (swapHash) => {
-            await updateThesis(thesis.id, { swap_tx_hash: swapHash.toLowerCase() });
-          },
-          broadcastMetaTx: this.createBroadcaster(thesis.id),
-        }),
-      );
-
-      const insertedPositions = await insertPositions(
-        execResult.openedPositions.map((op) => ({
-          thesis_id: thesis.id,
-          onchain_position_id: op.onchainPositionId || null,
-          condition_id: op.pick.conditionId,
-          market_slug: op.pick.marketSlug,
-          question: op.pick.question,
-          side: op.pick.side,
-          entry_price: op.entryPriceBps / 10_000,
-          current_price: op.entryPriceBps / 10_000,
-          collateral_usdc: op.collateralUsdc,
-          shares: op.shares,
-          rationale: op.pick.rationale,
-          status: 'OPEN',
-        })),
-      );
-
-      await updateThesis(thesis.id, {
-        status: 'active',
-        swap_tx_hash: execResult.swapTxHash?.toLowerCase() ?? null,
-        position_tx_hash: execResult.positionTxHash.toLowerCase(),
-      });
-
-      const updatedThesis = (await getThesisByOnchainId(normalizedId)) ?? thesis;
-      return {
-        thesis: updatedThesis,
-        positions: insertedPositions,
-        alreadyProcessed: false,
-      };
-    } catch (err) {
-      const existingOnErr = await getThesisByOnchainId(normalizedId).catch(() => null);
-      if (existingOnErr && existingOnErr.status !== 'active') {
-        await updateThesis(existingOnErr.id, { status: 'failed' }).catch(() => undefined);
-        await appendAgentLog({
-          thesisId: existingOnErr.id,
-          agentRole: 'warden',
-          eventType: 'bloxchain_rejected',
-          message: `Thesis pipeline failed: ${err instanceof Error ? err.message : String(err)}`,
-        });
-      }
-      throw err;
-    }
-  }
-
-  /**
-   * Refreshes mark-to-market `current_price` for open positions (visual P&L only;
-   * auto-settlement is disabled so closing returns the user's original stake).
-   */
-  async refreshOpenPositionsPrices(thesisId?: string): Promise<{ updated: number }> {
-    const openPositions = thesisId
-      ? (await getPositionsByThesisId(thesisId)).filter((p) => p.status === 'OPEN')
-      : await getOpenPositions();
-
-    if (openPositions.length === 0) return { updated: 0 };
-
-    const quoteCache = new Map<string, Awaited<ReturnType<typeof fetchLiveMarketQuote>>>();
-    let updated = 0;
-
-    for (const pos of openPositions) {
-      const cacheKey = pos.market_slug || pos.condition_id;
-      if (!quoteCache.has(cacheKey)) {
-        const quote = await fetchLiveMarketQuote({
-          marketSlug: pos.market_slug,
-          conditionId: pos.condition_id,
-        }).catch(() => null);
-        quoteCache.set(cacheKey, quote);
-      }
-
-      const quote = quoteCache.get(cacheKey);
-      if (!quote) continue;
-
-      const latestPrice = pos.side === 'YES' ? quote.yesPrice : quote.noPrice;
-      if (Number.isFinite(latestPrice) && latestPrice > 0) {
-        await updatePositionPrice(pos.id, latestPrice);
-        updated++;
+    // Idempotency guard if same tx sig was already confirmed
+    const { data: existingPos } = await sb
+      .from('sol_positions')
+      .select('*')
+      .eq('trade_tx_sig', params.signature);
+    if (existingPos && existingPos.length > 0) {
+      const thesisId = (existingPos[0] as PositionRecord).thesis_id;
+      const existingThesis = await getThesisById(thesisId);
+      if (existingThesis) {
+        return { thesis: existingThesis, positions: existingPos as PositionRecord[] };
       }
     }
 
-    return { updated };
-  }
+    const tx = await this.waitForConfirmedTransaction(params.signature);
 
-  /**
-   * Settles a simulated position on `DoomBloomMarketSim` (as `warden`), credits winnings
-   * to the user's Wallet balance, and submits ERC-8004 reputation feedback.
-   */
-  async settlePositionById(
-    positionDbId: string,
-    overrideWinningIsYes?: boolean,
-  ): Promise<{
-    position: PositionRecord;
-    settlementTxHash: Hex;
-    reputationTxHash: Hex | null;
-    won: boolean;
-    payoutUsdc: number;
-  }> {
-    const pos = await getPositionById(positionDbId);
-    if (!pos) throw new Error(`Position not found: ${positionDbId}`);
-    if (pos.status !== 'OPEN') throw new Error(`Position ${positionDbId} is already ${pos.status}`);
-    if (pos.onchain_position_id === null || pos.onchain_position_id === undefined) {
-      throw new Error(`Position ${positionDbId} has no onchain_position_id`);
-    }
-
-    let winningOutcomeIsYes: boolean;
-    if (typeof overrideWinningIsYes === 'boolean') {
-      winningOutcomeIsYes = overrideWinningIsYes;
-    } else {
-      const quote = await fetchLiveMarketQuote({
-        marketSlug: pos.market_slug,
-        conditionId: pos.condition_id,
-      }).catch(() => null);
-      if (quote && (quote.closed || quote.yesPrice >= 0.99 || quote.noPrice >= 0.99)) {
-        winningOutcomeIsYes = quote.yesPrice >= quote.noPrice;
-      } else if (quote) {
-        winningOutcomeIsYes = quote.yesPrice >= 0.5;
-      } else {
-        winningOutcomeIsYes = pos.side === 'YES';
+    // Compute exact token deltas per outcome mint received by userAddress
+    const mintDeltas = new Map<string, number>();
+    const preByIndex = new Map<number, number>();
+    for (const pre of tx.meta?.preTokenBalances ?? []) {
+      if (pre.owner === params.userAddress) {
+        preByIndex.set(pre.accountIndex, Number(pre.uiTokenAmount.uiAmountString ?? 0));
       }
     }
-
-    const marketSimAddress = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim);
-
-    const { settlementTxHash, receipt } = await this.withExecutionLock(async () => {
-      const hash = await this.wardenWallet.writeContract({
-        account: privateKeyToAccount(this.wardenPk),
-        chain: this.wardenWallet.chain,
-        address: marketSimAddress,
-        abi: doomBloomMarketSimAbi,
-        functionName: 'settlePosition',
-        args: [BigInt(pos.onchain_position_id!), winningOutcomeIsYes],
-      });
-      const rec = await this.publicClient.waitForTransactionReceipt({ hash });
-      if (rec.status !== 'success') {
-        throw new Error(`DoomBloomMarketSim.settlePosition reverted: ${hash}`);
-      }
-      return { settlementTxHash: hash, receipt: rec };
-    });
-
-    let won = (pos.side === 'YES') === winningOutcomeIsYes;
-    let payoutRaw = 0n;
-    let payoutUsdc = 0;
-    let settledUser: Address | null = null;
-
-    for (const log of receipt.logs) {
-      if (log.address.toLowerCase() !== marketSimAddress.toLowerCase()) continue;
-      try {
-        const decoded = decodeEventLog({
-          abi: doomBloomMarketSimAbi,
-          data: log.data,
-          topics: log.topics,
-        });
-        if (decoded.eventName === 'PositionSettled') {
-          won = decoded.args.won;
-          payoutRaw = decoded.args.payoutAmount;
-          payoutUsdc = Number(formatUnits(payoutRaw, 6));
-          settledUser = getAddress(decoded.args.user);
+    for (const post of tx.meta?.postTokenBalances ?? []) {
+      if (post.owner === params.userAddress) {
+        const before = preByIndex.get(post.accountIndex) ?? 0;
+        const after = Number(post.uiTokenAmount.uiAmountString ?? 0);
+        const delta = after - before;
+        if (delta > 0) {
+          mintDeltas.set(post.mint, (mintDeltas.get(post.mint) ?? 0) + delta);
         }
-      } catch {
-        // skip unrelated logs
       }
     }
 
-    if (!settledUser) {
-      const thesis = await getThesisById(pos.thesis_id);
-      if (thesis) settledUser = getAddress(thesis.user_address);
+    let parentThesis: ThesisRecord | null = null;
+    if (params.thesisId) {
+      parentThesis = await getThesisById(params.thesisId);
     }
 
-    if (won && payoutRaw > 0n && settledUser) {
-      await creditWalletBalance({
-        userAddress: settledUser,
-        amountRaw: payoutRaw,
-      });
-      await insertWalletTransaction({
-        user_address: settledUser,
-        type: 'winnings_credit',
-        token_address: getAddress(SEPOLIA_ADDRESSES.tokens.usdc),
-        token_symbol: 'USDC',
-        token_amount_raw: payoutRaw.toString(),
-        usdc_amount_raw: Number(payoutRaw),
-        usd_amount: payoutUsdc,
-        tx_hash: settlementTxHash,
-        reference_id: pos.id,
-        status: 'completed',
-        metadata: { question: pos.question, side: pos.side },
-      }).catch(() => undefined);
-    }
-
-    const updatedPos = await markPositionSettled({
-      positionId: pos.id,
-      status: won ? 'WON' : 'LOST',
-      payoutUsdc,
-      settlementTxHash,
-      currentPrice: won ? 1 : 0,
-    });
-
-    const siblings = await getPositionsByThesisId(pos.thesis_id);
-    if (siblings.length > 0 && siblings.every((s) => s.status !== 'OPEN')) {
-      await updateThesis(pos.thesis_id, { status: 'settled' });
-    }
-
-    await appendAgentLog({
-      thesisId: pos.thesis_id,
-      agentRole: 'warden',
-      eventType: 'settlement',
-      message: `Boomer settled position #${pos.onchain_position_id} (${pos.side}) → ${
-        won ? `WON $${payoutUsdc.toFixed(2)} USDC credited to Wallet` : 'LOST'
-      }.`,
-      txHash: settlementTxHash,
-      metadata: {
-        positionDbId: pos.id,
-        onchainPositionId: pos.onchain_position_id,
-        winningOutcomeIsYes,
-        won,
-        payoutUsdc,
-      },
-    });
-
-    return {
-      position: updatedPos,
-      settlementTxHash,
-      reputationTxHash: null,
-      won,
-      payoutUsdc,
-    };
-  }
-
-  /**
-   * Closes all open legs of a user's conviction via `DoomBloomMarketSim.closePositions`
-   * and returns their original placed collateral to their Wallet balance (P&L is visual only).
-   */
-  async closeThesisPositions(params: {
-    thesisId: string;
-    userAddress: Address;
-  }): Promise<{
-    thesis: ThesisRecord;
-    positions: PositionRecord[];
-    closeTxHash: Hex;
-    totalPayoutUsd: number;
-  }> {
-    const thesis = await getThesisById(params.thesisId);
-    if (!thesis) {
-      throw new ClosePositionError(`Position not found: ${params.thesisId}`, 404);
-    }
-
-    const owner = getAddress(thesis.user_address);
-    const requester = getAddress(params.userAddress);
-    if (owner.toLowerCase() !== requester.toLowerCase()) {
-      throw new ClosePositionError('You can only close your own positions.', 403);
-    }
+    let targetThesis: ThesisRecord;
+    const stakeMicro = String(Math.round(params.amountUsd * 1_000_000));
 
     if (
-      thesis.status === 'queued' ||
-      thesis.status === 'analyzing' ||
-      thesis.status === 'swapping'
+      parentThesis &&
+      parentThesis.status === 'open' &&
+      params.action === 'ORIGINAL' &&
+      parentThesis.user_address === params.userAddress
     ) {
-      throw new ClosePositionError(
-        'Position is still opening. Wait a few seconds until it is live.',
-        409,
-      );
+      await updateThesis(parentThesis.id, {
+        status: 'active',
+        trade_tx_sig: params.signature,
+        legs_blueprint: params.legs,
+        counter_take: params.counterTake ?? parentThesis.counter_take ?? null,
+      });
+      // Update stake amounts and social feed visibility as well
+      await sb
+        .from('sol_theses')
+        .update({
+          amount_usd: params.amountUsd,
+          stake_usdc_raw: stakeMicro,
+          deposit_amount_raw: stakeMicro,
+          swap_tx_hash: params.signature,
+          position_tx_hash: params.signature,
+          ...(typeof params.isPublic === 'boolean' ? { is_public: params.isPublic } : {}),
+        })
+        .eq('id', parentThesis.id);
+      targetThesis = (await getThesisById(parentThesis.id)) ?? parentThesis;
+    } else {
+      const effectiveStance: ThesisStance =
+        params.action === 'FADE'
+          ? (parentThesis?.stance ?? params.stance) === 'doom'
+            ? 'bloom'
+            : 'doom'
+          : params.stance;
+
+      targetThesis = await upsertThesis({
+        onchain_thesis_id: params.onchainThesisId || `sol:${params.signature.slice(0, 24)}`,
+        user_address: params.userAddress,
+        topic: parentThesis?.topic ?? params.topic,
+        stance: effectiveStance,
+        entry_mode: params.entryMode,
+        raw_text: params.rawText ?? parentThesis?.raw_text ?? null,
+        is_public: params.action === 'ORIGINAL' ? (params.isPublic ?? true) : false,
+        parent_thesis_id: parentThesis?.id ?? null,
+        trade_action: params.action,
+        counter_take: params.counterTake ?? parentThesis?.counter_take ?? null,
+        legs_blueprint: params.legs,
+        amount_usd: params.amountUsd,
+        stake_usdc_raw: stakeMicro,
+        trade_tx_sig: params.signature,
+        status: 'active',
+      });
     }
-    if (thesis.status === 'failed') {
-      throw new ClosePositionError(
-        'This order failed and was already refunded to your Wallet.',
-        400,
-      );
-    }
 
-    const initialLegs = await getPositionsByThesisId(thesis.id);
-    const initialOpenLegs = initialLegs.filter((p) => p.status === 'OPEN');
-    if (initialOpenLegs.length === 0) {
-      if (thesis.status !== 'settled' && initialLegs.length > 0) {
-        await updateThesis(thesis.id, { status: 'settled' });
-      }
-      throw new ClosePositionError('Position is already closed or settled.', 400);
-    }
+    // Refresh live on-chain reserves for all involved markets
+    const marketPdas = params.quoteSummary.map((q) => new PublicKey(q.marketPda));
+    const freshAccounts = await fetchMarkets(this.readClient, marketPdas).catch(() => []);
 
-    // Fetch live mark-to-market prices before acquiring the on-chain execution lock
-    const quoteCache = new Map<string, Awaited<ReturnType<typeof fetchLiveMarketQuote>>>();
-    const exitPriceByLegId = new Map<string, number>();
+    const positionInputs = await Promise.all(
+      params.quoteSummary.map(async (q, idx) => {
+        const fresh = freshAccounts[idx];
+        const pda = new PublicKey(q.marketPda);
+        const yesMint = this.readClient.yesMint(pda).toBase58();
+        const noMint = this.readClient.noMint(pda).toBase58();
+        const outcomeMint = q.side === 'YES' ? yesMint : noMint;
+        const observedShares = mintDeltas.get(outcomeMint);
+        const shares = observedShares && observedShares > 0 ? observedShares : q.estimatedShares;
 
-    for (const leg of initialOpenLegs) {
-      const cacheKey = leg.market_slug || leg.condition_id;
-      if (!quoteCache.has(cacheKey)) {
-        const quote = await fetchLiveMarketQuote({
-          marketSlug: leg.market_slug,
-          conditionId: leg.condition_id,
-        }).catch(() => null);
-        quoteCache.set(cacheKey, quote);
-      }
-
-      const quote = quoteCache.get(cacheKey);
-      const livePrice = quote ? (leg.side === 'YES' ? quote.yesPrice : quote.noPrice) : NaN;
-      const fallbackPrice = Number(leg.current_price || 0);
-      const exitPrice =
-        Number.isFinite(livePrice) && livePrice >= 0
-          ? Math.min(1, Math.max(0, livePrice))
-          : Math.min(1, Math.max(0, fallbackPrice));
-      exitPriceByLegId.set(leg.id, exitPrice);
-    }
-
-    const marketSimAddress = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim);
-
-    const { closeTxHash, closedLegs, payoutByPositionId } = await this.withExecutionLock(
-      async () => {
-        const latestLegs = await getPositionsByThesisId(thesis.id);
-        const openLegs = latestLegs.filter((p) => p.status === 'OPEN');
-        if (openLegs.length === 0) {
-          throw new ClosePositionError('Position is already closed or settled.', 400);
-        }
-
-        const onchainCount = (await this.publicClient.readContract({
-          address: marketSimAddress,
-          abi: doomBloomMarketSimAbi,
-          functionName: 'positionCount',
-        })) as bigint;
-
-        const positionIds: bigint[] = [];
-        const payoutAmounts: bigint[] = [];
-        const verifiedLegs: PositionRecord[] = [];
-
-        for (const leg of openLegs) {
-          if (leg.onchain_position_id === null || leg.onchain_position_id === undefined) {
-            throw new ClosePositionError(
-              'This position does not have an on-chain ID and cannot be closed yet.',
-              400,
-            );
-          }
-
-          const posId = BigInt(leg.onchain_position_id);
-          if (posId <= 0n || posId > onchainCount) {
-            throw new ClosePositionError(
-              'This position was opened on a previous simulation contract and cannot be closed on the current contract.',
-              400,
-            );
-          }
-
-          const onchainPos = (await this.publicClient.readContract({
-            address: marketSimAddress,
-            abi: doomBloomMarketSimAbi,
-            functionName: 'getPosition',
-            args: [posId],
-          })) as {
-            user: Address;
-            collateralAmount: bigint;
-            shares: bigint;
-            status: number;
-          };
-
-          if (onchainPos.user.toLowerCase() !== owner.toLowerCase()) {
-            throw new ClosePositionError(
-              'This position belongs to a previous simulation contract and cannot be closed on the current contract.',
-              400,
-            );
-          }
-          if (Number(onchainPos.status) !== 0) {
-            continue;
-          }
-
-          // P&L is purely visual: return the exact collateral placed on-chain.
-          const cappedPayout =
-            onchainPos.collateralAmount <= onchainPos.shares
-              ? onchainPos.collateralAmount
-              : onchainPos.shares;
-
-          positionIds.push(posId);
-          payoutAmounts.push(cappedPayout);
-          verifiedLegs.push(leg);
-        }
-
-        if (positionIds.length === 0) {
-          throw new ClosePositionError('All underlying positions are already settled on-chain.', 400);
-        }
-
-        const hash = await this.wardenWallet.writeContract({
-          account: privateKeyToAccount(this.wardenPk),
-          chain: this.wardenWallet.chain,
-          address: marketSimAddress,
-          abi: doomBloomMarketSimAbi,
-          functionName: 'closePositions',
-          args: [positionIds, payoutAmounts],
-        });
-        const receipt = await this.publicClient.waitForTransactionReceipt({ hash });
-        if (receipt.status !== 'success') {
-          throw new Error(`DoomBloomMarketSim.closePositions reverted: ${hash}`);
-        }
-
-        const emittedPayouts = new Map<string, bigint>();
-        for (const log of receipt.logs) {
-          if (log.address.toLowerCase() !== marketSimAddress.toLowerCase()) continue;
-          try {
-            const decoded = decodeEventLog({
-              abi: doomBloomMarketSimAbi,
-              data: log.data,
-              topics: log.topics,
-            });
-            if (decoded.eventName === 'PositionClosed') {
-              emittedPayouts.set(
-                decoded.args.positionId.toString(),
-                decoded.args.payoutAmount,
-              );
-            }
-          } catch {
-            // skip unrelated logs
-          }
-        }
-
-        for (let i = 0; i < positionIds.length; i++) {
-          const key = positionIds[i].toString();
-          if (!emittedPayouts.has(key)) {
-            emittedPayouts.set(key, payoutAmounts[i]);
-          }
+        let currentPrice = q.entryPrice;
+        if (fresh) {
+          const decoded = toDevnetPmAmmMarket(this.readClient, pda, fresh);
+          currentPrice = q.side === 'YES' ? decoded.yesPrice : decoded.noPrice;
+          await sb
+            .from('sol_markets')
+            .update({
+              yes_price: decoded.yesPrice,
+              reserve_yes: decoded.reserveYes,
+              reserve_no: decoded.reserveNo,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('market_pda', decoded.marketPda);
         }
 
         return {
-          closeTxHash: hash,
-          closedLegs: verifiedLegs,
-          payoutByPositionId: emittedPayouts,
+          thesis_id: targetThesis.id,
+          onchain_position_id: q.onchainMarketId,
+          condition_id: q.conditionId,
+          market_slug: q.marketIdHex,
+          question: q.question,
+          side: q.side,
+          entry_price: q.entryPrice,
+          current_price: currentPrice,
+          collateral_usdc: q.collateralUsdc,
+          shares,
+          rationale: q.rationale,
+          status: 'OPEN' as const,
+          market_id_hex: q.marketIdHex,
+          onchain_market_id: q.onchainMarketId,
+          market_pda: q.marketPda,
+          yes_mint: yesMint,
+          no_mint: noMint,
+          position_pda: outcomeMint,
+          user_address: params.userAddress,
+          source_type: q.sourceType,
+          trade_tx_sig: params.signature,
         };
-      },
+      }),
     );
 
-    let totalPayoutRaw = 0n;
-    const updatedLegs: PositionRecord[] = [];
-
-    for (const leg of closedLegs) {
-      const posKey = String(leg.onchain_position_id);
-      const legPayoutRaw = payoutByPositionId.get(posKey) ?? 0n;
-      totalPayoutRaw += legPayoutRaw;
-      const legPayoutUsd = Number(formatUnits(legPayoutRaw, 6));
-      const legExitPrice = exitPriceByLegId.get(leg.id) ?? Number(leg.current_price || 0);
-
-      const updated = await markPositionSettled({
-        positionId: leg.id,
-        status: 'CLOSED',
-        payoutUsdc: legPayoutUsd,
-        settlementTxHash: closeTxHash,
-        currentPrice: legExitPrice,
-      });
-      updatedLegs.push(updated);
-    }
-
-    const totalPayoutUsd = Number(formatUnits(totalPayoutRaw, 6));
-
-    if (totalPayoutRaw > 0n) {
-      await creditWalletBalance({
-        userAddress: owner,
-        amountRaw: totalPayoutRaw,
-      });
-      await insertWalletTransaction({
-        user_address: owner,
-        type: 'bet_refund',
-        token_address: getAddress(SEPOLIA_ADDRESSES.tokens.usdc),
-        token_symbol: 'USDC',
-        token_amount_raw: totalPayoutRaw.toString(),
-        usdc_amount_raw: Number(totalPayoutRaw),
-        usd_amount: totalPayoutUsd,
-        tx_hash: closeTxHash,
-        reference_id: thesis.id,
-        status: 'completed',
-        metadata: {
-          action: 'close_position',
-          topic: thesis.topic,
-          stance: thesis.stance,
-          closedLegs: closedLegs.length,
-        },
-      }).catch(() => undefined);
-    }
-
-    await updateThesis(thesis.id, { status: 'settled' });
-    const updatedThesis = (await getThesisById(thesis.id)) ?? { ...thesis, status: 'settled' };
+    const positions = await insertPositions(positionInputs);
 
     await appendAgentLog({
-      thesisId: thesis.id,
-      agentRole: 'warden',
-      eventType: 'settlement',
-      message: `Boomer closed ${thesis.topic} (${thesis.stance.toUpperCase()}) → $${totalPayoutUsd.toFixed(2)} USDC stake returned to Wallet (P&L visual only).`,
-      txHash: closeTxHash,
+      thesisId: targetThesis.id,
+      agentRole: 'trader',
+      eventType: 'pm_amm_swap',
+      message: `Zoomer confirmed ${params.action} bundle on Devnet ($${params.amountUsd.toFixed(
+        2,
+      )} mUSDC across ${positions.length} Predict pm-AMM pools) for ${params.userAddress.slice(0, 6)}...`,
+      txHash: params.signature,
       metadata: {
-        action: 'close_position',
-        closedLegs: closedLegs.length,
-        totalPayoutUsdc: totalPayoutUsd,
-        visualPnlOnly: true,
+        action: params.action,
+        amountUsd: params.amountUsd,
+        positionCount: positions.length,
+        marketPdas: params.quoteSummary.map((q) => q.marketPda),
       },
     });
 
+    return { thesis: targetThesis, positions };
+  }
+
+  /**
+   * Confirms a user-signed sell-early or claim-winnings tx on Devnet and updates `sol_positions`.
+   */
+  async confirmPositionAction(params: {
+    positionId: string;
+    action: 'sell' | 'claim';
+    signature: string;
+    userAddress: string;
+  }): Promise<PositionRecord> {
+    const pos = await getPositionById(params.positionId);
+    if (!pos) {
+      throw new Error(`Position ${params.positionId} not found.`);
+    }
+    const tx = await this.waitForConfirmedTransaction(params.signature);
+
+    // Measure mUSDC delta received by userAddress
+    const usdcMint = this.readClient.collateralMint.toBase58();
+    const preByIdx = new Map<number, number>();
+    for (const pre of tx.meta?.preTokenBalances ?? []) {
+      if (pre.owner === params.userAddress && pre.mint === usdcMint) {
+        preByIdx.set(pre.accountIndex, Number(pre.uiTokenAmount.uiAmountString ?? 0));
+      }
+    }
+    let usdcDelta = 0;
+    for (const post of tx.meta?.postTokenBalances ?? []) {
+      if (post.owner === params.userAddress && post.mint === usdcMint) {
+        const before = preByIdx.get(post.accountIndex) ?? 0;
+        const after = Number(post.uiTokenAmount.uiAmountString ?? 0);
+        usdcDelta += Math.max(0, after - before);
+      }
+    }
+
+    const sb = getSupabaseClient();
+    const newStatus = params.action === 'sell' ? 'CLOSED' : 'WON';
+    const payout = usdcDelta > 0 ? Number(usdcDelta.toFixed(6)) : Number((pos.shares * pos.current_price).toFixed(6));
+
+    const { data, error } = await sb
+      .from('sol_positions')
+      .update({
+        status: newStatus,
+        payout_usdc: payout,
+        settlement_tx_hash: params.signature,
+        claim_tx_sig: params.signature,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', pos.id)
+      .select('*')
+      .single();
+
+    if (error) throw new Error(`Failed updating position ${pos.id}: ${error.message}`);
+
+    await appendAgentLog({
+      thesisId: pos.thesis_id,
+      agentRole: 'trader',
+      eventType: params.action === 'sell' ? 'pm_amm_sell' : 'pm_amm_claim',
+      message: `Zoomer confirmed ${params.action} for "${pos.question}" -> ${payout.toFixed(2)} mUSDC.`,
+      txHash: params.signature,
+      metadata: { positionId: pos.id, payoutUsdc: payout, action: params.action },
+    });
+
+    return data as PositionRecord;
+  }
+
+  /**
+   * Resolves a warden-owned expired market on Devnet (or syncs an already-resolved market) into Supabase.
+   */
+  async settleMarket(params: {
+    marketKey: string;
+    side: 'yes' | 'no';
+  }): Promise<{
+    marketPda: string;
+    status: MarketStatus;
+    resolveTxSig: string | null;
+    updatedPositions: number;
+  }> {
+    const sb = getSupabaseClient();
+    let marketRow: SolMarketRecord | null = null;
+
+    const { data: byHex } = await sb
+      .from('sol_markets')
+      .select('*')
+      .or(`id.eq.${params.marketKey},market_id_hex.eq.${params.marketKey},market_pda.eq.${params.marketKey}`)
+      .maybeSingle();
+    if (byHex) marketRow = byHex as SolMarketRecord;
+
+    const marketPdaStr = marketRow?.market_pda || params.marketKey;
+    const marketPda = new PublicKey(marketPdaStr);
+    let acct = await this.readClient.fetchMarket(marketPda);
+    if (!acct) {
+      throw new Error(`Market ${marketPdaStr} not found on Devnet.`);
+    }
+
+    let state = marketState(acct);
+    let resolveTxSig: string | null = null;
+
+    if (!state.resolved) {
+      if (!state.expired) {
+        throw new Error(
+          `Market "${marketRow?.question ?? marketPdaStr}" has ${state.secondsLeft}s remaining until endTs; Predict pm-AMM allows resolveMarket only after expiry.`,
+        );
+      }
+      if (!this.wardenClient || !this.wardenKeypair) {
+        throw new Error('WARDEN_KEYPAIR is required to resolve markets on-chain.');
+      }
+      if (!acct.authority.equals(this.wardenKeypair.publicKey)) {
+        throw new Error(
+          `Market authority is ${acct.authority.toBase58()}, not Boomer (${this.wardenKeypair.publicKey.toBase58()}). External markets resolve via their creator.`,
+        );
+      }
+      resolveTxSig = await this.wardenClient.send.resolveMarket(marketPda, params.side);
+      acct = (await this.readClient.fetchMarket(marketPda)) ?? acct;
+      state = marketState(acct);
+    }
+
+    const winnerSide: PositionSide =
+      state.winner === 'no' ? 'NO' : state.winner === 'yes' ? 'YES' : params.side === 'no' ? 'NO' : 'YES';
+    const resolvedStatus: MarketStatus = winnerSide === 'YES' ? 'RESOLVED_YES' : 'RESOLVED_NO';
+
+    if (marketRow) {
+      await updateSolMarketStatus(marketRow.market_id_hex, resolvedStatus);
+    } else {
+      await updateSolMarketStatus(marketIdToHex(acct.marketId.toString()), resolvedStatus);
+    }
+
+    const { data: openPos } = await sb
+      .from('sol_positions')
+      .select('*')
+      .eq('market_pda', marketPdaStr)
+      .eq('status', 'OPEN');
+
+    let updatedPositions = 0;
+    for (const pos of (openPos ?? []) as PositionRecord[]) {
+      const won = pos.side === winnerSide;
+      await sb
+        .from('sol_positions')
+        .update({
+          status: won ? 'WON' : 'LOST',
+          current_price: won ? 1 : 0,
+          payout_usdc: won ? pos.shares : 0,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', pos.id);
+      updatedPositions++;
+
+      const siblingPositions = await getPositionsByThesisId(pos.thesis_id);
+      if (siblingPositions.length > 0 && siblingPositions.every((p) => p.status !== 'OPEN')) {
+        await updateThesis(pos.thesis_id, { status: 'settled' });
+      }
+    }
+
+    await appendAgentLog({
+      agentRole: 'warden',
+      eventType: 'settlement',
+      message: `Boomer settled market ${marketPdaStr} -> ${winnerSide} (${updatedPositions} positions updated).`,
+      txHash: resolveTxSig,
+      metadata: { marketPda: marketPdaStr, winnerSide, updatedPositions },
+    });
+
     return {
-      thesis: updatedThesis,
-      positions: updatedLegs,
-      closeTxHash,
-      totalPayoutUsd,
+      marketPda: marketPdaStr,
+      status: resolvedStatus,
+      resolveTxSig,
+      updatedPositions,
     };
   }
 
   /**
-   * Dispatches an intentional unwhitelisted transfer through Bloxchain `GuardController`
-   * so Sepolia records an on-chain reverted transaction proving guardrail enforcement.
+   * Refreshes mark-to-market prices & resolved state for all open Solana positions in 1 batched RPC call.
    */
-  async runRogueActionDemo(thesisId?: string | null): Promise<{
-    txHash: Hex;
-    reason: string;
-    target: Address;
-    selector: Hex;
-  }> {
-    const rogueTarget = '0x000000000000000000000000000000000000dEaD' as Address;
-    const rogueCalldata = encodeFunctionData({
-      abi: erc20Abi,
-      functionName: 'transfer',
-      args: [rogueTarget, 1_000_000n],
-    });
-    const transferSelector = toFunctionSelector('transfer(address,uint256)');
-    const executionParams = `0x${rogueCalldata.slice(10)}` as Hex;
+  async syncOpenPositions(): Promise<void> {
+    try {
+      const open = await getOpenPositions();
+      if (open.length === 0) return;
 
-    return this.withExecutionLock(async () => {
-      const { guardController } = createGovernedAccountClients({
-        publicClient: this.publicClient,
-        walletClient: this.traderWallet,
-        accountAddress: this.bloxchainAccount,
-        readAs: this.traderAddress,
+      const uniquePdaStrings = Array.from(
+        new Set(open.map((p) => p.market_pda).filter((v): v is string => Boolean(v))),
+      );
+      if (uniquePdaStrings.length === 0) return;
+
+      const pdaPubkeys = uniquePdaStrings.map((s) => new PublicKey(s));
+      const accounts = await fetchMarkets(this.readClient, pdaPubkeys);
+      const sb = getSupabaseClient();
+
+      const byPda = new Map<string, DevnetPmAmmMarket>();
+      uniquePdaStrings.forEach((pdaStr, idx) => {
+        const acct = accounts[idx];
+        if (!acct) return;
+        byPda.set(pdaStr, toDevnetPmAmmMarket(this.readClient, pdaPubkeys[idx], acct));
       });
 
-      const transferSchema = await guardController.getFunctionSchema(
-        transferSelector,
-        this.traderAddress,
-      );
-      const operationType =
-        transferSchema.operationType ?? GUARD_CONTROLLER_OPERATION_TYPES.CONTROLLER_OPERATION;
-
-      let reason = 'TargetNotWhitelisted';
-      try {
-        await this.publicClient.simulateContract({
-          account: privateKeyToAccount(this.traderPk),
-          address: this.bloxchainAccount,
-          abi: ABIS.GuardController,
-          functionName: 'executeWithTimeLock',
-          args: [rogueTarget, 0n, transferSelector, executionParams, 200_000n, operationType],
-        });
-      } catch (simErr) {
-        const explained = explainError(simErr, { abi: DOOMBLOOM_COMBINED_ERROR_ABI });
-        reason = `${explained.errorName}: ${explained.message}`;
+      for (const decoded of byPda.values()) {
+        const status: MarketStatus =
+          decoded.winner === 'yes'
+            ? 'RESOLVED_YES'
+            : decoded.winner === 'no'
+              ? 'RESOLVED_NO'
+              : 'OPEN';
+        await sb
+          .from('sol_markets')
+          .update({
+            yes_price: decoded.yesPrice,
+            reserve_yes: decoded.reserveYes,
+            reserve_no: decoded.reserveNo,
+            status,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('market_pda', decoded.marketPda);
       }
 
-      const txRes = await guardController.executeWithTimeLock(
-        rogueTarget,
-        0n,
-        transferSelector,
-        executionParams,
-        200_000n,
-        operationType,
-        {
-          from: this.traderAddress,
-          simulationMode: 'skip',
-          gas: 1_000_000n,
-        },
-      );
+      for (const pos of open) {
+        if (!pos.market_pda) continue;
+        const decoded = byPda.get(pos.market_pda);
+        if (!decoded) continue;
 
-      const receipt: TransactionReceipt = await this.publicClient.waitForTransactionReceipt({
-        hash: txRes.hash,
-      });
-
-      if (receipt.status !== 'reverted') {
-        throw new Error(`Expected rogue action to revert on-chain, got ${receipt.status}`);
+        if (decoded.resolved && decoded.winner) {
+          const winnerSide: PositionSide = decoded.winner === 'yes' ? 'YES' : 'NO';
+          const won = pos.side === winnerSide;
+          await sb
+            .from('sol_positions')
+            .update({
+              status: won ? 'WON' : 'LOST',
+              current_price: won ? 1 : 0,
+              payout_usdc: won ? pos.shares : 0,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', pos.id);
+        } else {
+          const livePrice = pos.side === 'YES' ? decoded.yesPrice : decoded.noPrice;
+          if (Math.abs(livePrice - pos.current_price) > 0.002) {
+            await updatePositionPrice(pos.id, livePrice);
+          }
+        }
       }
-
-      await appendAgentLog({
-        thesisId: thesisId ?? null,
-        agentRole: 'warden',
-        eventType: 'bloxchain_rejected',
-        message: `Bloxchain GuardController REJECTED rogue transfer to ${rogueTarget} on-chain (${reason}).`,
-        txHash: receipt.transactionHash,
-        metadata: {
-          target: rogueTarget,
-          selector: transferSelector,
-          reason,
-          status: receipt.status,
-        },
-      });
-
-      return {
-        txHash: receipt.transactionHash,
-        reason,
-        target: rogueTarget,
-        selector: transferSelector,
-      };
-    });
+    } catch (err) {
+      console.error('Boomer syncOpenPositions warning:', err);
+    }
   }
 
-  /**
-   * Starts polling `DoomBloomDepositGateway` & `DoomBloomMarketSim` events on Sepolia,
-   * 60s mark-to-market visual P&L ticker, and Polymarket topic catalog refreshes.
-   */
   async startBackgroundLoops(): Promise<void> {
-    try {
-      this.lastScannedBlock = await this.publicClient.getBlockNumber();
-    } catch (err) {
-      console.warn('Could not fetch initial block number for chain event watcher:', err);
-    }
-
     void this.topicCatalog.refreshTopics().catch((err) => {
       console.error('Initial topic catalog refresh error:', err);
     });
-
-    this.depositTimer = setInterval(() => {
-      void this.pollChainEvents().catch((err) => {
-        console.error('Chain event poll error:', err);
-      });
-    }, 12_000);
-
-    this.tickerTimer = setInterval(() => {
-      void this.refreshOpenPositionsPrices()
-        .then((res) => {
-          if (res.updated > 0) {
-            console.log(`[warden:ticker] Updated live prices for ${res.updated} open positions`);
-          }
-        })
-        .catch((err) => {
-          console.error('Mark-to-market ticker error:', err);
-        });
-    }, 60_000);
+    void this.getActiveDevnetMarkets(true).catch((err) => {
+      console.error('Initial Devnet pm-AMM market scan error:', err);
+    });
 
     const topicIntervalMs = getTopicRefreshIntervalMs();
     this.topicTimer = setInterval(() => {
@@ -1537,93 +900,18 @@ export class WardenService {
         console.error('Periodic topic catalog refresh error:', err);
       });
     }, topicIntervalMs);
+
+    this.positionSyncTimer = setInterval(() => {
+      void this.syncOpenPositions().catch((err) => {
+        console.error('Periodic position sync error:', err);
+      });
+    }, POSITION_SYNC_INTERVAL_MS);
   }
 
   stopBackgroundLoops(): void {
-    if (this.depositTimer) clearInterval(this.depositTimer);
-    if (this.tickerTimer) clearInterval(this.tickerTimer);
     if (this.topicTimer) clearInterval(this.topicTimer);
-    this.depositTimer = null;
-    this.tickerTimer = null;
+    if (this.positionSyncTimer) clearInterval(this.positionSyncTimer);
     this.topicTimer = null;
-  }
-
-  private async pollChainEvents(): Promise<void> {
-    const latest = await this.publicClient.getBlockNumber();
-    if (this.lastScannedBlock === null) {
-      this.lastScannedBlock = latest;
-      return;
-    }
-    if (latest <= this.lastScannedBlock) return;
-
-    const fromBlock = this.lastScannedBlock + 1n;
-    const toBlock = latest - fromBlock > 50n ? fromBlock + 50n : latest;
-    this.lastScannedBlock = toBlock;
-
-    const gatewayAddr = getAddress(SEPOLIA_ADDRESSES.contracts.depositGateway);
-    const marketSimAddr = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim);
-
-    const [walletDepositLogs, legacyDepositLogs, withdrawLogs] = await Promise.all([
-      this.publicClient.getLogs({
-        address: gatewayAddr,
-        event: WALLET_DEPOSITED_EVENT,
-        fromBlock,
-        toBlock,
-      }),
-      this.publicClient.getLogs({
-        address: gatewayAddr,
-        event: THESIS_DEPOSITED_EVENT,
-        fromBlock,
-        toBlock,
-      }),
-      this.publicClient.getLogs({
-        address: marketSimAddr,
-        event: WALLET_WITHDRAWN_EVENT,
-        fromBlock,
-        toBlock,
-      }),
-    ]);
-
-    for (const log of walletDepositLogs) {
-      const { depositId, user, token, amount } = log.args;
-      if (!depositId || !user || !token || amount === undefined) continue;
-      void this.processWalletDeposit({
-        depositId,
-        userAddress: getAddress(user),
-        token: getAddress(token),
-        amountRaw: amount,
-        depositTxHash: log.transactionHash,
-      }).catch((err) => {
-        console.error(`Auto-detected WalletDeposited ${depositId} failed:`, err);
-      });
-    }
-
-    for (const log of legacyDepositLogs) {
-      const { thesisId, user, topic, isDoom, token, amount } = log.args;
-      if (!thesisId || !user || !topic || !token || amount === undefined) continue;
-      void this.processThesisDeposit({
-        onchainThesisId: thesisId,
-        userAddress: getAddress(user),
-        topic,
-        stance: isDoom ? 'doom' : 'bloom',
-        depositToken: getAddress(token),
-        depositAmountRaw: amount,
-        depositTxHash: log.transactionHash,
-      }).catch((err) => {
-        console.error(`Auto-detected ThesisDeposited ${thesisId} failed:`, err);
-      });
-    }
-
-    for (const log of withdrawLogs) {
-      const { user, amount } = log.args;
-      if (!user || amount === undefined) continue;
-      void this.processWalletWithdrawalEvent({
-        userAddress: getAddress(user),
-        amountRaw: amount,
-        txHash: log.transactionHash,
-      }).catch((err) => {
-        console.error(`Auto-detected WalletWithdrawn ${log.transactionHash} failed:`, err);
-      });
-    }
+    this.positionSyncTimer = null;
   }
 }

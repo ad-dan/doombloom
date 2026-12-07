@@ -4,37 +4,31 @@ import {
   ArrowUpRight,
   Bot,
   Briefcase,
-  CheckCircle2,
+  Coins,
   Compass,
   Loader2,
-  LogOut,
-  Shield,
   SlidersHorizontal,
   Wallet,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useMemo, type ReactNode } from 'react';
-import { formatEther } from 'viem';
-import {
-  useBalance,
-  useChainId,
-  useConnect,
-  useConnection,
-  useDisconnect,
-  useSwitchChain,
-} from 'wagmi';
-import { sepolia } from 'wagmi/chains';
 import { useAppState } from '@/components/AppContext';
 import { BrandDuoAvatar, DaisyDoodle } from '@/components/Mascots';
-import { etherscanAddressUrl, formatUsd, truncateHex } from '@/lib/format';
+import { WalletModal } from '@/components/WalletModal';
+import {
+  formatUsd,
+  solanaExplorerAddressUrl,
+  solanaExplorerTxUrl,
+  truncateAddress,
+} from '@/lib/format';
 import { isActiveConvictionLifecycle, summarizeConviction } from '@/lib/positions';
 
 interface NavItem {
   href: string;
   label: string;
   badge?: string;
-  mobileOnlyBadge?: boolean;
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -43,67 +37,36 @@ export function AppShell({ children }: { children: ReactNode }) {
   const {
     adminMode,
     toggleAdminMode,
+    walletAddress,
+    setWalletDialogOpen,
+    usdcBalance,
+    isMintingFaucet,
+    faucetNotice,
+    clearFaucetNotice,
+    mintTestUsdc,
     theses,
     positions,
     health,
     snapshotError,
-    walletSummary,
-    siweToken,
-    isSigningIn,
-    signOutSiwe,
   } = useAppState();
 
-  const { address, isConnected } = useConnection();
-  const chainId = useChainId();
-  const { connectors, mutateAsync: connectAsync, isPending: isConnecting } = useConnect();
-  const { mutateAsync: disconnectAsync } = useDisconnect();
-  const { mutateAsync: switchChainAsync } = useSwitchChain();
-
-  const { data: walletEthBal } = useBalance({
-    address,
-    chainId: sepolia.id,
-    query: { enabled: Boolean(address) },
-  });
-
   const openPositionsCount = useMemo(() => {
-    if (!isConnected || !address) return 0;
-    const normalized = address.toLowerCase();
+    if (!walletAddress) return 0;
     return theses
-      .filter((t) => t.user_address.toLowerCase() === normalized)
+      .filter((t) => t.user_address === walletAddress)
       .filter((t) => isActiveConvictionLifecycle(summarizeConviction(t, positions).lifecycle))
       .length;
-  }, [address, isConnected, positions, theses]);
+  }, [positions, theses, walletAddress]);
 
   const userNav: NavItem[] = [
-    { href: '/', label: 'Invest' },
+    { href: '/', label: 'Feed' },
     {
       href: '/positions',
-      label: 'Positions',
+      label: 'Portfolio',
       badge: openPositionsCount > 0 ? String(openPositionsCount) : undefined,
     },
-    {
-      href: '/wallet',
-      label: 'Wallet',
-      badge: isConnected && walletSummary ? formatUsd(walletSummary.availableUsd) : undefined,
-      mobileOnlyBadge: true,
-    },
+    { href: '/agents', label: 'Agents' },
   ];
-
-  const adminNav: NavItem[] = [
-    { href: '/agents', label: 'Agent Brain' },
-    { href: '/guardrails', label: 'Guardrails' },
-  ];
-
-  const handleConnect = async () => {
-    const injectedConnector = connectors[0];
-    if (!injectedConnector) return;
-    await connectAsync({ connector: injectedConnector, chainId: sepolia.id });
-  };
-
-  const handleDisconnect = async () => {
-    signOutSiwe();
-    await disconnectAsync();
-  };
 
   const renderNavIcon = (href: string) => {
     switch (href) {
@@ -111,22 +74,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         return <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case '/positions':
         return <Briefcase className="h-4 w-4 shrink-0" aria-hidden="true" />;
-      case '/wallet':
-        return <Wallet className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case '/agents':
-        return <Bot className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
-      case '/guardrails':
       default:
-        return <Shield className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+        return <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />;
     }
   };
 
   return (
     <div className="flex min-h-screen flex-col">
-      {/* Compact Single-Row Top Header (avoid backdrop-filter on <md so fixed mobile bottom dock anchors to viewport) */}
       <header className="sticky top-0 z-30 border-b-[2.5px] border-[#141414] bg-[var(--bg-canvas)] md:bg-[var(--bg-canvas)]/90 md:backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2.5 px-4 py-2.5 sm:gap-3 sm:px-6">
-          {/* Brand */}
           <Link
             href="/"
             className="group flex shrink-0 items-center gap-2 no-underline sm:gap-2.5"
@@ -138,7 +95,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             </span>
           </Link>
 
-          {/* Primary Navigation (inline dark pill rail on desktop, floating bottom dock on mobile) */}
           <nav
             aria-label="Primary"
             className="fixed inset-x-4 bottom-3 z-40 flex justify-center md:static md:inset-auto"
@@ -160,15 +116,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       {renderNavIcon(item.href)}
                       <span>{item.label}</span>
                       {item.badge && (
-                        <span
-                          className={`rounded-full border-[1.5px] border-[#141414] px-1.5 py-0.5 text-[10px] font-extrabold leading-none tabular-nums ${
-                            item.mobileOnlyBadge ? 'sm:hidden ' : ''
-                          }${
-                            item.href === '/wallet'
-                              ? 'bg-[var(--bloom)] text-[var(--ink)]'
-                              : 'bg-[var(--solar)] text-[var(--ink)]'
-                          }`}
-                        >
+                        <span className="rounded-full border-[1.5px] border-[#141414] bg-[var(--solar)] px-1.5 py-0.5 text-[10px] font-extrabold leading-none text-[var(--ink)] tabular-nums">
                           {item.badge}
                         </span>
                       )}
@@ -179,80 +127,47 @@ export function AppShell({ children }: { children: ReactNode }) {
             </ul>
           </nav>
 
-          {/* Right Wallet & Mode Controls */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {!isConnected ? (
-              <button
-                type="button"
-                onClick={handleConnect}
-                disabled={isConnecting}
-                className="nb-btn bg-[var(--solar)] px-3.5 text-xs sm:text-sm"
-              >
-                <Wallet className="h-4 w-4" aria-hidden="true" />
-                <span>{isConnecting ? 'Connecting…' : 'Connect'}</span>
-              </button>
-            ) : chainId !== sepolia.id ? (
-              <button
-                type="button"
-                onClick={() => switchChainAsync({ chainId: sepolia.id })}
-                className="nb-btn bg-[var(--doom)] px-3.5 text-xs sm:text-sm"
-              >
-                Switch Sepolia
-              </button>
-            ) : (
-              <div className="flex items-center gap-1.5">
-                <Link
-                  href="/wallet"
-                  title="Open Vault & Deposit"
-                  className={`hidden items-center gap-1.5 rounded-full border-2 border-[#141414] px-3 py-1.5 text-xs font-extrabold tabular-nums no-underline shadow-[2px_2px_0_#141414] transition-transform hover:-translate-y-0.5 sm:inline-flex ${
-                    (walletSummary?.availableUsd ?? 0) > 0
-                      ? 'bg-[var(--bloom)]'
-                      : 'bg-[var(--solar)]'
-                  }`}
-                >
-                  <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{walletSummary ? formatUsd(walletSummary.availableUsd) : '$0.00'}</span>
-                </Link>
-
-                {siweToken ? (
-                  <span
-                    title="Signed in for 0-popup betting"
-                    className="hidden items-center gap-1.5 rounded-full border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-1.5 text-[11px] font-bold shadow-[2px_2px_0_#141414] md:inline-flex"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5 text-[#15803d]" aria-hidden="true" />
-                    <span className="font-mono">{truncateHex(address, 5, 4)}</span>
-                    {walletEthBal && (
-                      <span className="border-s border-[#141414]/20 ps-1.5 font-mono text-[10px] text-[var(--ink-muted)]">
-                        {Number(formatEther(walletEthBal.value)).toFixed(2)} ETH
-                      </span>
-                    )}
-                  </span>
-                ) : isSigningIn ? (
-                  <span
-                    role="status"
-                    aria-live="polite"
-                    className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#141414] bg-[var(--sky)] px-2.5 py-1.5 text-[11px] font-bold"
-                  >
-                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                    <span className="hidden sm:inline">Signing in…</span>
-                  </span>
-                ) : (
-                  <span className="hidden rounded-full border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-1.5 font-mono text-[11px] font-bold md:inline-flex">
-                    {truncateHex(address, 5, 4)}
-                  </span>
-                )}
-
+            {walletAddress && (
+              <>
                 <button
                   type="button"
-                  onClick={handleDisconnect}
-                  aria-label="Disconnect wallet"
-                  title="Disconnect wallet"
-                  className="nb-icon-btn bg-[var(--surface)] hover:bg-[var(--doom-soft)]"
+                  onClick={() => void mintTestUsdc()}
+                  disabled={isMintingFaucet}
+                  title="Mint 1,000 Devnet Test USDC"
+                  className="nb-pill-chip hidden min-h-[38px] bg-[var(--bloom)] px-3 text-xs font-extrabold hover:bg-[var(--solar)] disabled:opacity-60 sm:inline-flex"
                 >
-                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                  {isMintingFaucet ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Coins className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>{isMintingFaucet ? 'Minting…' : '+1k mUSDC'}</span>
                 </button>
-              </div>
+
+                <span
+                  className="nb-badge hidden bg-[var(--surface)] px-2.5 py-1.5 font-mono text-xs font-extrabold tabular-nums md:inline-flex"
+                  title="Devnet Test USDC balance"
+                >
+                  {usdcBalance !== null ? formatUsd(usdcBalance) : '$—'}
+                </span>
+              </>
             )}
+
+            <button
+              type="button"
+              onClick={() => setWalletDialogOpen(true)}
+              className={`nb-pill-chip min-h-[38px] px-3 text-xs font-extrabold ${
+                walletAddress
+                  ? 'bg-[var(--solar)] hover:bg-[var(--solar-soft)]'
+                  : 'bg-[var(--solar)] hover:bg-[var(--bloom)]'
+              }`}
+            >
+              <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {walletAddress ? truncateAddress(walletAddress, 4, 4) : 'Connect Wallet'}
+              </span>
+            </button>
 
             <button
               type="button"
@@ -276,58 +191,74 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      {/* Optional Non-Sticky Admin Strip (only when Admin Mode enabled) */}
-      {adminMode && (
+      {adminMode && health?.ok && (
         <div className="border-b-[2.5px] border-[#141414] bg-[var(--lilac-soft)]">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
-            <nav aria-label="Admin" className="flex flex-wrap items-center gap-1.5">
-              <span className="nb-badge bg-[var(--lilac)] text-[10px] uppercase">
-                Inspector
+            <span className="nb-badge bg-[var(--lilac)] text-[10px] uppercase">
+              Inspector
+            </span>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] font-bold">
+              <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-0.5">
+                <span className="nb-pulse-ring inline-block h-2 w-2 rounded-full bg-[#16a34a]" />
+                Solana Devnet{health.slot ? ` #${health.slot}` : ''}
               </span>
-              {adminNav.map((item) => {
-                const current = pathname === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    aria-current={current ? 'page' : undefined}
-                    className={`nb-pill-chip min-h-[32px] px-3 text-xs no-underline ${
-                      current
-                        ? 'bg-[var(--solar)] shadow-[2px_2px_0_#141414]'
-                        : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
-                    }`}
-                  >
-                    {renderNavIcon(item.href)}
-                    <span>{item.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
-
-            {health?.ok && (
-              <div className="flex items-center gap-2 font-mono text-[11px] font-bold">
-                <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-0.5">
-                  <span className="nb-pulse-ring inline-block h-2 w-2 rounded-full bg-[#16a34a]" />
-                  Sepolia #{health.blockNumber}
+              {typeof health.activeDevnetMarketsCount === 'number' && (
+                <span className="inline-flex items-center rounded-full border-2 border-[#141414] bg-[var(--bloom-soft)] px-2.5 py-0.5">
+                  {health.activeDevnetMarketsCount} Live Pools
                 </span>
-                {health.bloxchainAccount && (
-                  <a
-                    href={etherscanAddressUrl(health.bloxchainAccount)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-0.5 rounded-full border-2 border-[#141414] bg-[var(--solar-soft)] px-2.5 py-0.5 no-underline hover:bg-[var(--solar)]"
-                  >
-                    Vault {truncateHex(health.bloxchainAccount, 6, 4)}
-                    <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-                  </a>
-                )}
-              </div>
-            )}
+              )}
+              {health.pmAmmProgramId && (
+                <a
+                  href={solanaExplorerAddressUrl(health.pmAmmProgramId)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-0.5 rounded-full border-2 border-[#141414] bg-[var(--solar-soft)] px-2.5 py-0.5 no-underline hover:bg-[var(--solar)]"
+                >
+                  pm-AMM {truncateAddress(health.pmAmmProgramId, 4, 4)}
+                  <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                </a>
+              )}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Sync Warning if Supabase fails */}
+      {faucetNotice && (
+        <div className="mx-auto mt-3 w-full max-w-5xl px-4 sm:px-6">
+          <div
+            role="status"
+            className={`nb-card-sm flex items-center justify-between gap-3 px-4 py-2.5 text-xs font-bold ${
+              faucetNotice.isError
+                ? 'bg-[var(--doom-soft)] text-[#7f1d1d]'
+                : 'bg-[var(--bloom-soft)] text-[#14532d]'
+            }`}
+          >
+            <span className="flex flex-wrap items-center gap-2">
+              <span>{faucetNotice.text}</span>
+              {faucetNotice.txSig && (
+                <a
+                  href={solanaExplorerTxUrl(faucetNotice.txSig)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-0.5 underline"
+                >
+                  Explorer Tx
+                  <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                </a>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={clearFaucetNotice}
+              aria-label="Dismiss faucet notice"
+              className="rounded-full p-1 hover:bg-black/10"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {snapshotError && (
         <div className="mx-auto mt-4 w-full max-w-5xl px-4 sm:px-6">
           <div
@@ -339,7 +270,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      {/* Main Content */}
       <main
         id="main-content"
         tabIndex={-1}
@@ -361,11 +291,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
           {adminMode && (
             <span className="font-mono text-[11px]">
-              Solana Devnet · pm-AMM + Jupiter
+              Solana Devnet · Paradigm pm-AMM
             </span>
           )}
         </div>
       </footer>
+
+      <WalletModal />
     </div>
   );
 }

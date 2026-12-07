@@ -1,33 +1,31 @@
 import type { Metadata } from 'next';
 
-const DEFAULT_SITE_URL = 'https://doomorbloom.vercel.app';
+const DEFAULT_SITE_URL = 'https://doblo.vercel.app';
 
 export const SITE_NAME = 'DoomOrBloom';
-export const SITE_TAGLINE = 'Conviction Markets on Sepolia';
+export const SITE_TAGLINE = 'Conviction Markets on Solana';
 export const DEFAULT_TITLE = `${SITE_NAME} | ${SITE_TAGLINE}`;
 export const DEFAULT_DESCRIPTION =
-  'Pick any topic, back Doom or Bloom, and let four autonomous agents scan Polymarket odds, swap via Uniswap, and execute inside Bloxchain on-chain guardrails.';
+  'Post a thesis or pick a topic, back Doom or Bloom, and let four autonomous agents compile pm-AMM prediction baskets for 1-click Phantom signing on Solana Devnet.';
 
 export const DEFAULT_OG_IMAGE = {
   url: '/og-image.png',
   width: 1200,
   height: 630,
   type: 'image/png',
-  alt: 'DoomOrBloom — Pick a topic and bet Doom or Bloom with four autonomous agents scanning Polymarket odds, swapping via Uniswap, and executing inside Bloxchain on-chain guardrails on Sepolia.',
+  alt: 'DoomOrBloom — Conviction Markets on Solana Devnet powered by four autonomous AI agents and Paradigm pm-AMM.',
 };
 
 export const SITE_KEYWORDS = [
   'DoomOrBloom',
+  'Solana',
   'conviction markets',
   'prediction markets',
+  'pm-AMM',
   'Polymarket',
-  'Uniswap Trading API',
-  'Bloxchain',
-  'ENSv2',
-  'ERC-8004',
-  'x402',
+  'Phantom',
   'autonomous agents',
-  'Ethereum Sepolia',
+  'Solana Devnet',
 ];
 
 export function getSiteUrl(): string {

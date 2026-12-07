@@ -1,90 +1,84 @@
-import type { AgentRole } from './ens.js';
+import type { AgentRole } from './solana.js';
 
 export type ThesisStance = 'doom' | 'bloom';
-export type ThesisStatus = 'queued' | 'analyzing' | 'swapping' | 'active' | 'settled' | 'failed';
+export type ThesisEntryMode = 'tweet' | 'quick';
+export type TradeAction = 'ORIGINAL' | 'APE' | 'FADE';
+export type ThesisStatus =
+  | 'open'
+  | 'queued'
+  | 'analyzing'
+  | 'swapping'
+  | 'active'
+  | 'settled'
+  | 'failed';
 export type PositionSide = 'YES' | 'NO';
 export type PositionStatus = 'OPEN' | 'WON' | 'LOST' | 'CLOSED';
+export type MarketSourceType = 'MIRRORED' | 'CUSTOM_PYTH' | 'CUSTOM_EVENT';
+export type MarketStatus = 'OPEN' | 'RESOLVED_YES' | 'RESOLVED_NO';
 
 export type AgentEventType =
   | 'gamma_scan'
   | 'llm_mapping'
   | 'critic_audit'
-  | 'uniswap_swap'
-  | 'bloxchain_allowed'
-  | 'bloxchain_rejected'
-  | 'settlement'
-  | 'x402_paid'
-  | 'wallet_deposit'
-  | 'wallet_withdrawal';
+  | 'pm_amm_seed'
+  | 'pm_amm_swap'
+  | 'pm_amm_sell'
+  | 'pm_amm_claim'
+  | 'faucet_mint'
+  | 'settlement';
 
 export type CriticVerdict = 'APPROVED' | 'ADJUSTED' | 'REJECTED';
 
-export type WalletTxType =
-  | 'deposit'
-  | 'bet_debit'
-  | 'bet_refund'
-  | 'winnings_credit'
-  | 'withdrawal';
-
-export type WalletTxStatus =
-  | 'pending'
-  | 'swapping'
-  | 'confirming'
-  | 'completed'
-  | 'failed'
-  | 'refunded';
-
-export type SupportedDepositAssetSymbol = 'ETH' | 'WETH' | 'USDC' | string;
-
-export interface SupportedCryptoAsset {
-  symbol: SupportedDepositAssetSymbol;
+export interface SupportedSolanaAsset {
+  symbol: string;
   name: string;
-  address: `0x${string}`;
+  mint: string;
   isNative?: boolean;
   decimals: number;
-  supportsPermit?: boolean;
-  swapToUsdc: boolean;
 }
 
-export interface WalletAccountRecord {
-  user_address: string;
-  available_usdc_raw: number;
-  locked_usdc_raw: number;
-  min_bet_usd: number | null;
-  max_bet_usd: number | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface WalletTransactionRecord {
+export interface SolMarketRecord {
   id: string;
-  user_address: string;
-  type: WalletTxType;
-  token_address: string | null;
-  token_symbol: string | null;
-  token_amount_raw: string | null;
-  usdc_amount_raw: number;
-  usd_amount: number;
-  onchain_deposit_id: string | null;
-  tx_hash: string | null;
-  swap_tx_hash: string | null;
-  credit_tx_hash: string | null;
-  reference_id: string | null;
-  status: WalletTxStatus;
-  metadata: Record<string, unknown>;
+  market_id_hex: string;
+  onchain_market_id?: number | null;
+  market_pda: string;
+  vault_pda: string;
+  yes_mint?: string | null;
+  no_mint?: string | null;
+  source_type: MarketSourceType;
+  external_condition_id: string | null;
+  question: string;
+  yes_price: number;
+  reserve_yes: number;
+  reserve_no: number;
+  liquidity_l0: number;
+  expiry_ts: string;
+  pyth_feed_id: string | null;
+  target_price: number | null;
+  status: MarketStatus;
+  init_tx_sig: string | null;
   created_at: string;
   updated_at: string;
 }
 
-export interface WalletSummaryResponse {
-  account: WalletAccountRecord;
-  onchainBalanceUsdcRaw: string;
-  availableUsd: number;
-  lockedUsd: number;
-  withdrawableUsd: number;
-  protocolMinBetUsd: number;
-  supportedAssets: SupportedCryptoAsset[];
-  transactions: WalletTransactionRecord[];
+export interface ThesisLegBlueprint {
+  conditionId: string;
+  marketSlug: string;
+  question: string;
+  side: PositionSide;
+  entryPrice: number;
+  weightBps: number;
+  rationale: string;
+  sourceType?: MarketSourceType;
+  marketIdHex?: string;
+  onchainMarketId?: number | null;
+  marketPda?: string | null;
+  yesMint?: string | null;
+  noMint?: string | null;
+  creatorAuthority?: string | null;
+  pythFeedId?: string | null;
+  targetPrice?: number | null;
+  expiryTs?: string | null;
 }
 
 export interface ThesisRecord {
@@ -93,14 +87,22 @@ export interface ThesisRecord {
   user_address: string;
   topic: string;
   stance: ThesisStance;
+  entry_mode?: ThesisEntryMode;
+  raw_text?: string | null;
+  is_public?: boolean;
+  parent_thesis_id?: string | null;
+  trade_action?: TradeAction;
+  counter_take?: string | null;
+  legs_blueprint?: ThesisLegBlueprint[] | null;
   deposit_token: string | null;
   deposit_amount_raw: string | null;
   deposit_tx_hash: string | null;
   amount_usd?: number | null;
   stake_usdc_raw?: string | null;
-  funding_source?: 'wallet_balance' | 'legacy_deposit';
+  funding_source?: string | null;
   swap_tx_hash: string | null;
   position_tx_hash: string | null;
+  trade_tx_sig?: string | null;
   status: ThesisStatus;
   created_at: string;
 }
@@ -121,6 +123,16 @@ export interface PositionRecord {
   status: PositionStatus;
   payout_usdc: number | null;
   settlement_tx_hash: string | null;
+  market_id_hex?: string | null;
+  onchain_market_id?: number | null;
+  market_pda?: string | null;
+  yes_mint?: string | null;
+  no_mint?: string | null;
+  position_pda?: string | null;
+  user_address?: string | null;
+  source_type?: MarketSourceType | null;
+  trade_tx_sig?: string | null;
+  claim_tx_sig?: string | null;
   updated_at: string;
 }
 
@@ -146,6 +158,60 @@ export interface ScoutMarketPick {
   liquidity: number;
   volume24hr: number;
   exposureType?: 'direct' | 'second_order';
+  sourceType?: MarketSourceType;
+  marketIdHex?: string;
+  onchainMarketId?: number | null;
+  marketPda?: string | null;
+  yesMint?: string | null;
+  noMint?: string | null;
+  creatorAuthority?: string | null;
+  expiryTs?: string | null;
+}
+
+export interface TradeLegQuoteSummary {
+  conditionId: string;
+  marketIdHex: string;
+  marketPda: string;
+  onchainMarketId: number | null;
+  question: string;
+  side: PositionSide;
+  direction: 'usdcToYes' | 'usdcToNo' | 'yesToUsdc' | 'noToUsdc';
+  collateralUsdc: number;
+  estimatedShares: number;
+  minSharesOut: number;
+  entryPrice: number;
+  feeUsdc: number;
+  weightBps: number;
+  rationale: string;
+  sourceType: MarketSourceType;
+  expiryTs?: string | null;
+  needsLiquiditySeed?: boolean;
+}
+
+export interface DraftThesisResponse {
+  thesis: ThesisRecord;
+  causalNarrative: string;
+  counterTake: string;
+  verdict: CriticVerdict;
+  summary: string;
+  legs: ThesisLegBlueprint[];
+}
+
+export interface PrepareTradeResponse {
+  thesisId: string;
+  action: TradeAction;
+  stance: ThesisStance;
+  topic: string;
+  serializedTx: string;
+  serializedTxs: string[];
+  recentBlockhash: string;
+  lookupTableAddress: string | null;
+  preparedMarketIds: string[];
+  legs: ThesisLegBlueprint[];
+  quoteSummary: TradeLegQuoteSummary[];
+  counterTake: string;
+  simulationOk: boolean;
+  simulationWarning?: string | null;
 }
 
 export interface CriticAuditResult {
@@ -153,55 +219,7 @@ export interface CriticAuditResult {
   summary: string;
   approvedPicks: ScoutMarketPick[];
   rejectedConditionIds: string[];
-}
-
-export interface X402Challenge {
-  scheme: 'exact';
-  network: 'eip155:11155111';
-  asset: string;
-  payTo: string;
-  maxAmountRequired: string;
-  resource: string;
-  description: string;
-}
-
-export interface X402PaymentHeader {
-  txHash: `0x${string}`;
-  chainId: number;
-  payer: `0x${string}`;
-}
-
-export interface X402ReceiptRecord {
-  tx_hash: string;
-  payer_address: string;
-  amount_raw: string;
-  topic: string;
-  stance: ThesisStance;
-  created_at: string;
-}
-
-export interface X402ThesisResponse {
-  ok: true;
-  topic: string;
-  stance: ThesisStance;
-  agent: {
-    scout: string;
-    critic: string;
-  };
-  payment: {
-    txHash: `0x${string}`;
-    payer: `0x${string}`;
-    payTo: `0x${string}`;
-    asset: `0x${string}`;
-    amountRaw: string;
-    amountUsdc: string;
-    network: 'eip155:11155111';
-  };
-  audit: CriticAuditResult;
-  markets: ScoutMarketPick[];
-  candidateCount: number;
-  usedFallbackMarkets: boolean;
-  usedFallbackLlm: boolean;
+  counterTake?: string;
 }
 
 export type TopicCategory =

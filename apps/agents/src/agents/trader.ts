@@ -1,607 +1,489 @@
-import type { MetaTransaction } from '@bloxchain/sdk';
-import {
-  SEPOLIA_ADDRESSES,
-  doomBloomMarketSimAbi,
-  type AgentEventType,
-  type ScoutMarketPick,
+import type {
+  PrepareTradeResponse,
+  ScoutMarketPick,
+  ThesisLegBlueprint,
+  TradeAction,
+  TradeLegQuoteSummary,
 } from '@doomorbloom/shared';
 import {
-  decodeEventLog,
-  encodeFunctionData,
-  erc20Abi,
-  formatUnits,
-  getAddress,
-  isHex,
-  keccak256,
-  toBytes,
-  toFunctionSelector,
-  type Address,
-  type Hex,
-  type PublicClient,
-  type TransactionReceipt,
-} from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
+  ASSOCIATED_TOKEN_PROGRAM_ID,
+  TOKEN_PROGRAM_ID,
+  createAssociatedTokenAccountIdempotentInstruction,
+  getAssociatedTokenAddressSync,
+} from '@solana/spl-token';
+import { AddressLookupTableAccount, PublicKey, TransactionInstruction } from '@solana/web3.js';
 import {
-  createGovernedAccountClients,
-  signGuardedMetaTx,
-} from '../lib/bloxchain.js';
-import { appendAgentLog } from '../lib/supabase.js';
-import { getUniswapSwapCalldata } from '../lib/uniswap.js';
+  buildMultiLegSwapVersionedTx,
+  compileInstructionsToV0Tx,
+  estimatePostSeedSwapOutputMicro,
+  marketState,
+  minOutput,
+  quoteSwap,
+} from '../lib/pm-amm.js';
+import { getPositionById } from '../lib/supabase.js';
+import type { WardenService } from './warden.js';
 
-export type MetaTxBroadcaster = (params: {
-  eventType: AgentEventType;
-  message: string;
-  signedMetaTx: MetaTransaction;
-  metadata?: Record<string, unknown>;
-}) => Promise<{ txHash: Hex; receipt: TransactionReceipt }>;
+const SOLANA_MAX_TX_BYTES = 1232;
 
-export interface ExecuteDepositSwapAndCreditInput {
-  publicClient: PublicClient;
-  bloxchainAccount: Address;
-  depositId: Hex;
-  userAddress: Address;
-  depositToken: Address;
-  depositAmountRaw: bigint;
-  tokenSymbol: string;
-  tokenDecimals: number;
-  broadcastMetaTx: MetaTxBroadcaster;
-}
-
-export interface ExecuteDepositSwapAndCreditResult {
-  swapTxHash: Hex | null;
-  creditTxHash: Hex;
-  usdcCreditedRaw: bigint;
-}
-
-export interface ExecuteTraderPipelineInput {
-  publicClient: PublicClient;
-  bloxchainAccount: Address;
-  thesisDbId: string;
-  onchainThesisId: Hex;
-  userAddress: Address;
-  fundingSource?: 'wallet_balance' | 'legacy_deposit';
-  depositToken?: Address;
-  depositAmountRaw: bigint;
-  approvedPicks: ScoutMarketPick[];
-  existingSwapTxHash?: Hex | null;
-  onSwapCompleted?: (swapTxHash: Hex) => Promise<void>;
-  broadcastMetaTx: MetaTxBroadcaster;
-}
-
-export interface OpenedOnchainPosition {
-  onchainPositionId: number;
-  pick: ScoutMarketPick;
-  entryPriceBps: number;
+export function buildSwapQuotePreview(
+  amountUsd: number,
+  picks: ScoutMarketPick[],
+): Array<{
+  conditionId: string;
+  question: string;
+  side: 'YES' | 'NO';
   collateralUsdc: number;
-  shares: number;
-}
-
-export interface ExecuteTraderPipelineResult {
-  swapTxHash: Hex | null;
-  positionTxHash: Hex;
-  usdcAllocatedRaw: bigint;
-  openedPositions: OpenedOnchainPosition[];
-}
-
-function sliceParams(fullCalldata: Hex): Hex {
-  return `0x${fullCalldata.slice(10)}` as Hex;
-}
-
-function toConditionBytes32(rawConditionId: string): Hex {
-  if (isHex(rawConditionId) && rawConditionId.length === 66) {
-    return rawConditionId;
-  }
-  return keccak256(toBytes(rawConditionId));
-}
-
-function splitCollateralByBps(totalRaw: bigint, picks: ScoutMarketPick[]): bigint[] {
-  if (picks.length === 0) return [];
-  const rawAllocations = picks.map((p) => (totalRaw * BigInt(p.weightBps)) / 10_000n);
-  const sum = rawAllocations.reduce((acc, v) => acc + v, 0n);
-  rawAllocations[0] += totalRaw - sum;
-  return rawAllocations;
-}
-
-async function ensureBloxchainErc20Allowance(params: {
-  publicClient: PublicClient;
-  guardController: ReturnType<typeof createGovernedAccountClients>['guardController'];
-  metaTxSigner: ReturnType<typeof createGovernedAccountClients>['metaTxSigner'];
-  bloxchainAccount: Address;
-  traderAddress: Address;
-  traderPk: Hex;
-  token: Address;
-  spender: Address;
-  requiredAmount: bigint;
-  logMessage: string;
-  broadcastMetaTx: MetaTxBroadcaster;
-}): Promise<void> {
-  const currentAllowance = (await params.publicClient.readContract({
-    address: params.token,
-    abi: erc20Abi,
-    functionName: 'allowance',
-    args: [params.bloxchainAccount, params.spender],
-  })) as bigint;
-
-  if (currentAllowance >= params.requiredAmount) return;
-
-  const approveCalldata = encodeFunctionData({
-    abi: erc20Abi,
-    functionName: 'approve',
-    args: [params.spender, params.requiredAmount],
-  });
-  const signedApprove = await signGuardedMetaTx(
-    params.publicClient,
-    params.guardController,
-    params.metaTxSigner,
-    {
-      accountAddress: params.bloxchainAccount,
-      signerAddress: params.traderAddress,
-      signerPrivateKey: params.traderPk,
-      target: params.token,
-      selector: toFunctionSelector('approve(address,uint256)'),
-      executionParams: sliceParams(approveCalldata),
-    },
-  );
-  await params.broadcastMetaTx({
-    eventType: 'bloxchain_allowed',
-    message: params.logMessage,
-    signedMetaTx: signedApprove,
+  estimatedShares: number;
+}> {
+  return picks.map((pick) => {
+    const collateralUsdc = (amountUsd * pick.weightBps) / 10_000;
+    const price = Math.max(0.02, Math.min(0.98, pick.entryPrice));
+    return {
+      conditionId: pick.conditionId,
+      question: pick.question,
+      side: pick.side,
+      collateralUsdc,
+      estimatedShares: collateralUsdc / price,
+    };
   });
 }
 
-async function swapDepositTokenToUsdc(params: {
-  publicClient: PublicClient;
-  guardController: ReturnType<typeof createGovernedAccountClients>['guardController'];
-  metaTxSigner: ReturnType<typeof createGovernedAccountClients>['metaTxSigner'];
-  bloxchainAccount: Address;
-  traderAddress: Address;
-  traderPk: Hex;
-  uniswapKey: string;
-  tokenIn: Address;
-  tokenSymbol: string;
-  tokenDecimals: number;
-  amountInRaw: bigint;
-  thesisDbId?: string | null;
-  broadcastMetaTx: MetaTxBroadcaster;
-}): Promise<{ swapTxHash: Hex; usdcReceivedRaw: bigint }> {
-  const usdcAddress = getAddress(SEPOLIA_ADDRESSES.tokens.usdc);
-  const quote = await getUniswapSwapCalldata({
-    apiKey: params.uniswapKey,
-    tokenIn: params.tokenIn,
-    tokenOut: usdcAddress,
-    amountRaw: params.amountInRaw,
-    swapper: params.bloxchainAccount,
-    slippageTolerance: 5,
-  });
-
-  await appendAgentLog({
-    thesisId: params.thesisDbId ?? null,
-    agentRole: 'trader',
-    eventType: 'uniswap_swap',
-    message: `Zoomer quoted Uniswap ${quote.routing} route (${formatUnits(
-      params.amountInRaw,
-      params.tokenDecimals,
-    )} ${params.tokenSymbol} → ~${formatUnits(quote.expectedOutRaw, 6)} USDC) via ${quote.target}.`,
-    metadata: {
-      routing: quote.routing,
-      swapTarget: quote.target,
-      tokenIn: params.tokenIn,
-      tokenOut: usdcAddress,
-      amountInRaw: params.amountInRaw.toString(),
-      expectedOutRaw: quote.expectedOutRaw.toString(),
-    },
-  });
-
-  await ensureBloxchainErc20Allowance({
-    publicClient: params.publicClient,
-    guardController: params.guardController,
-    metaTxSigner: params.metaTxSigner,
-    bloxchainAccount: params.bloxchainAccount,
-    traderAddress: params.traderAddress,
-    traderPk: params.traderPk,
-    token: params.tokenIn,
-    spender: quote.target,
-    requiredAmount: params.amountInRaw,
-    logMessage: `Bloxchain GuardController approved ${params.tokenSymbol} spend for Uniswap proxy ${quote.target}.`,
-    broadcastMetaTx: params.broadcastMetaTx,
-  });
-
-  const usdcBefore = (await params.publicClient.readContract({
-    address: usdcAddress,
-    abi: erc20Abi,
-    functionName: 'balanceOf',
-    args: [params.bloxchainAccount],
-  })) as bigint;
-
-  const swapSelector = quote.data.slice(0, 10) as Hex;
-  const signedSwap = await signGuardedMetaTx(
-    params.publicClient,
-    params.guardController,
-    params.metaTxSigner,
-    {
-      accountAddress: params.bloxchainAccount,
-      signerAddress: params.traderAddress,
-      signerPrivateKey: params.traderPk,
-      target: quote.target,
-      value: quote.value,
-      selector: swapSelector,
-      executionParams: sliceParams(quote.data),
-    },
-  );
-  const swapExec = await params.broadcastMetaTx({
-    eventType: 'uniswap_swap',
-    message: `Zoomer executed Bloxchain-guarded Uniswap swap (${params.tokenSymbol} → Sepolia USDC).`,
-    signedMetaTx: signedSwap,
-    metadata: { swapTarget: quote.target, routing: quote.routing },
-  });
-
-  const usdcAfter = (await params.publicClient.readContract({
-    address: usdcAddress,
-    abi: erc20Abi,
-    functionName: 'balanceOf',
-    args: [params.bloxchainAccount],
-  })) as bigint;
-
-  const acquired = usdcAfter > usdcBefore ? usdcAfter - usdcBefore : 0n;
-  let usdcReceivedRaw = acquired > 0n ? acquired : quote.expectedOutRaw;
-  if (usdcReceivedRaw === 0n || usdcAfter < usdcReceivedRaw) {
-    usdcReceivedRaw = usdcAfter;
-  }
-  if (usdcReceivedRaw === 0n) {
-    throw new Error('Bloxchain account received 0 USDC after Uniswap swap');
-  }
-
-  return { swapTxHash: swapExec.txHash, usdcReceivedRaw };
+function allocateUsdMicroAcrossLegs(totalUsd: number, weightsBps: number[]): number[] {
+  const totalMicro = Math.max(10_000, Math.round(totalUsd * 1_000_000));
+  const raw = weightsBps.map((w) => Math.max(1_000, Math.floor((totalMicro * w) / 10_000)));
+  const sum = raw.reduce((a, b) => a + b, 0);
+  raw[0] += totalMicro - sum;
+  return raw;
 }
 
 /**
- * Converts a user's deposited token (if non-USDC) to Sepolia USDC via Uniswap, then credits
- * the user's withdrawable balance inside `DoomBloomMarketSim` via Bloxchain GuardController.
+ * Zoomer (`trader`):
+ * Assembles 1-click multi-leg Predict pm-AMM `VersionedTransaction`s with exact curve quotes
+ * (`quoteSwap` + 2% protocol fee + slippage tolerance), optional Boomer ALT compression,
+ * and pre-flight `simulateTransaction`.
  */
-export async function executeDepositSwapAndCredit(
-  input: ExecuteDepositSwapAndCreditInput,
-): Promise<ExecuteDepositSwapAndCreditResult> {
-  const traderPk = process.env.TRADER_PRIVATE_KEY?.trim() as Hex | undefined;
-  if (!traderPk) throw new Error('Missing TRADER_PRIVATE_KEY');
+export async function prepareMultiLegTradeTx(params: {
+  warden: WardenService;
+  thesisId: string;
+  topic: string;
+  stance: 'doom' | 'bloom';
+  action: TradeAction;
+  userAddress: string;
+  amountUsd: number;
+  legs: ThesisLegBlueprint[];
+  counterTake: string;
+  slippageBps?: number;
+}): Promise<PrepareTradeResponse> {
+  const userPubkey = new PublicKey(params.userAddress);
+  const slippageBps = params.slippageBps ?? 200;
 
-  const traderAccount = privateKeyToAccount(traderPk);
-  const bloxchainAccount = getAddress(input.bloxchainAccount);
-  const usdcAddress = getAddress(SEPOLIA_ADDRESSES.tokens.usdc);
-  const marketSimAddress = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim);
-  const depositToken = getAddress(input.depositToken);
+  // Apply APE vs FADE polarity BEFORE ensuring/quoting pools
+  const orientedLegs: ThesisLegBlueprint[] = params.legs.map((leg) => ({
+    ...leg,
+    side: params.action === 'FADE' ? (leg.side === 'YES' ? 'NO' : 'YES') : leg.side,
+  }));
 
-  const { guardController, metaTxSigner } = createGovernedAccountClients({
-    publicClient: input.publicClient,
-    accountAddress: bloxchainAccount,
-    readAs: traderAccount.address,
+  const ensured = await params.warden.ensurePoolsForLegs({
+    legs: orientedLegs,
+    thesisId: params.thesisId,
   });
 
-  let swapTxHash: Hex | null = null;
-  let usdcToCredit = input.depositAmountRaw;
+  const weights = ensured.map((e) => Math.max(100, e.blueprint.weightBps));
+  const legMicros = allocateUsdMicroAcrossLegs(params.amountUsd, weights);
+  const nowSecs = Math.floor(Date.now() / 1000);
 
-  if (depositToken.toLowerCase() !== usdcAddress.toLowerCase()) {
-    const uniswapKey = process.env.UNISWAP_API_KEY?.trim();
-    if (!uniswapKey) throw new Error('Missing UNISWAP_API_KEY');
+  const legTxInputs: Array<{
+    marketPda: PublicKey;
+    creatorAuthority: PublicKey;
+    direction: 'usdcToYes' | 'usdcToNo';
+    amountInMicro: number;
+    minOutputMicro: number;
+    depositMicro?: number;
+  }> = [];
 
-    const swapped = await swapDepositTokenToUsdc({
-      publicClient: input.publicClient,
-      guardController,
-      metaTxSigner,
-      bloxchainAccount,
-      traderAddress: traderAccount.address,
-      traderPk,
-      uniswapKey,
-      tokenIn: depositToken,
-      tokenSymbol: input.tokenSymbol,
-      tokenDecimals: input.tokenDecimals,
-      amountInRaw: input.depositAmountRaw,
-      broadcastMetaTx: input.broadcastMetaTx,
+  const quoteSummary: TradeLegQuoteSummary[] = [];
+
+  for (let i = 0; i < ensured.length; i++) {
+    const item = ensured[i];
+    const bp = item.blueprint;
+    const marketPda = new PublicKey(bp.marketPda!);
+    const creatorAuthority = new PublicKey(
+      bp.creatorAuthority || item.marketAccount.authority.toBase58(),
+    );
+    const direction: 'usdcToYes' | 'usdcToNo' =
+      bp.side === 'YES' ? 'usdcToYes' : 'usdcToNo';
+    const totalLegMicro = legMicros[i];
+    const st = marketState(item.marketAccount, nowSecs);
+
+    let swapInMicro = totalLegMicro;
+    let depositMicro = 0;
+    let estOutMicro = 0;
+    let minOutMicro = 1;
+    let feeMicro = Math.floor((totalLegMicro * 200) / 10_000);
+
+    if (item.needsLiquiditySeed || st.lEff <= 0) {
+      // Pool was initialized without initial LP; allocate 35% of leg stake as initial LP + 65% swap
+      depositMicro = Math.max(500_000, Math.floor(totalLegMicro * 0.35));
+      swapInMicro = Math.max(100_000, totalLegMicro - depositMicro);
+      const initialPriceBps = Math.round(st.price * 10_000) || 5_000;
+      estOutMicro = estimatePostSeedSwapOutputMicro({
+        depositMicro,
+        swapAmountInMicro: swapInMicro,
+        initialPriceBps,
+        direction,
+      });
+      minOutMicro = Math.max(1, Math.floor((estOutMicro * (10_000 - Math.max(slippageBps, 500))) / 10_000));
+      feeMicro = Math.floor((swapInMicro * 200) / 10_000);
+    } else {
+      const q = quoteSwap(item.marketAccount, direction, swapInMicro, nowSecs);
+      estOutMicro = q.out;
+      minOutMicro = Math.max(1, minOutput(q, slippageBps));
+      feeMicro = q.fee;
+    }
+
+    legTxInputs.push({
+      marketPda,
+      creatorAuthority,
+      direction,
+      amountInMicro: swapInMicro,
+      minOutputMicro: minOutMicro,
+      depositMicro: depositMicro > 0 ? depositMicro : undefined,
     });
-    swapTxHash = swapped.swapTxHash;
-    usdcToCredit = swapped.usdcReceivedRaw;
+
+    quoteSummary.push({
+      conditionId: bp.conditionId,
+      marketIdHex: item.marketRecord.market_id_hex,
+      marketPda: item.marketRecord.market_pda,
+      onchainMarketId: item.marketRecord.onchain_market_id ?? null,
+      question: bp.question,
+      side: bp.side,
+      direction,
+      collateralUsdc: totalLegMicro / 1_000_000,
+      estimatedShares: estOutMicro / 1_000_000,
+      minSharesOut: minOutMicro / 1_000_000,
+      entryPrice: bp.side === 'YES' ? st.price : 1 - st.price,
+      feeUsdc: feeMicro / 1_000_000,
+      weightBps: bp.weightBps,
+      rationale: bp.rationale,
+      sourceType: item.marketRecord.source_type,
+      expiryTs: bp.expiryTs ?? item.marketRecord.expiry_ts,
+      needsLiquiditySeed: item.needsLiquiditySeed,
+    });
   }
 
-  await ensureBloxchainErc20Allowance({
-    publicClient: input.publicClient,
-    guardController,
-    metaTxSigner,
-    bloxchainAccount,
-    traderAddress: traderAccount.address,
-    traderPk,
-    token: usdcAddress,
-    spender: marketSimAddress,
-    requiredAmount: usdcToCredit,
-    logMessage: `Bloxchain GuardController approved ${formatUnits(usdcToCredit, 6)} USDC to credit user wallet.`,
-    broadcastMetaTx: input.broadcastMetaTx,
+  const creatorAuthorities = legTxInputs.map((l) => l.creatorAuthority);
+  const feeAtaIxs = await params.warden.getMissingFeeAtaInstructions(userPubkey, creatorAuthorities);
+
+  // Use Boomer's ALT when compiling 3+ legs (or whenever raw tx exceeds 1232 bytes)
+  let lookupTable: AddressLookupTableAccount | null = null;
+  if (legTxInputs.length >= 3) {
+    lookupTable = await params.warden.getLookupTableForMarkets(
+      legTxInputs.map((l) => l.marketPda),
+    );
+  }
+
+  let built = await buildMultiLegSwapVersionedTx({
+    connection: params.warden.connection,
+    client: params.warden.readClient,
+    userPubkey,
+    legs: legTxInputs,
+    lookupTables: lookupTable ? [lookupTable] : undefined,
+    prependInstructions: feeAtaIxs,
   });
 
-  const creditSelector = toFunctionSelector('creditUserBalance(address,bytes32,uint256)');
-  const creditCalldata = encodeFunctionData({
-    abi: doomBloomMarketSimAbi,
-    functionName: 'creditUserBalance',
-    args: [getAddress(input.userAddress), input.depositId, usdcToCredit],
-  });
+  let rawBytes = built.tx.serialize();
+  if (rawBytes.length > SOLANA_MAX_TX_BYTES && !lookupTable) {
+    lookupTable = await params.warden.getLookupTableForMarkets(
+      legTxInputs.map((l) => l.marketPda),
+    );
+    if (lookupTable) {
+      built = await buildMultiLegSwapVersionedTx({
+        connection: params.warden.connection,
+        client: params.warden.readClient,
+        userPubkey,
+        legs: legTxInputs,
+        lookupTables: [lookupTable],
+        prependInstructions: feeAtaIxs,
+      });
+      rawBytes = built.tx.serialize();
+    }
+  }
 
-  const signedCredit = await signGuardedMetaTx(
-    input.publicClient,
-    guardController,
-    metaTxSigner,
-    {
-      accountAddress: bloxchainAccount,
-      signerAddress: traderAccount.address,
-      signerPrivateKey: traderPk,
-      target: marketSimAddress,
-      selector: creditSelector,
-      executionParams: sliceParams(creditCalldata),
-    },
-  );
+  const serializedTxs: string[] = [];
+  if (rawBytes.length <= SOLANA_MAX_TX_BYTES) {
+    serializedTxs.push(Buffer.from(rawBytes).toString('base64'));
+  } else {
+    // Safety fallback if ALT is unavailable and 3+ legs exceed 1232 bytes: batch 2 legs per tx
+    for (let i = 0; i < legTxInputs.length; i += 2) {
+      const slice = legTxInputs.slice(i, i + 2);
+      const chunkBuilt = await buildMultiLegSwapVersionedTx({
+        connection: params.warden.connection,
+        client: params.warden.readClient,
+        userPubkey,
+        legs: slice,
+        lookupTables: lookupTable ? [lookupTable] : undefined,
+        prependInstructions: i === 0 ? feeAtaIxs : undefined,
+      });
+      serializedTxs.push(Buffer.from(chunkBuilt.tx.serialize()).toString('base64'));
+    }
+  }
 
-  const creditExec = await input.broadcastMetaTx({
-    eventType: 'wallet_deposit',
-    message: `Credited $${formatUnits(usdcToCredit, 6)} USDC to ${input.userAddress.slice(0, 8)}… wallet via Bloxchain GuardController.`,
-    signedMetaTx: signedCredit,
-    metadata: {
-      userAddress: getAddress(input.userAddress),
-      depositId: input.depositId,
-      usdcCredited: Number(formatUnits(usdcToCredit, 6)),
-    },
-  });
+  // Simulate primary tx without checking signature so Phantom/Burner gets an immediate preflight check
+  let simulationOk = false;
+  let simulationWarning: string | null = null;
+  try {
+    const sim = await params.warden.connection.simulateTransaction(built.tx, {
+      sigVerify: false,
+      replaceRecentBlockhash: true,
+    });
+    if (sim.value.err) {
+      simulationWarning = `Preflight simulation note: ${JSON.stringify(sim.value.err)} (check user Devnet mUSDC & SOL balance).`;
+    } else {
+      simulationOk = true;
+    }
+  } catch (err) {
+    simulationWarning = `Preflight simulation skipped: ${err instanceof Error ? err.message : String(err)}`;
+  }
 
   return {
-    swapTxHash,
-    creditTxHash: creditExec.txHash,
-    usdcCreditedRaw: usdcToCredit,
+    thesisId: params.thesisId,
+    action: params.action,
+    stance: params.action === 'FADE' ? (params.stance === 'doom' ? 'bloom' : 'doom') : params.stance,
+    topic: params.topic,
+    serializedTx: serializedTxs[0],
+    serializedTxs,
+    recentBlockhash: built.recentBlockhash,
+    lookupTableAddress: lookupTable?.key.toBase58() ?? null,
+    preparedMarketIds: quoteSummary.map((q) => q.marketIdHex),
+    legs: ensured.map((e) => e.blueprint),
+    quoteSummary,
+    counterTake: params.counterTake,
+    simulationOk,
+    simulationWarning,
   };
 }
 
 /**
- * Zoomer (`trader`): opens `DoomBloomMarketSim` positions either from the user's credited
- * USD wallet balance (`openPositionsFromBalance`) or via legacy deposit-and-swap flow.
+ * Prepares a 1-click early exit (`yesToUsdc` / `noToUsdc`) VersionedTransaction for an open position.
  */
-export async function executeTraderPipeline(
-  input: ExecuteTraderPipelineInput,
-): Promise<ExecuteTraderPipelineResult> {
-  const traderPk = process.env.TRADER_PRIVATE_KEY?.trim() as Hex | undefined;
-  if (!traderPk) throw new Error('Missing TRADER_PRIVATE_KEY');
+export async function prepareSellPositionTx(params: {
+  warden: WardenService;
+  positionId: string;
+  userAddress: string;
+  sellBps?: number;
+  slippageBps?: number;
+}): Promise<{
+  positionId: string;
+  marketPda: string;
+  direction: 'yesToUsdc' | 'noToUsdc';
+  sharesSold: number;
+  estimatedUsdcOut: number;
+  minUsdcOut: number;
+  serializedTx: string;
+  recentBlockhash: string;
+  simulationOk: boolean;
+  simulationWarning: string | null;
+}> {
+  const pos = await getPositionById(params.positionId);
+  if (!pos) throw new Error(`Position ${params.positionId} not found.`);
+  if (!pos.market_pda) throw new Error(`Position ${params.positionId} has no market_pda.`);
 
-  const traderAccount = privateKeyToAccount(traderPk);
-  const bloxchainAccount = getAddress(input.bloxchainAccount);
-  const wethAddress = getAddress(SEPOLIA_ADDRESSES.tokens.weth);
-  const usdcAddress = getAddress(SEPOLIA_ADDRESSES.tokens.usdc);
-  const marketSimAddress = getAddress(SEPOLIA_ADDRESSES.contracts.marketSim);
-  const fundingSource = input.fundingSource ?? 'wallet_balance';
+  const userPubkey = new PublicKey(params.userAddress);
+  const marketPda = new PublicKey(pos.market_pda);
+  const acct = await params.warden.readClient.fetchMarket(marketPda);
+  if (!acct) throw new Error(`Market ${pos.market_pda} not found on Devnet.`);
 
-  const { guardController, metaTxSigner } = createGovernedAccountClients({
-    publicClient: input.publicClient,
-    accountAddress: bloxchainAccount,
-    readAs: traderAccount.address,
-  });
-
-  let swapTxHash: Hex | null = null;
-  let usdcToAllocate = input.depositAmountRaw;
-
-  if (fundingSource === 'legacy_deposit') {
-    if (!input.depositToken) throw new Error('Legacy deposit missing depositToken');
-    const depositToken = getAddress(input.depositToken);
-
-    if (depositToken.toLowerCase() === wethAddress.toLowerCase()) {
-      if (input.existingSwapTxHash) {
-        swapTxHash = input.existingSwapTxHash;
-        const swapReceipt = await input.publicClient.getTransactionReceipt({
-          hash: input.existingSwapTxHash,
-        });
-        let receivedFromSwap = 0n;
-        for (const log of swapReceipt.logs) {
-          if (log.address.toLowerCase() !== usdcAddress.toLowerCase()) continue;
-          try {
-            const decoded = decodeEventLog({
-              abi: erc20Abi,
-              data: log.data,
-              topics: log.topics,
-            });
-            if (
-              decoded.eventName === 'Transfer' &&
-              decoded.args.to.toLowerCase() === bloxchainAccount.toLowerCase()
-            ) {
-              receivedFromSwap += decoded.args.value;
-            }
-          } catch {
-            // ignore unrelated logs
-          }
-        }
-        const usdcBal = (await input.publicClient.readContract({
-          address: usdcAddress,
-          abi: erc20Abi,
-          functionName: 'balanceOf',
-          args: [bloxchainAccount],
-        })) as bigint;
-        usdcToAllocate =
-          receivedFromSwap > 0n && receivedFromSwap <= usdcBal ? receivedFromSwap : usdcBal;
-        if (usdcToAllocate === 0n) {
-          throw new Error('Bloxchain account has 0 USDC available to resume thesis');
-        }
-      } else {
-        const uniswapKey = process.env.UNISWAP_API_KEY?.trim();
-        if (!uniswapKey) throw new Error('Missing UNISWAP_API_KEY');
-        const swapped = await swapDepositTokenToUsdc({
-          publicClient: input.publicClient,
-          guardController,
-          metaTxSigner,
-          bloxchainAccount,
-          traderAddress: traderAccount.address,
-          traderPk,
-          uniswapKey,
-          tokenIn: wethAddress,
-          tokenSymbol: 'WETH',
-          tokenDecimals: 18,
-          amountInRaw: input.depositAmountRaw,
-          thesisDbId: input.thesisDbId,
-          broadcastMetaTx: input.broadcastMetaTx,
-        });
-        swapTxHash = swapped.swapTxHash;
-        usdcToAllocate = swapped.usdcReceivedRaw;
-        await input.onSwapCompleted?.(swapTxHash);
-      }
-    } else if (depositToken.toLowerCase() !== usdcAddress.toLowerCase()) {
-      throw new Error(`Unsupported deposit token: ${depositToken}`);
-    }
-
-    await ensureBloxchainErc20Allowance({
-      publicClient: input.publicClient,
-      guardController,
-      metaTxSigner,
-      bloxchainAccount,
-      traderAddress: traderAccount.address,
-      traderPk,
-      token: usdcAddress,
-      spender: marketSimAddress,
-      requiredAmount: usdcToAllocate,
-      logMessage: `Bloxchain GuardController approved ${formatUnits(usdcToAllocate, 6)} USDC for DoomBloomMarketSim.`,
-      broadcastMetaTx: input.broadcastMetaTx,
-    });
-  } else {
-    const onchainUserBal = (await input.publicClient.readContract({
-      address: marketSimAddress,
-      abi: doomBloomMarketSimAbi,
-      functionName: 'userBalanceOf',
-      args: [getAddress(input.userAddress)],
-    })) as bigint;
-    if (onchainUserBal < usdcToAllocate) {
-      throw new Error(
-        `On-chain wallet balance ($${formatUnits(onchainUserBal, 6)}) is less than $${formatUnits(usdcToAllocate, 6)}`,
-      );
-    }
+  const st = marketState(acct);
+  if (st.resolved || st.expired) {
+    throw new Error('Market is already expired or resolved; use claim winnings instead of early sell.');
   }
 
-  const rawSplits = splitCollateralByBps(usdcToAllocate, input.approvedPicks);
-  const nonZeroLegs = input.approvedPicks
-    .map((pick, idx) => ({ pick, collateralRaw: rawSplits[idx] }))
-    .filter((leg) => leg.collateralRaw > 0n);
+  const sellBps = Math.max(100, Math.min(10_000, params.sellBps ?? 10_000));
+  const slippageBps = params.slippageBps ?? 200;
 
-  if (nonZeroLegs.length === 0) {
-    throw new Error('Allocated USDC amount too small to open any position');
-  }
-
-  const bets = nonZeroLegs.map(({ pick, collateralRaw }) => {
-    const entryPriceBps = Math.min(9900, Math.max(100, Math.round(pick.entryPrice * 10_000)));
-    return {
-      conditionId: toConditionBytes32(pick.conditionId),
-      question: pick.question,
-      isYes: pick.side === 'YES',
-      entryPriceBps,
-      collateralAmount: collateralRaw,
-    };
-  });
-
-  const MAX_BETS_PER_TX = 2;
-  const openFnName =
-    fundingSource === 'wallet_balance' ? 'openPositionsFromBalance' : 'openPositions';
-  const openSelector = toFunctionSelector(
-    `${openFnName}(bytes32,address,(bytes32,string,bool,uint16,uint256)[])`,
+  const yesMint = params.warden.readClient.yesMint(marketPda);
+  const noMint = params.warden.readClient.noMint(marketPda);
+  const outcomeMint = pos.side === 'YES' ? yesMint : noMint;
+  const userOutcomeAta = getAssociatedTokenAddressSync(
+    outcomeMint,
+    userPubkey,
+    false,
+    TOKEN_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
   );
 
-  const openedEvents: Array<{
-    positionId: bigint;
-    shares: bigint;
-    collateralAmount: bigint;
-    entryPriceBps: number;
-  }> = [];
-  let lastPositionTxHash: Hex | null = null;
-  const totalBatches = Math.ceil(bets.length / MAX_BETS_PER_TX);
-
-  for (let start = 0; start < bets.length; start += MAX_BETS_PER_TX) {
-    const betChunk = bets.slice(start, start + MAX_BETS_PER_TX);
-    const batchNumber = Math.floor(start / MAX_BETS_PER_TX) + 1;
-    const batchUsdcRaw = betChunk.reduce((sum, b) => sum + b.collateralAmount, 0n);
-
-    const openCalldata = encodeFunctionData({
-      abi: doomBloomMarketSimAbi,
-      functionName: openFnName,
-      args: [input.onchainThesisId, getAddress(input.userAddress), betChunk],
-    });
-
-    const signedOpenPositions = await signGuardedMetaTx(
-      input.publicClient,
-      guardController,
-      metaTxSigner,
-      {
-        accountAddress: bloxchainAccount,
-        signerAddress: traderAccount.address,
-        signerPrivateKey: traderPk,
-        target: marketSimAddress,
-        selector: openSelector,
-        executionParams: sliceParams(openCalldata),
-      },
-    );
-
-    const openExec = await input.broadcastMetaTx({
-      eventType: 'bloxchain_allowed',
-      message: `Zoomer & Boomer opened ${betChunk.length} simulated position${
-        betChunk.length === 1 ? '' : 's'
-      }${totalBatches > 1 ? ` (batch ${batchNumber}/${totalBatches})` : ''} ($${formatUnits(
-        batchUsdcRaw,
-        6,
-      )} USDC) via Bloxchain GuardController.`,
-      signedMetaTx: signedOpenPositions,
-      metadata: {
-        marketSim: marketSimAddress,
-        fundingSource,
-        betCount: betChunk.length,
-        batchNumber,
-        totalBatches,
-        usdcAllocated: Number(formatUnits(batchUsdcRaw, 6)),
-      },
-    });
-
-    lastPositionTxHash = openExec.txHash;
-
-    for (const log of openExec.receipt.logs) {
-      if (log.address.toLowerCase() !== marketSimAddress.toLowerCase()) continue;
-      try {
-        const decoded = decodeEventLog({
-          abi: doomBloomMarketSimAbi,
-          data: log.data,
-          topics: log.topics,
-        });
-        if (decoded.eventName === 'PositionOpened') {
-          openedEvents.push({
-            positionId: decoded.args.positionId,
-            shares: decoded.args.shares,
-            collateralAmount: decoded.args.collateralAmount,
-            entryPriceBps: Number(decoded.args.entryPriceBps),
-          });
-        }
-      } catch {
-        // ignore unrelated logs
-      }
+  let sellMicro = Math.floor((pos.shares * 1_000_000 * sellBps) / 10_000);
+  const ataInfo = await params.warden.connection.getAccountInfo(userOutcomeAta, 'confirmed');
+  if (ataInfo && ataInfo.data.length >= 72) {
+    const onchainRaw = Number(ataInfo.data.readBigUInt64LE(64));
+    if (onchainRaw > 0) {
+      sellMicro = Math.min(sellMicro, Math.floor((onchainRaw * sellBps) / 10_000));
     }
   }
-
-  if (!lastPositionTxHash) {
-    throw new Error('No position batches were executed');
+  if (sellMicro <= 0) {
+    throw new Error('No outcome shares available to sell on-chain.');
   }
 
-  const openedPositions: OpenedOnchainPosition[] = nonZeroLegs.map((leg, idx) => {
-    const ev = openedEvents[idx];
-    const collateralUsdc = Number(formatUnits(ev ? ev.collateralAmount : leg.collateralRaw, 6));
-    const entryPriceBps = ev ? ev.entryPriceBps : bets[idx].entryPriceBps;
-    const shares = ev
-      ? Number(formatUnits(ev.shares, 6))
-      : collateralUsdc * (10_000 / entryPriceBps);
+  const direction: 'yesToUsdc' | 'noToUsdc' = pos.side === 'YES' ? 'yesToUsdc' : 'noToUsdc';
+  const q = quoteSwap(acct, direction, sellMicro);
+  const minUsdcOutMicro = Math.max(1, minOutput(q, slippageBps));
 
-    return {
-      onchainPositionId: ev ? Number(ev.positionId) : 0,
-      pick: leg.pick,
-      entryPriceBps,
-      collateralUsdc,
-      shares,
-    };
+  const feeAtas = await params.warden.getMissingFeeAtaInstructions(userPubkey, [acct.authority]);
+  const usdcAta = getAssociatedTokenAddressSync(
+    acct.collateralMint,
+    userPubkey,
+    false,
+    TOKEN_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+  const userUsdcAtaIx = createAssociatedTokenAccountIdempotentInstruction(
+    userPubkey,
+    usdcAta,
+    userPubkey,
+    acct.collateralMint,
+    TOKEN_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+
+  const built = await buildMultiLegSwapVersionedTx({
+    connection: params.warden.connection,
+    client: params.warden.readClient,
+    userPubkey,
+    legs: [
+      {
+        marketPda,
+        creatorAuthority: acct.authority,
+        direction,
+        amountInMicro: sellMicro,
+        minOutputMicro: minUsdcOutMicro,
+      },
+    ],
+    prependInstructions: [userUsdcAtaIx, ...feeAtas],
   });
 
+  let simulationOk = false;
+  let simulationWarning: string | null = null;
+  try {
+    const sim = await params.warden.connection.simulateTransaction(built.tx, {
+      sigVerify: false,
+      replaceRecentBlockhash: true,
+    });
+    if (sim.value.err) {
+      simulationWarning = `Sell simulation note: ${JSON.stringify(sim.value.err)}`;
+    } else {
+      simulationOk = true;
+    }
+  } catch (err) {
+    simulationWarning = `Sell simulation skipped: ${err instanceof Error ? err.message : String(err)}`;
+  }
+
   return {
-    swapTxHash,
-    positionTxHash: lastPositionTxHash,
-    usdcAllocatedRaw: usdcToAllocate,
-    openedPositions,
+    positionId: pos.id,
+    marketPda: pos.market_pda,
+    direction,
+    sharesSold: sellMicro / 1_000_000,
+    estimatedUsdcOut: q.out / 1_000_000,
+    minUsdcOut: minUsdcOutMicro / 1_000_000,
+    serializedTx: Buffer.from(built.tx.serialize()).toString('base64'),
+    recentBlockhash: built.recentBlockhash,
+    simulationOk,
+    simulationWarning,
+  };
+}
+
+/**
+ * Prepares a 1-click `claimWinnings` VersionedTransaction for a resolved winning position.
+ */
+export async function prepareClaimPositionTx(params: {
+  warden: WardenService;
+  positionId: string;
+  userAddress: string;
+}): Promise<{
+  positionId: string;
+  marketPda: string;
+  estimatedPayoutUsdc: number;
+  serializedTx: string;
+  recentBlockhash: string;
+  simulationOk: boolean;
+  simulationWarning: string | null;
+}> {
+  const pos = await getPositionById(params.positionId);
+  if (!pos) throw new Error(`Position ${params.positionId} not found.`);
+  if (!pos.market_pda) throw new Error(`Position ${params.positionId} has no market_pda.`);
+
+  const userPubkey = new PublicKey(params.userAddress);
+  const marketPda = new PublicKey(pos.market_pda);
+  const acct = await params.warden.readClient.fetchMarket(marketPda);
+  if (!acct) throw new Error(`Market ${pos.market_pda} not found on Devnet.`);
+
+  const st = marketState(acct);
+  if (!st.resolved || !st.winner) {
+    throw new Error(`Market ${pos.market_pda} is not resolved on-chain yet.`);
+  }
+  const winningSide = st.winner === 'yes' ? 'YES' : 'NO';
+  if (winningSide !== pos.side) {
+    throw new Error(`Position side ${pos.side} lost (winning side is ${winningSide}).`);
+  }
+
+  const yesMint = params.warden.readClient.yesMint(marketPda);
+  const noMint = params.warden.readClient.noMint(marketPda);
+  const preIxs: TransactionInstruction[] = [
+    acct.collateralMint,
+    yesMint,
+    noMint,
+  ].map((mint) => {
+    const ata = getAssociatedTokenAddressSync(
+      mint,
+      userPubkey,
+      false,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID,
+    );
+    return createAssociatedTokenAccountIdempotentInstruction(
+      userPubkey,
+      ata,
+      userPubkey,
+      mint,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID,
+    );
+  });
+
+  const claimIx = await params.warden.readClient.ix.claimWinnings({
+    signer: userPubkey,
+    market: marketPda,
+    collateralMint: acct.collateralMint,
+  });
+
+  const built = await compileInstructionsToV0Tx({
+    connection: params.warden.connection,
+    payer: userPubkey,
+    instructions: [...preIxs, claimIx],
+  });
+
+  let simulationOk = false;
+  let simulationWarning: string | null = null;
+  try {
+    const sim = await params.warden.connection.simulateTransaction(built.tx, {
+      sigVerify: false,
+      replaceRecentBlockhash: true,
+    });
+    if (sim.value.err) {
+      simulationWarning = `Claim simulation note: ${JSON.stringify(sim.value.err)}`;
+    } else {
+      simulationOk = true;
+    }
+  } catch (err) {
+    simulationWarning = `Claim simulation skipped: ${err instanceof Error ? err.message : String(err)}`;
+  }
+
+  return {
+    positionId: pos.id,
+    marketPda: pos.market_pda,
+    estimatedPayoutUsdc: pos.shares,
+    serializedTx: Buffer.from(built.tx.serialize()).toString('base64'),
+    recentBlockhash: built.recentBlockhash,
+    simulationOk,
+    simulationWarning,
   };
 }

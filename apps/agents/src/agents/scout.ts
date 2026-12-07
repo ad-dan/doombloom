@@ -1,21 +1,23 @@
-import type { ScoutMarketPick, ThesisStance } from '@doomorbloom/shared';
+import type {
+  MarketSourceType,
+  ScoutMarketPick,
+  ThesisEntryMode,
+  ThesisStance,
+} from '@doomorbloom/shared';
 import { z } from 'zod';
 import { callStructuredJson, getLlmModel, getLlmReasoningEffort } from '../lib/llm.js';
+import type { DevnetPmAmmMarket } from '../lib/pm-amm.js';
 import {
-  diversifyMarketsByEvent,
-  scoreMarket,
   searchPolymarketMarketsBatch,
   type GammaMarket,
 } from '../lib/polymarket.js';
 import { appendAgentLog } from '../lib/supabase.js';
 
 const ThesisExpansionSchema = z.object({
+  topicLabel: z.string().min(2).max(80),
+  inferredStance: z.enum(['doom', 'bloom']),
   causalNarrative: z.string().min(10).max(500),
   searchQueries: z.array(z.string().min(2).max(60)).min(1).max(7),
-});
-
-const EventShortlistSchema = z.object({
-  selectedEventSlugs: z.array(z.string().min(1)).min(1).max(18),
 });
 
 const ScoutPickSchema = z.object({
@@ -27,7 +29,7 @@ const ScoutPickSchema = z.object({
 });
 
 const ScoutResponseSchema = z.object({
-  picks: z.array(ScoutPickSchema).min(1).max(6),
+  picks: z.array(ScoutPickSchema).min(1).max(4),
 });
 
 /**
@@ -63,31 +65,130 @@ const NEGATIVE_OUTCOME_KEYWORDS = [
   'fire',
   'remove',
   'cut ',
+  '<=',
+  '< ',
 ];
 
+export function isHumanReadableDevnetMarket(question: string): boolean {
+  const q = question.trim();
+  if (q.length < 12 || !q.includes(' ')) return false;
+  if (q.includes('|') || /@\d{8,}/.test(q)) return false;
+  if (/^[a-z0-9-]+$/i.test(q)) return false;
+  if (/\b\d{5,}>\d{3,}\b/.test(q)) return false;
+  return true;
+}
+
+interface UnifiedCandidateMarket {
+  conditionId: string;
+  marketSlug: string;
+  question: string;
+  yesPrice: number;
+  noPrice: number;
+  liquidity: number;
+  volume24hr: number;
+  sourceType: MarketSourceType;
+  marketIdHex?: string;
+  onchainMarketId?: number | null;
+  marketPda?: string | null;
+  yesMint?: string | null;
+  noMint?: string | null;
+  creatorAuthority?: string | null;
+  expiryTs?: string | null;
+  retrievalSource: string;
+  eventSlug?: string;
+  description?: string;
+}
+
+function scoreDevnetRelevance(question: string, queries: string[], lEff: number): number {
+  const qLower = question.toLowerCase();
+  let keywordScore = 0;
+  for (let i = 0; i < queries.length; i++) {
+    const terms = queries[i]
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((t) => t.length >= 2);
+    let hits = 0;
+    for (const term of terms) {
+      if (qLower.includes(term)) hits++;
+    }
+    if (hits > 0) {
+      keywordScore += (i === 0 ? 30 : 18) * hits;
+    }
+  }
+  const readableBonus = isHumanReadableDevnetMarket(question) ? 15 : -20;
+  const liquidityScore = Math.log10(Math.max(1, lEff) + 1) * 4;
+  return keywordScore + readableBonus + liquidityScore;
+}
+
+function dedupeReadableDevnetCandidates(
+  devnetMarkets: DevnetPmAmmMarket[],
+  queries: string[],
+  limit = 34,
+): UnifiedCandidateMarket[] {
+  const ranked = devnetMarkets
+    .filter((m) => isHumanReadableDevnetMarket(m.question))
+    .map((m) => ({
+      market: m,
+      score: scoreDevnetRelevance(m.question, queries, m.lEff),
+    }))
+    .sort((a, b) => b.score - a.score);
+
+  const selected: UnifiedCandidateMarket[] = [];
+  const seenQuestions = new Set<string>();
+  for (const item of ranked) {
+    const normQ = item.market.question.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (seenQuestions.has(normQ)) continue;
+    seenQuestions.add(normQ);
+
+    selected.push({
+      conditionId: item.market.marketPda,
+      marketSlug: item.market.marketIdHex,
+      question: item.market.question,
+      yesPrice: item.market.yesPrice,
+      noPrice: item.market.noPrice,
+      liquidity: Math.round(item.market.lEff),
+      volume24hr: Math.round(item.market.lEff * 2),
+      sourceType: 'MIRRORED',
+      marketIdHex: item.market.marketIdHex,
+      onchainMarketId: item.market.onchainMarketId,
+      marketPda: item.market.marketPda,
+      yesMint: item.market.yesMint,
+      noMint: item.market.noMint,
+      creatorAuthority: item.market.creatorAuthority,
+      expiryTs: item.market.expiryIso,
+      retrievalSource: item.score > 28 ? 'devnet_pm_amm_match' : 'devnet_pm_amm_liquid',
+    });
+    if (selected.length >= limit) break;
+  }
+  return selected;
+}
+
+function fromGammaMarket(m: GammaMarket): UnifiedCandidateMarket {
+  return {
+    conditionId: m.conditionId,
+    marketSlug: m.slug,
+    question: m.question,
+    yesPrice: m.yesPrice,
+    noPrice: m.noPrice,
+    liquidity: m.liquidity,
+    volume24hr: m.volume24hr,
+    sourceType: 'MIRRORED',
+    expiryTs: m.endDate,
+    retrievalSource: m.retrievalSource ?? 'gamma',
+    eventSlug: m.eventSlug,
+    description: m.description,
+  };
+}
+
 function heuristicFallbackPicks(
-  markets: GammaMarket[],
+  candidates: UnifiedCandidateMarket[],
   topic: string,
   stance: ThesisStance,
 ): ScoutMarketPick[] {
-  // Prefer literal direct topic matches for keyword-based fallback polarity
-  const directPool = markets.filter((m) => m.retrievalSource === 'direct');
-  const pool = directPool.length > 0 ? directPool : markets;
+  const pool = candidates.slice(0, 3);
+  const weights = normalizeWeightsTo10000(pool.map(() => 1));
 
-  const seenEvents = new Set<string>();
-  const selected: GammaMarket[] = [];
-  for (const m of pool) {
-    if (seenEvents.has(m.eventSlug) && selected.length < 3) continue;
-    seenEvents.add(m.eventSlug);
-    selected.push(m);
-    if (selected.length >= 3) break;
-  }
-  if (selected.length === 0 && pool[0]) {
-    selected.push(pool[0]);
-  }
-
-  const weights = normalizeWeightsTo10000(selected.map(() => 1));
-  return selected.map((m, idx) => {
+  return pool.map((m, idx) => {
     const qLower = m.question.toLowerCase();
     const isNegativeQuestion = NEGATIVE_OUTCOME_KEYWORDS.some((kw) => qLower.includes(kw));
     const side: 'YES' | 'NO' =
@@ -101,49 +202,77 @@ function heuristicFallbackPicks(
     const entryPrice = side === 'YES' ? m.yesPrice : m.noPrice;
     return {
       conditionId: m.conditionId,
-      marketSlug: m.slug,
+      marketSlug: m.marketSlug,
       question: m.question,
       side,
       entryPrice,
       weightBps: weights[idx],
-      rationale: `Fallback ${stance.toUpperCase()} polarity mapping for "${topic}" on active Polymarket question.`,
+      rationale: `Fallback ${stance.toUpperCase()} expression for "${topic}" on Predict pm-AMM pool.`,
       liquidity: m.liquidity,
       volume24hr: m.volume24hr,
-      exposureType: 'direct',
+      exposureType: idx === 0 ? 'direct' : 'second_order',
+      sourceType: m.sourceType,
+      marketIdHex: m.marketIdHex,
+      onchainMarketId: m.onchainMarketId ?? null,
+      marketPda: m.marketPda ?? null,
+      yesMint: m.yesMint ?? null,
+      noMint: m.noMint ?? null,
+      creatorAuthority: m.creatorAuthority ?? null,
+      expiryTs: m.expiryTs ?? null,
     };
   });
 }
 
-async function expandThesisQueries(
-  topic: string,
-  stance: ThesisStance,
-  model: string,
-): Promise<{ causalNarrative: string; searchQueries: string[] }> {
-  const defaultNarrative = `${stance === 'doom' ? 'Bearish' : 'Bullish'} directional thesis on "${topic}" across direct and correlated Polymarket outcomes.`;
+async function expandThesisInput(params: {
+  entryMode: ThesisEntryMode;
+  topic?: string;
+  stance?: ThesisStance;
+  rawText?: string;
+  model: string;
+}): Promise<{
+  topic: string;
+  stance: ThesisStance;
+  causalNarrative: string;
+  searchQueries: string[];
+}> {
+  const rawInput = (params.rawText?.trim() || params.topic?.trim() || 'Solana crypto macro').slice(0, 500);
+  const fallbackStance: ThesisStance =
+    params.stance ??
+    (/\b(crash|doom|bear|drop|dump|miss|fail|recession|hawkish|cut|down)\b/i.test(rawInput)
+      ? 'doom'
+      : 'bloom');
+  const fallbackTopic = (params.topic?.trim() || rawInput.split(/[.!?,\n]/)[0].slice(0, 48)).trim();
+  const defaultNarrative = `${
+    fallbackStance === 'doom' ? 'Bearish' : 'Bullish'
+  } directional thesis on "${fallbackTopic}" expressed across active Predict pm-AMM prediction markets.`;
 
   try {
     const result = await callStructuredJson({
-      model,
+      model: params.model,
       reasoningEffort: 'low',
-      maxTokens: 4_096,
-      timeoutMs: 30_000,
-      systemPrompt: `You are Bloomer (scout), decomposing a user's prediction-market conviction into direct and second-order search queries.
-Given a "topic" and "stance" ("doom" = bearish / adverse / failure / downside risk; "bloom" = bullish / favorable / upside / winning outcomes):
-1. Write a concise "causalNarrative" (1-2 sentences) describing ONE coherent real-world / macro / competitive transmission thesis for how this stance plays out—including second-order effects.
-   Examples:
-   - topic="Trump", stance="doom": political/approval setbacks PLUS macro/geopolitical spillover such as Middle East/Iran supply risks pushing oil prices higher, tariff-driven inflation keeping Fed rates elevated, or recession/midterm headwinds.
-   - topic="Lamine Yamal", stance="bloom": individual award upside (Ballon d'Or) PLUS Barcelona domestic/Champions League titles and Spain international tournament success.
-   - topic="NVIDIA", stance="doom": AI capex deceleration, stricter China export controls, or broader AI valuation cooling.
-2. Output 4 to 7 short Polymarket search queries ("searchQueries", 1-3 words each). Put the literal topic first, followed by the highest-signal correlated drivers or related teams/macro themes.
-Return JSON: { "causalNarrative": string, "searchQueries": string[] }.`,
-      userPrompt: JSON.stringify({ topic, stance }),
+      maxTokens: 2_048,
+      timeoutMs: 25_000,
+      systemPrompt: `You are Bloomer (scout), decomposing a user's conviction or tweet take into prediction-market search queries.
+Given "entryMode" ("tweet" or "quick"), optional "rawText", optional "topic", and optional "stance":
+1. Set "topicLabel" to a crisp 2-5 word headline for the conviction (keep caller "topic" if provided).
+2. Set "inferredStance" to "doom" (bearish / adverse / downside / risk-off) or "bloom" (bullish / upside / risk-on / success). Keep caller "stance" if provided.
+3. Write "causalNarrative" (1-2 sharp sentences) describing how this thesis transmits across crypto, macro/Fed, tech/AI, equities, or geopolitics.
+4. Output 4 to 7 concise search terms ("searchQueries", 1-3 words each) spanning direct assets/entities and correlated macro/second-order drivers (e.g. "BTC", "SOL", "Fed", "Gold", "ETH", "AI", "rates").
+Return JSON: { "topicLabel": string, "inferredStance": "doom" | "bloom", "causalNarrative": string, "searchQueries": string[] }.`,
+      userPrompt: JSON.stringify({
+        entryMode: params.entryMode,
+        topic: params.topic ?? null,
+        stance: params.stance ?? null,
+        rawText: params.rawText ?? null,
+      }),
       schema: ThesisExpansionSchema,
     });
 
-    const dedupedQueries: string[] = [topic.trim()];
-    const seen = new Set<string>([topic.trim().toLowerCase()]);
-    for (const q of result.searchQueries) {
-      const clean = q.trim();
+    const dedupedQueries: string[] = [];
+    const seen = new Set<string>();
+    const seedTopic = (params.topic?.trim() || result.topicLabel).trim();
+    for (const candidate of [seedTopic, ...result.searchQueries]) {
+      const clean = candidate.trim();
       if (clean.length < 2) continue;
       const key = clean.toLowerCase();
       if (seen.has(key)) continue;
@@ -153,201 +282,128 @@ Return JSON: { "causalNarrative": string, "searchQueries": string[] }.`,
     }
 
     return {
+      topic: params.topic?.trim() || result.topicLabel.trim(),
+      stance: params.stance ?? result.inferredStance,
       causalNarrative: result.causalNarrative.trim(),
-      searchQueries: dedupedQueries,
+      searchQueries: dedupedQueries.length > 0 ? dedupedQueries : [fallbackTopic],
     };
   } catch (err) {
-    console.warn('Bloomer query expansion failed, using direct topic only:', err);
+    console.warn('Bloomer query expansion failed, using deterministic topic expansion:', err);
     return {
+      topic: fallbackTopic,
+      stance: fallbackStance,
       causalNarrative: defaultNarrative,
-      searchQueries: [topic.trim()],
+      searchQueries: [fallbackTopic, 'BTC', 'SOL', 'Fed', 'Gold'],
     };
   }
-}
-
-async function shortlistCandidateMarkets(params: {
-  topic: string;
-  stance: ThesisStance;
-  causalNarrative: string;
-  expandedQueries: string[];
-  markets: GammaMarket[];
-  model: string;
-  targetMarketCount: number;
-}): Promise<{ shortlisted: GammaMarket[]; shortlistedEventCount: number }> {
-  const { markets, targetMarketCount } = params;
-  const eventGroups = new Map<string, GammaMarket[]>();
-  for (const m of markets) {
-    const key = m.eventSlug || m.slug;
-    const list = eventGroups.get(key);
-    if (list) list.push(m);
-    else eventGroups.set(key, [m]);
-  }
-
-  if (eventGroups.size <= 24 && markets.length <= targetMarketCount) {
-    return {
-      shortlisted: diversifyMarketsByEvent(markets, targetMarketCount, params.expandedQueries),
-      shortlistedEventCount: eventGroups.size,
-    };
-  }
-
-  const eventSummaries = Array.from(eventGroups.entries())
-    .map(([eventSlug, group]) => {
-      const sorted = [...group].sort((a, b) => scoreMarket(b) - scoreMarket(a));
-      const hasDirect = sorted.some((m) => m.retrievalSource === 'direct');
-      const totalLiquidity = sorted.reduce((acc, m) => acc + m.liquidity, 0);
-      const totalVol24hr = sorted.reduce((acc, m) => acc + m.volume24hr, 0);
-      return {
-        eventSlug,
-        title: sorted[0]?.eventTitle || eventSlug,
-        tags: sorted[0]?.tags.slice(0, 4) ?? [],
-        hasDirectMatch: hasDirect,
-        sampleQuestions: sorted.slice(0, 2).map((m) => m.question),
-        liquidityUsd: Math.round(totalLiquidity),
-        volume24hrUsd: Math.round(totalVol24hr),
-        score: (hasDirect ? 10 : 0) + Math.log10(totalVol24hr + 1) * 2 + Math.log10(totalLiquidity + 1),
-      };
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 60);
-
-  try {
-    const res = await callStructuredJson({
-      model: params.model,
-      reasoningEffort: 'low',
-      maxTokens: 4_096,
-      timeoutMs: 30_000,
-      systemPrompt: `You are Bloomer (scout), selecting the most promising Polymarket event clusters for a conviction thesis.
-From the event summaries below, pick 10 to 16 distinct "eventSlug" values that offer the strongest direct OR coherent second-order/macro/cross-market exposure to the thesis.
-Include both direct entity events (when available) and high-conviction correlated macro, geopolitical, or team/player championship events matching the causal narrative.
-Copy each "eventSlug" verbatim. Return JSON: { "selectedEventSlugs": string[] }.`,
-      userPrompt: JSON.stringify({
-        topic: params.topic,
-        stance: params.stance,
-        causalNarrative: params.causalNarrative,
-        events: eventSummaries.map(({ score: _score, ...rest }) => rest),
-      }),
-      schema: EventShortlistSchema,
-    });
-
-    const chosenKeys = new Set(res.selectedEventSlugs.map((s) => s.trim().toLowerCase()));
-    const pickedPool = markets.filter((m) => chosenKeys.has((m.eventSlug || m.slug).toLowerCase()));
-    // Always preserve top direct hits in case the shortlist focused mostly on macro angles
-    const directHits = markets.filter((m) => m.retrievalSource === 'direct').slice(0, 12);
-    const mergedMap = new Map<string, GammaMarket>();
-    for (const m of [...pickedPool, ...directHits]) {
-      const k = m.conditionId.toLowerCase();
-      if (!mergedMap.has(k)) mergedMap.set(k, m);
-    }
-
-    const merged = Array.from(mergedMap.values());
-    if (merged.length > 0) {
-      return {
-        shortlisted: diversifyMarketsByEvent(merged, targetMarketCount, params.expandedQueries),
-        shortlistedEventCount: chosenKeys.size,
-      };
-    }
-  } catch (err) {
-    console.warn('Bloomer event shortlist failed, using diversified top pool:', err);
-  }
-
-  return {
-    shortlisted: diversifyMarketsByEvent(markets, targetMarketCount, params.expandedQueries),
-    shortlistedEventCount: eventGroups.size,
-  };
 }
 
 export interface RunScoutInput {
   thesisId?: string | null;
-  topic: string;
-  stance: ThesisStance;
+  entryMode?: ThesisEntryMode;
+  topic?: string;
+  stance?: ThesisStance;
+  rawText?: string;
+  devnetMarkets?: DevnetPmAmmMarket[];
   catalogMarkets?: GammaMarket[];
+  allowCustomMarkets?: boolean;
 }
 
 export interface RunScoutOutput {
+  topic: string;
+  stance: ThesisStance;
   picks: ScoutMarketPick[];
-  markets: GammaMarket[];
   causalNarrative: string;
   expandedQueries: string[];
   usedFallbackMarkets: boolean;
   usedFallbackLlm: boolean;
+  candidatesByCondition: Map<
+    string,
+    {
+      conditionId: string;
+      marketSlug: string;
+      question: string;
+      yesPrice: number;
+      noPrice: number;
+      liquidity: number;
+      volume24hr: number;
+      sourceType: MarketSourceType;
+      marketPda?: string | null;
+      expiryTs?: string | null;
+    }
+  >;
 }
 
 /**
- * Bloomer (`scout`): expands `topic` + `stance` into causal drivers, scans Polymarket Gamma API
- * + cached deep market catalog, filters liquid binary markets, and maps conviction to 3–4 weighted YES/NO legs
- * across direct and second-order exposures.
+ * Bloomer (`scout`):
+ * Supports both Tweet Thesis & Quick Conviction inputs. Prioritizes real active funded
+ * Predict Devnet pm-AMM pools (and optionally supplements with Gamma context if needed)
+ * to construct a 2–3 leg coherent conviction basket.
  */
 export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
+  const entryMode: ThesisEntryMode = input.entryMode ?? (input.rawText ? 'tweet' : 'quick');
   const llmModel = getLlmModel();
   const reasoningEffort = getLlmReasoningEffort(llmModel);
 
-  const expansion = await expandThesisQueries(input.topic, input.stance, llmModel);
-
-  const {
-    markets,
-    directCount,
-    expandedCount,
-    catalogMatchedCount,
-    usedFallback,
-  } = await searchPolymarketMarketsBatch(expansion.searchQueries, {
-    minLiquidity: 500,
-    limit: 120,
-    catalogMarkets: input.catalogMarkets,
+  const expansion = await expandThesisInput({
+    entryMode,
+    topic: input.topic,
+    stance: input.stance,
+    rawText: input.rawText,
+    model: llmModel,
   });
+
+  // 1. Prioritize funded live Predict Devnet pm-AMM pools
+  const devnetPool =
+    input.devnetMarkets && input.devnetMarkets.length > 0
+      ? dedupeReadableDevnetCandidates(input.devnetMarkets, expansion.searchQueries, 34)
+      : [];
+
+  let usedFallbackMarkets = false;
+  let candidates: UnifiedCandidateMarket[] = [...devnetPool];
+
+  // 2. If few Devnet candidates matched OR custom market creation is enabled, also fetch Gamma context
+  if (candidates.length < 6 || input.allowCustomMarkets) {
+    const gammaRes = await searchPolymarketMarketsBatch(expansion.searchQueries, {
+      minLiquidity: 500,
+      limit: 30,
+      catalogMarkets: input.catalogMarkets,
+    }).catch(() => ({ markets: [], usedFallback: true }));
+    usedFallbackMarkets = gammaRes.usedFallback;
+
+    const existingConds = new Set(candidates.map((c) => c.conditionId.toLowerCase()));
+    for (const gm of gammaRes.markets.slice(0, 12)) {
+      if (!existingConds.has(gm.conditionId.toLowerCase())) {
+        candidates.push(fromGammaMarket(gm));
+        existingConds.add(gm.conditionId.toLowerCase());
+      }
+    }
+  }
 
   await appendAgentLog({
     thesisId: input.thesisId,
     agentRole: 'scout',
     eventType: 'gamma_scan',
-    message:
-      markets.length > 0
-        ? `Bloomer expanded "${input.topic}" (${input.stance.toUpperCase()}) into ${expansion.searchQueries.length} queries [${expansion.searchQueries.join(', ')}] and gathered ${markets.length} active liquid markets (${directCount} direct, ${expandedCount} causal search, ${catalogMatchedCount} catalog).`
-        : `Bloomer found 0 active liquid Polymarket markets for "${input.topic}".`,
+    message: `Bloomer analyzed ${entryMode} thesis "${expansion.topic}" (${expansion.stance.toUpperCase()}) with queries [${expansion.searchQueries.join(
+      ', ',
+    )}] -> shortlisted ${devnetPool.length} live Devnet pm-AMM pools (${candidates.length} total candidates).`,
     metadata: {
-      topic: input.topic,
-      stance: input.stance,
+      entryMode,
+      topic: expansion.topic,
+      stance: expansion.stance,
       causalNarrative: expansion.causalNarrative,
       expandedQueries: expansion.searchQueries,
-      marketCount: markets.length,
-      directCount,
-      expandedCount,
-      catalogMatchedCount,
-      catalogPoolSize: input.catalogMarkets?.length ?? 0,
-      usedFallback,
-      topSlugs: markets.slice(0, 6).map((m) => m.slug),
+      devnetPoolCount: devnetPool.length,
+      totalCandidates: candidates.length,
+      sampleQuestions: candidates.slice(0, 6).map((c) => c.question),
     },
   });
 
-  if (markets.length === 0) {
-    throw new Error(`No active liquid Polymarket markets found for topic "${input.topic}"`);
+  if (candidates.length === 0) {
+    throw new Error(`No active prediction markets available for "${expansion.topic}".`);
   }
 
-  const { shortlisted, shortlistedEventCount } = await shortlistCandidateMarkets({
-    topic: input.topic,
-    stance: input.stance,
-    causalNarrative: expansion.causalNarrative,
-    expandedQueries: expansion.searchQueries,
-    markets,
-    model: llmModel,
-    targetMarketCount: 36,
-  });
-
-  const marketByCondition = new Map(markets.map((m) => [m.conditionId.toLowerCase(), m]));
-  const candidates = shortlisted.map((m) => ({
-    conditionId: m.conditionId,
-    eventSlug: m.eventSlug,
-    eventTitle: m.eventTitle || undefined,
-    tags: m.tags.length > 0 ? m.tags.slice(0, 4) : undefined,
-    question: m.question,
-    descriptionSnippet: m.description ? m.description.slice(0, 220) : undefined,
-    endDate: m.endDate,
-    yesPrice: Number(m.yesPrice.toFixed(4)),
-    noPrice: Number(m.noPrice.toFixed(4)),
-    liquidityUsd: Math.round(m.liquidity),
-    volume24hrUsd: Math.round(m.volume24hr),
-    retrievalSource: m.retrievalSource ?? 'catalog',
-  }));
-
+  const candidateMap = new Map(candidates.map((c) => [c.conditionId.toLowerCase(), c]));
   let picks: ScoutMarketPick[] = [];
   let usedFallbackLlm = false;
 
@@ -355,20 +411,31 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
     const llmResult = await callStructuredJson({
       model: llmModel,
       reasoningEffort,
-      systemPrompt: `You are Bloomer (scout), an expert prediction-market strategist.
-Given a user's topic, stance ("doom" = bearish / negative / adverse / failure outcomes for the topic; "bloom" = bullish / positive / success / growth outcomes for the topic), and causal narrative, select 3 to 4 distinct liquid markets from the provided candidates that genuinely express directional exposure to the thesis (fewer only if fewer than 3 thesis-relevant candidates exist).
+      systemPrompt: `You are Bloomer (scout), an expert prediction-market strategist building baskets on Solana Predict pm-AMM.
+Given the user's thesis ("topic", "stance", optional "rawText", "causalNarrative"), pick 2 to 3 distinct liquid markets from "candidates" (never more than 3 unless essential; never pick duplicate or nearly identical questions).
 
-Intelligence & second-order selection rules:
-1. You may combine DIRECT markets (explicitly mentioning the topic) with SECOND-ORDER / correlated markets (macro, geopolitical, policy, energy/commodities, or team/tournament titles linked to a player) that express the causal narrative—even if the topic name does not appear in the market question! For example, bearish on Trump can legitimately select oil price, Iran escalation, tariff/inflation, or Fed rate markets if they follow one coherent macro story.
-2. Keep the basket CAUSALLY COHERENT: all selected legs must fit one consistent real-world scenario and must NOT contradict each other (e.g., do not pair deflationary demand-collapse bets with runaway commodity spike bets without a clear supply-shock thesis).
-3. Prefer distinct eventSlug values (at most one market per eventSlug when distinct events are available) so the basket stays diversified.
-4. Pay careful attention to inverse phrasing and causal polarity! Copy each chosen market's "conditionId" verbatim from candidates, set "exposureType" to "direct" or "second_order", and in "rationale" (1-2 sentences) explicitly state the causal bridge to the thesis and why YES/NO matches the stance.
-Return a JSON object: { "picks": [ { "conditionId": string, "side": "YES" | "NO", "weightBps": number, "exposureType": "direct" | "second_order", "rationale": string } ] } where weightBps are positive numbers summing to 10000.`,
+Selection & polarity rules:
+1. Prefer candidates that have "hasLiveDevnetLiquidity": true whenever relevant, because users can swap them immediately in 1 click on Devnet!
+2. Pair DIRECT exposure (if available) with coherent SECOND-ORDER macro/cross-asset plays matching "causalNarrative".
+3. Verify polarity carefully! If a question asks "BTC < $38,000" and stance is "doom" on crypto, that's YES; if a question asks "BTC above $62,000" and stance is "doom", that's NO.
+4. Copy each chosen "conditionId" verbatim from "candidates", assign positive integer "weightBps" summing to 10000, set "exposureType" ("direct" | "second_order"), and write a crisp 1-sentence "rationale".
+Return JSON: { "picks": [ { "conditionId": string, "side": "YES" | "NO", "weightBps": number, "exposureType": "direct" | "second_order", "rationale": string } ] }.`,
       userPrompt: JSON.stringify({
-        topic: input.topic,
-        stance: input.stance,
+        entryMode,
+        rawText: input.rawText ?? null,
+        topic: expansion.topic,
+        stance: expansion.stance,
         causalNarrative: expansion.causalNarrative,
-        candidates,
+        candidates: candidates.map((c) => ({
+          conditionId: c.conditionId,
+          question: c.question,
+          yesPrice: Number(c.yesPrice.toFixed(4)),
+          noPrice: Number(c.noPrice.toFixed(4)),
+          liquidity: c.liquidity,
+          hasLiveDevnetLiquidity: Boolean(c.marketPda),
+          expiryTs: c.expiryTs ?? undefined,
+          retrievalSource: c.retrievalSource,
+        })),
       }),
       schema: ScoutResponseSchema,
     });
@@ -376,73 +443,93 @@ Return a JSON object: { "picks": [ { "conditionId": string, "side": "YES" | "NO"
     const deduped = new Map<string, (typeof llmResult.picks)[number]>();
     for (const p of llmResult.picks) {
       const key = p.conditionId.toLowerCase();
-      if (marketByCondition.has(key) && !deduped.has(key)) {
+      if (candidateMap.has(key) && !deduped.has(key)) {
         deduped.set(key, p);
       }
     }
 
-    const valid = Array.from(deduped.values()).slice(0, 4);
+    const valid = Array.from(deduped.values()).slice(0, 3);
     if (valid.length === 0) {
-      throw new Error('LLM returned 0 valid conditionIds from candidate list');
+      throw new Error('LLM returned 0 valid conditionIds from candidates');
     }
 
     const weights = normalizeWeightsTo10000(valid.map((v) => v.weightBps));
     picks = valid.map((v, idx) => {
-      const m = marketByCondition.get(v.conditionId.toLowerCase())!;
+      const c = candidateMap.get(v.conditionId.toLowerCase())!;
       return {
-        conditionId: m.conditionId,
-        marketSlug: m.slug,
-        question: m.question,
+        conditionId: c.conditionId,
+        marketSlug: c.marketSlug,
+        question: c.question,
         side: v.side,
-        entryPrice: v.side === 'YES' ? m.yesPrice : m.noPrice,
+        entryPrice: v.side === 'YES' ? c.yesPrice : c.noPrice,
         weightBps: weights[idx],
         rationale: v.rationale.trim(),
-        liquidity: m.liquidity,
-        volume24hr: m.volume24hr,
+        liquidity: c.liquidity,
+        volume24hr: c.volume24hr,
         exposureType: v.exposureType ?? 'direct',
+        sourceType: c.sourceType,
+        marketIdHex: c.marketIdHex,
+        onchainMarketId: c.onchainMarketId ?? null,
+        marketPda: c.marketPda ?? null,
+        yesMint: c.yesMint ?? null,
+        noMint: c.noMint ?? null,
+        creatorAuthority: c.creatorAuthority ?? null,
+        expiryTs: c.expiryTs ?? null,
       };
     });
   } catch (err) {
     usedFallbackLlm = true;
     console.warn('Bloomer LLM mapping failed, using deterministic polarity fallback:', err);
-    picks = heuristicFallbackPicks(markets, input.topic, input.stance);
+    picks = heuristicFallbackPicks(candidates, expansion.topic, expansion.stance);
   }
-
-  const secondOrderCount = picks.filter((p) => p.exposureType === 'second_order').length;
 
   await appendAgentLog({
     thesisId: input.thesisId,
     agentRole: 'scout',
     eventType: 'llm_mapping',
-    message: `Bloomer mapped "${input.topic}" (${input.stance.toUpperCase()}) into ${picks.length} Polymarket positions${
-      secondOrderCount > 0 ? ` (${secondOrderCount} second-order)` : ''
-    }${usedFallbackLlm ? ' (deterministic fallback)' : ''}.`,
+    message: `Bloomer built ${picks.length}-leg ${expansion.stance.toUpperCase()} basket for "${expansion.topic}"${
+      usedFallbackLlm ? ' (fallback)' : ''
+    }.`,
     metadata: {
-      topic: input.topic,
-      stance: input.stance,
+      entryMode,
+      topic: expansion.topic,
+      stance: expansion.stance,
       causalNarrative: expansion.causalNarrative,
-      expandedQueries: expansion.searchQueries,
-      shortlistedEventCount,
-      llmModel,
-      reasoningEffort: reasoningEffort ?? null,
       usedFallbackLlm,
       picks: picks.map((p) => ({
         question: p.question,
+        marketPda: p.marketPda ?? null,
         side: p.side,
         entryPrice: p.entryPrice,
         weightBps: p.weightBps,
-        exposureType: p.exposureType ?? 'direct',
-        rationale: p.rationale,
       })),
     },
   });
 
+  const candidatesByCondition = new Map<string, RunScoutOutput['candidatesByCondition'] extends Map<string, infer V> ? V : never>();
+  for (const [k, v] of candidateMap.entries()) {
+    candidatesByCondition.set(k, {
+      conditionId: v.conditionId,
+      marketSlug: v.marketSlug,
+      question: v.question,
+      yesPrice: v.yesPrice,
+      noPrice: v.noPrice,
+      liquidity: v.liquidity,
+      volume24hr: v.volume24hr,
+      sourceType: v.sourceType,
+      marketPda: v.marketPda ?? null,
+      expiryTs: v.expiryTs ?? null,
+    });
+  }
+
   return {
+    topic: expansion.topic,
+    stance: expansion.stance,
     picks,
-    markets,
     causalNarrative: expansion.causalNarrative,
     expandedQueries: expansion.searchQueries,
-    usedFallbackMarkets: usedFallback,
+    usedFallbackMarkets,
     usedFallbackLlm,
+    candidatesByCondition,
   };
 }

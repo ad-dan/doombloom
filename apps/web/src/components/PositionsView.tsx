@@ -9,6 +9,7 @@ export function PositionsView() {
     adminMode,
     theses,
     positions,
+    marketsByKey,
     isLoadingSnapshot,
     refreshSnapshot,
   } = useAppState();
@@ -25,7 +26,7 @@ export function PositionsView() {
             <SquiggleTrend className="h-5 w-8 shrink-0" />
           </h1>
           <p className="mt-0.5 text-sm font-medium text-[var(--ink-muted)]">
-            Live values, stakes, and P&amp;L across your convictions.
+            Live mark-to-market values, early pm-AMM curve exits, and Devnet settlement claims.
           </p>
         </div>
       </div>
@@ -33,6 +34,7 @@ export function PositionsView() {
       <PositionsBoard
         theses={theses}
         positions={positions}
+        marketsByKey={marketsByKey}
         adminMode={adminMode}
         isLoadingSnapshot={isLoadingSnapshot}
         onDataUpdated={refreshSnapshot}

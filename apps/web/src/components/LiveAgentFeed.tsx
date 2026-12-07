@@ -15,13 +15,12 @@ import {
   CheckCircle2,
   Coins,
   Radio,
-  ShieldAlert,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { AgentAvatar } from '@/components/Mascots';
-import { etherscanTxUrl, formatTimeAgo, truncateHex } from '@/lib/format';
+import { formatTimeAgo, solanaExplorerTxUrl, truncateAddress } from '@/lib/format';
 
 interface LiveAgentFeedProps {
   activeThesis: ThesisRecord | null;
@@ -39,29 +38,26 @@ const ROLE_STYLES: Record<AgentRole, { bg: string; label: string }> = {
 const EVENT_LABELS: Record<AgentEventType, string> = {
   gamma_scan: 'GAMMA SCAN',
   llm_mapping: 'THESIS MAP',
-  critic_audit: 'ADVERSARIAL AUDIT',
-  uniswap_swap: 'UNISWAP SWAP',
-  bloxchain_allowed: 'BLOXCHAIN ALLOWED',
-  bloxchain_rejected: 'BLOXCHAIN REJECTED',
+  critic_audit: 'CRITIC AUDIT',
+  pm_amm_seed: 'PM-AMM SEED',
+  pm_amm_swap: 'PM-AMM SWAP',
+  pm_amm_sell: 'PM-AMM SELL',
+  pm_amm_claim: 'PM-AMM CLAIM',
+  faucet_mint: 'FAUCET MINT',
   settlement: 'SETTLEMENT',
-  x402_paid: 'x402 PAID',
-  wallet_deposit: 'WALLET DEPOSIT',
-  wallet_withdrawal: 'WALLET WITHDRAW',
 };
 
 function EventIcon({ type }: { type: AgentEventType }) {
   switch (type) {
     case 'critic_audit':
       return <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />;
-    case 'bloxchain_rejected':
-      return <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />;
-    case 'bloxchain_allowed':
+    case 'pm_amm_seed':
     case 'settlement':
       return <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />;
-    case 'uniswap_swap':
-    case 'x402_paid':
-    case 'wallet_deposit':
-    case 'wallet_withdrawal':
+    case 'pm_amm_swap':
+    case 'pm_amm_sell':
+    case 'pm_amm_claim':
+    case 'faucet_mint':
       return <Coins className="h-3.5 w-3.5" aria-hidden="true" />;
     case 'llm_mapping':
       return <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />;
@@ -75,7 +71,7 @@ export function LiveAgentFeed({
   logs,
   realtimeStatus,
 }: LiveAgentFeedProps) {
-  const [scope, setScope] = useState<'thesis' | 'all'>('thesis');
+  const [scope, setScope] = useState<'thesis' | 'all'>('all');
 
   const filteredLogs = useMemo(() => {
     if (scope === 'all' || !activeThesis) return logs;
@@ -91,11 +87,11 @@ export function LiveAgentFeed({
       scoutDone: has('gamma_scan') || has('llm_mapping'),
       criticDone: has('critic_audit'),
       traderDone:
-        has('uniswap_swap') ||
+        has('pm_amm_swap') ||
         activeThesis?.status === 'active' ||
         activeThesis?.status === 'settled',
       wardenDone:
-        has('bloxchain_allowed') ||
+        has('pm_amm_seed') ||
         activeThesis?.status === 'active' ||
         activeThesis?.status === 'settled',
     };
@@ -120,8 +116,8 @@ export function LiveAgentFeed({
             Multi-Agent Execution Feed
           </h2>
           <p className="mt-1 text-sm font-medium text-[var(--ink-muted)]">
-            Live stream across Bloomer, Doomer&apos;s adversarial audit, Zoomer&apos;s Uniswap
-            route, and Boomer&apos;s Bloxchain auto-execute.
+            Live stream across Bloomer, Doomer&apos;s audit &amp; counter-take, Zoomer&apos;s
+            1-click VersionedTransaction, and Boomer&apos;s pm-AMM pool seeding &amp; settlement.
           </p>
         </div>
 
@@ -153,7 +149,6 @@ export function LiveAgentFeed({
         </div>
       </div>
 
-      {/* 4-Agent Pipeline Progress Strip */}
       {activeThesis && (
         <div className="nb-card-inset mb-4 p-3.5">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
@@ -179,9 +174,9 @@ export function LiveAgentFeed({
             {(
               [
                 { role: 'scout', name: '1. Bloomer', sub: 'Gamma + Map', done: stageFlags.scoutDone, color: 'bg-[var(--bloom-soft)]' },
-                { role: 'critic', name: '2. Doomer', sub: 'Critic Audit', done: stageFlags.criticDone, color: 'bg-[var(--solar-soft)]' },
-                { role: 'trader', name: '3. Zoomer', sub: 'Uniswap + Sign', done: stageFlags.traderDone, color: 'bg-[var(--sky-soft)]' },
-                { role: 'warden', name: '4. Boomer', sub: 'Auto-Execute', done: stageFlags.wardenDone, color: 'bg-[var(--lilac-soft)]' },
+                { role: 'critic', name: '2. Doomer', sub: 'Critic + Fade', done: stageFlags.criticDone, color: 'bg-[var(--solar-soft)]' },
+                { role: 'trader', name: '3. Zoomer', sub: 'v0 Tx Bundle', done: stageFlags.traderDone, color: 'bg-[var(--sky-soft)]' },
+                { role: 'warden', name: '4. Boomer', sub: 'pm-AMM Seed', done: stageFlags.wardenDone, color: 'bg-[var(--lilac-soft)]' },
               ] as const
             ).map((step, idx) => (
               <div key={step.role} className="flex items-center gap-1.5">
@@ -219,11 +214,10 @@ export function LiveAgentFeed({
         </div>
       )}
 
-      {/* Feed Items */}
       <div className="max-h-[500px] space-y-3 overflow-y-auto pr-1">
         {filteredLogs.length === 0 ? (
           <div className="rounded-2xl border-2 border-dashed border-[#141414] bg-[var(--surface-muted)]/60 p-6 text-center text-sm font-semibold text-[var(--ink-muted)]">
-            No logs yet for this view. Deposit a thesis or switch to &ldquo;All Fleet Events&rdquo;.
+            No logs yet for this view. Post a thesis or switch to &ldquo;All Fleet Events&rdquo;.
           </div>
         ) : (
           filteredLogs.map((log) => {
@@ -231,7 +225,6 @@ export function LiveAgentFeed({
               bg: 'bg-[var(--surface)]',
               label: AGENT_DISPLAY_NAMES[log.agent_role] ?? log.agent_role,
             };
-            const isRejected = log.event_type === 'bloxchain_rejected';
             const verdict =
               typeof log.metadata?.verdict === 'string' ? log.metadata.verdict : null;
             const rejectedIds = Array.isArray(log.metadata?.rejectedConditionIds)
@@ -241,9 +234,7 @@ export function LiveAgentFeed({
             return (
               <article
                 key={log.id}
-                className={`nb-card-sm flex items-start gap-3 p-3.5 ${
-                  isRejected ? 'bg-[var(--doom-soft)]' : 'bg-[var(--surface)]'
-                }`}
+                className="nb-card-sm flex items-start gap-3 bg-[var(--surface)] p-3.5"
               >
                 <AgentAvatar
                   role={log.agent_role}
@@ -290,7 +281,7 @@ export function LiveAgentFeed({
                           key={id}
                           className="rounded-full border border-[#991b1b]/40 bg-[var(--surface)] px-2 py-0.5"
                         >
-                          {truncateHex(id, 8, 6)}
+                          {truncateAddress(id, 8, 6)}
                         </span>
                       ))}
                     </div>
@@ -299,12 +290,12 @@ export function LiveAgentFeed({
                   {log.tx_hash && (
                     <div className="mt-2.5">
                       <a
-                        href={etherscanTxUrl(log.tx_hash)}
+                        href={solanaExplorerTxUrl(log.tx_hash)}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 rounded-full border-2 border-[#141414] bg-[var(--surface-muted)] px-2.5 py-0.5 font-mono text-xs font-bold underline decoration-2 hover:bg-[var(--solar)]"
                       >
-                        Sepolia Tx: {truncateHex(log.tx_hash, 10, 6)}
+                        Devnet Tx: {truncateAddress(log.tx_hash, 8, 6)}
                         <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </a>
                     </div>

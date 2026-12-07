@@ -1,89 +1,18 @@
 {
-  "chainId": 11155111,
-  "network": "sepolia",
-  "contracts": {
-    "depositGateway": "0x1a3f409a83aD89491BB0825Dcd4B61496363DDBe",
-    "marketSim": "0x3578AEEA92C469C87F5Fd864e3130d0548dEe901",
-    "bloxchainAccount": "0xb5744D57471b132Cbbce8E6969eD1673C2eF95B6"
+  "cluster": "devnet",
+  "rpcUrl": "https://api.devnet.solana.com",
+  "programs": {
+    "pmAmm": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"
   },
-  "tokens": {
-    "weth": "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14",
-    "usdc": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
-  },
-  "extraTokens": [],
-  "uniswap": {
-    "universalRouter": "0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3",
-    "permit2DisabledProxy": "0x02E5be68D46DAc0B524905bfF209cf47EE6dB2a9"
-  },
-  "ensv2": {
-    "domain": "doombloom.eth",
-    "rootRegistry": "0xB458D6a3a77919449d03e7A6903C26827c1eC43f",
-    "ethRegistry": "0xD4eBcbBdF463C9c45784603Db0dDD499BC44A8B4",
-    "ethRegistrar": "0xf633e7FC17e2bbE0D0965D18ec1821dcB754a3d3",
-    "userRegistryImpl": "0x0822d199699f0a9D378617817a1439663234a126",
-    "verifiableFactory": "0xDa70306C98E97eCe36F997a21368e53298572991",
-    "universalResolver": "0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe",
-    "universalResolverV2": "0x24e1d8e068620b647ca097f961a61055f4f42d72",
-    "subregistry": "0xC45801078536D283396a879C190Ef69DC6D31F64"
-  },
-  "erc8004": {
-    "identityRegistry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
-    "reputationRegistry": "0x8004B663056A597Dffe9eCcC1965A193B7388713",
-    "validationRegistry": "0x8004Cb1BF31DAf7788923b405b754f57acEB4272",
-    "agentIds": {
-      "scout": "11594",
-      "critic": "11595",
-      "trader": "11596",
-      "warden": "11597"
-    }
+  "mints": {
+    "usdc": "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ"
   },
   "actors": {
-    "deployer": "0xA6bC10a60d5639Da231388f790055083569af925",
-    "trader": "0xB36499f22CfC2e3081EBd4568Cfd28dc1f990F9D",
-    "warden": "0x3D4e834249Cf173cCb4162baACF70824cDd41560",
-    "backup": "0x851493781bCD82b258460bab35c355686980AcE5"
+    "protocolDao": "4qXyczAr5DuBVaHUwmZT5Xt6hgQ6RwqBYcFGtrv8QEph",
+    "warden": "GCrqA2XLSy9XLFqby1ctSSLT3VmS4RpSY1T3ydu3p4EE"
   },
-  "deployTxs": {
-    "depositGateway": "0x8c8c64f236f78c8621758195d0a174697ba4396fb76846b55af9802228ba87b2",
-    "marketSim": "0xd10e3793689a4818b66937dc524b30aeadbf2ee8de255ea69c4d90c8cd0919ee",
-    "previousMarketSim": "0x3a6dbbea07c24d329a392e5789ec276b2bab1766983c2a7bb0a57759efcf4b82",
-    "legacyDepositGateway": "0x317dbf092a8132d7225998c9c3ca8b6da92affd9b1e2bdf4aea5d6c496c6928d",
-    "legacyMarketSim": "0x4a2d4383ef5ae66f369eeaf78d675d7ac4266cf7d4d4c9034db7c6629e9853e0",
-    "reserveSwap": "0x0f20c063f858983f4e9d6f54126a74c24b152efe67fbee44454db10c6229364c",
-    "reserveFund": "0x9bc21bd68f60abbf720d276c92beae1b2af8fb9f80745cc4630bd88f493e6766",
-    "bloxchainClone": "0x9e9c9283ee3c171d7c9f3e1096af81c3011a39dd08f16ae3ef88661b83c9e857",
-    "ensSubregistryDeploy": "0xda921f7c2aa98c04460a3895599f5ee25c7513afcaf64afdd735a1d6a889d161",
-    "ensSetSubregistry": "0x51dc3e38e32a58f9b0596df3cd4aeddda4edaa9d2a2e42d37e69efc3ca7e8ed5",
-    "ensSetParent": "0xad57fe956583b3b13bcf30fc16c22af3bf9eeeaacf53c97d8820fff4e204acc4",
-    "erc8004Mint_scout": "0x7b046f4f14e92a447c015b40ea1f04fc5407367428a89eaf090c1d954de8b9b0",
-    "ensCreate_seekoor": "0x2c4650f543301ac786e1a94ebb9056bf8055688468741e710836c56bf58ed5db",
-    "ensSetRecords_seekoor": "0x368dc90ef22fb0f0061f76a40bfdeaa4d106d3cbc49ab8ebfbe38b17011eda71",
-    "erc8004Mint_critic": "0xe0e241ae1ce79559dd1267a49c56e02f8118ede7a986b3fe67efa848e6c1b942",
-    "ensCreate_doomoor": "0xfbb4254679abd847cc5e8c2113cef503fc7a9b1e931c6837a8cfee9f2df1607f",
-    "ensSetRecords_doomoor": "0x0eece7007054a79c8480ad07d04341e71291d63aec3a5a6ee97081752159ccfb",
-    "erc8004Mint_trader": "0x0f7ff01f70512566887b6cf04ac0c51f12f992a05600ab11fe1db718ee327a09",
-    "ensCreate_tradoor": "0x285061ae38025182de9fe6483c6d6580d461005e8afea7edb09ad18c4bad0068",
-    "ensSetRecords_tradoor": "0xc275f2f62a8ff508519ab8aad4a0a3013c69d827b91d5562766634d1e779de28",
-    "erc8004Mint_warden": "0xb6cf0122f596bd064caf69e7d6278b860d824d5808eff045c88ce3b8efe443da",
-    "ensCreate_watchoor": "0x5c0126ce0176e21a389534eee8b786384b1db4c008fb84136576d3462266cae1",
-    "ensSetRecords_watchoor": "0x6635682cb73f195123b4bb21d80611b5ffca977abfdf6ff658aaaa83a1bd5817",
-    "ensCreate_bloomer": "0x87f5c9077f7027f286c1c985c8d6159f4c4d1c4ef6c8d4f3953aadb7fc994409",
-    "ensSetRecords_bloomer": "0x3db157f0cc5d27640a23d76e3b924af6b1595cfbdc814a3b8dd37c6646a97cb9",
-    "ensCreate_doomer": "0x3f15c0fb796e3219743874942dece86c682ffb6a73c305480e2e8fa9718ccc35",
-    "ensSetRecords_doomer": "0x522466c21c52d32dfc289129a15120b373568628079e090f23fc5b102f557d69",
-    "ensCreate_zoomer": "0x03ce4ec3c216925bc08dcfa54f1828b7cd45475e96cc1ffb93fa78c3a32d7f92",
-    "ensSetRecords_zoomer": "0x6c494f043529da66c8c78743d574e73518995dcf9afa3e0627dabe222d69fc11",
-    "ensCreate_boomer": "0xcffa3821b303e39a7c888c0a9ca723619aaf354be4096545298163124af13dee",
-    "ensSetRecords_boomer": "0xf677367ccce174ebf3ead3451207fdf60772891c942f7cfe19f0575d3755225e"
-  },
-  "verificationTxs": {
-    "thesisId": "0x125df2daeda75f2b2efd5e6c083f72ef73a83173402af0791f3a7d2f6dc60069",
-    "gatewayDeposit": "0xace8db40fa536da309ad05b49fa7599729ec58e69e089a91babb02ba8dda9253",
-    "allowedApproveWeth": "0x47fe4bcf0f8d281890dc7abf0f8d16da822644fb10008d08275a8b7cede9c6ea",
-    "allowedUniswapSwap": "0x171d66a8129f7e7a7455bc0d282dea0368dc611418ef41b7dfcfb75329772972",
-    "allowedApproveUsdc": "0xf250f7480ba507196d6682c186619b79d46e303d6ab41fd3df26c2a55dbf067a",
-    "allowedOpenPositions": "0x33757f1e94b7cc4d456a212582f5d40aa513f7af333ff4468dfe0201a075370b",
-    "rejectedRogueCall": "0xda8911efd97757d8c346517df7f41f03aed0538ef43c5aefb44f58463e9236c9",
-    "rejectedReason": "TargetNotWhitelisted: TargetNotWhitelisted(0x000000000000000000000000000000000000dEaD, 0xa9059cbb)"
+  "endpoints": {
+    "faucet": "https://pm-amm-devnet.vercel.app/api/faucet",
+    "referenceApp": "https://pm-amm-devnet.vercel.app"
   }
 }

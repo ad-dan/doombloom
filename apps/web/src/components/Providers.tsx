@@ -1,10 +1,12 @@
 'use client';
 
+import { ConnectionProvider, WalletProvider } from '@solana/wallet-adapter-react';
+import { PhantomWalletAdapter } from '@solana/wallet-adapter-phantom';
+import { SolflareWalletAdapter } from '@solana/wallet-adapter-solflare';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
-import { WagmiProvider } from 'wagmi';
+import { useMemo, useState, type ReactNode } from 'react';
 import { AppStateProvider } from '@/components/AppContext';
-import { wagmiConfig } from '@/lib/wagmi';
+import { getSolanaRpcUrl } from '@/lib/solana';
 
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
@@ -19,11 +21,19 @@ export function Providers({ children }: { children: ReactNode }) {
       }),
   );
 
+  const endpoint = useMemo(() => getSolanaRpcUrl(), []);
+  const wallets = useMemo(
+    () => [new PhantomWalletAdapter(), new SolflareWalletAdapter()],
+    [],
+  );
+
   return (
-    <WagmiProvider config={wagmiConfig}>
-      <QueryClientProvider client={queryClient}>
-        <AppStateProvider>{children}</AppStateProvider>
-      </QueryClientProvider>
-    </WagmiProvider>
+    <QueryClientProvider client={queryClient}>
+      <ConnectionProvider endpoint={endpoint}>
+        <WalletProvider wallets={wallets} autoConnect>
+          <AppStateProvider>{children}</AppStateProvider>
+        </WalletProvider>
+      </ConnectionProvider>
+    </QueryClientProvider>
   );
 }

@@ -1,85 +1,30 @@
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { serve } from '@hono/node-server';
 import {
   AGENT_DISPLAY_NAMES,
-  SEPOLIA_ADDRESSES,
-  SEPOLIA_CHAIN_ID,
-  doomBloomMarketSimAbi,
+  PREDICT_DEVNET_FAUCET_URL,
+  PROTOCOL_MIN_BET_USD,
+  type ThesisLegBlueprint,
 } from '@doomorbloom/shared';
+import { PublicKey } from '@solana/web3.js';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { erc20Abi, formatEther, formatUnits, getAddress, type Address, type Hex } from 'viem';
 import { z } from 'zod';
+import { runCritic } from './agents/critic.js';
+import { runScout } from './agents/scout.js';
 import {
-  ClosePositionError,
-  WardenService,
-  type DepositThesisPayload,
-} from './agents/warden.js';
-import {
-  SessionAuthError,
-  issueSiweNonce,
-  requireSessionAddress,
-  verifySiweAndIssueSession,
-} from './lib/auth.js';
-import { getPositionsByThesisId, getThesisById } from './lib/supabase.js';
+  prepareClaimPositionTx,
+  prepareMultiLegTradeTx,
+  prepareSellPositionTx,
+} from './agents/trader.js';
+import { WardenService } from './agents/warden.js';
+import { appendAgentLog, getThesisById, upsertThesis } from './lib/supabase.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
-
-const SiweVerifySchema = z.object({
-  message: z.string().min(10),
-  signature: z.string().regex(/^0x[a-fA-F0-9]+$/),
-  nonceToken: z.string().min(10),
-});
-
-const WalletBetSchema = z.object({
-  userAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
-  topic: z.string().trim().min(2),
-  stance: z.enum(['doom', 'bloom']),
-  amountUsd: z.number().finite().positive(),
-  async: z.boolean().optional(),
-});
-
-const LegacyDepositThesisSchema = z.object({
-  depositTxHash: z.string().regex(/^0x[a-fA-F0-9]{64}$/),
-  onchainThesisId: z.string().regex(/^0x[a-fA-F0-9]{64}$/).optional(),
-  userAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/).optional(),
-  topic: z.string().min(1).optional(),
-  stance: z.enum(['doom', 'bloom']).optional(),
-  depositToken: z.string().regex(/^0x[a-fA-F0-9]{40}$/).optional(),
-  depositAmountRaw: z.string().regex(/^\d+$/).optional(),
-  async: z.boolean().optional(),
-});
-
-const WalletDepositNotifySchema = z.object({
-  depositTxHash: z.string().regex(/^0x[a-fA-F0-9]{64}$/),
-  async: z.boolean().optional(),
-});
-
-const WalletLimitsSchema = z.object({
-  userAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
-  minBetUsd: z.number().finite().positive().nullable(),
-  maxBetUsd: z.number().finite().positive().nullable(),
-});
-
-const WalletWithdrawNotifySchema = z.object({
-  userAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
-  withdrawTxHash: z.string().regex(/^0x[a-fA-F0-9]{64}$/),
-});
-
-const SettlePositionSchema = z
-  .object({
-    winningOutcomeIsYes: z.boolean().optional(),
-  })
-  .optional();
-
-const RogueTestSchema = z
-  .object({
-    thesisId: z.string().uuid().optional(),
-  })
-  .optional();
 
 const app = new Hono();
 app.use(
@@ -87,48 +32,206 @@ app.use(
   cors({
     origin: '*',
     allowMethods: ['GET', 'POST', 'OPTIONS'],
-    allowHeaders: ['Content-Type', 'Authorization', 'X-Auth-Token'],
+    allowHeaders: ['Content-Type', 'Authorization'],
   }),
 );
 
 const warden = new WardenService();
 
+const PubkeySchema = z.string().trim().refine((v) => {
+  try {
+    new PublicKey(v);
+    return true;
+  } catch {
+    return false;
+  }
+}, 'Invalid Solana base58 public key');
+
+const LegBlueprintSchema = z.object({
+  conditionId: z.string().min(1),
+  marketSlug: z.string().min(1),
+  question: z.string().min(1),
+  side: z.enum(['YES', 'NO']),
+  entryPrice: z.number().finite().positive().max(1),
+  weightBps: z.number().finite().positive(),
+  rationale: z.string().min(1),
+  sourceType: z.enum(['MIRRORED', 'CUSTOM_PYTH', 'CUSTOM_EVENT']).optional(),
+  marketIdHex: z.string().optional(),
+  onchainMarketId: z.number().nullable().optional(),
+  marketPda: z.string().nullable().optional(),
+  yesMint: z.string().nullable().optional(),
+  noMint: z.string().nullable().optional(),
+  creatorAuthority: z.string().nullable().optional(),
+  pythFeedId: z.string().nullable().optional(),
+  targetPrice: z.number().nullable().optional(),
+  expiryTs: z.string().nullable().optional(),
+});
+
+const DraftThesisBodySchema = z
+  .object({
+    entryMode: z.enum(['tweet', 'quick']).optional(),
+    rawText: z.string().trim().min(3).max(600).optional(),
+    topic: z.string().trim().min(1).max(120).optional(),
+    stance: z.enum(['doom', 'bloom']).optional(),
+    userAddress: PubkeySchema.optional(),
+    isPublic: z.boolean().optional(),
+  })
+  .refine((d) => Boolean(d.rawText || d.topic), 'Provide rawText (tweet) or topic');
+
+const PrepareTradeBodySchema = z
+  .object({
+    thesisId: z.string().uuid().optional(),
+    action: z.enum(['ORIGINAL', 'APE', 'FADE']).optional().default('ORIGINAL'),
+    userAddress: PubkeySchema,
+    amountUsd: z.number().finite().min(PROTOCOL_MIN_BET_USD).max(10_000),
+    entryMode: z.enum(['tweet', 'quick']).optional(),
+    topic: z.string().trim().min(1).max(120).optional(),
+    stance: z.enum(['doom', 'bloom']).optional(),
+    rawText: z.string().trim().max(600).optional(),
+    legs: z.array(LegBlueprintSchema).min(1).max(4).optional(),
+    slippageBps: z.number().int().min(10).max(2_500).optional(),
+  })
+  .refine(
+    (d) => Boolean(d.thesisId || (d.legs && d.legs.length > 0) || d.topic || d.rawText),
+    'Provide thesisId, legs, topic, or rawText',
+  );
+
+const QuoteSummarySchema = z.object({
+  conditionId: z.string().min(1),
+  marketIdHex: z.string().min(1),
+  marketPda: PubkeySchema,
+  onchainMarketId: z.number().nullable(),
+  question: z.string().min(1),
+  side: z.enum(['YES', 'NO']),
+  direction: z.enum(['usdcToYes', 'usdcToNo', 'yesToUsdc', 'noToUsdc']),
+  collateralUsdc: z.number().nonnegative(),
+  estimatedShares: z.number().nonnegative(),
+  minSharesOut: z.number().nonnegative(),
+  entryPrice: z.number().positive(),
+  feeUsdc: z.number().nonnegative(),
+  weightBps: z.number().positive(),
+  rationale: z.string().min(1),
+  sourceType: z.enum(['MIRRORED', 'CUSTOM_PYTH', 'CUSTOM_EVENT']),
+  expiryTs: z.string().nullable().optional(),
+  needsLiquiditySeed: z.boolean().optional(),
+});
+
+const ConfirmTradeBodySchema = z.object({
+  signature: z.string().trim().min(32),
+  userAddress: PubkeySchema,
+  thesisId: z.string().uuid().nullable().optional(),
+  onchainThesisId: z.string().optional(),
+  action: z.enum(['ORIGINAL', 'APE', 'FADE']).optional().default('ORIGINAL'),
+  topic: z.string().min(1),
+  stance: z.enum(['doom', 'bloom']),
+  entryMode: z.enum(['tweet', 'quick']).optional().default('quick'),
+  rawText: z.string().nullable().optional(),
+  isPublic: z.boolean().optional(),
+  amountUsd: z.number().positive(),
+  counterTake: z.string().nullable().optional(),
+  quoteSummary: z.array(QuoteSummarySchema).min(1),
+  legs: z.array(LegBlueprintSchema).min(1),
+});
+
+async function draftPipeline(params: {
+  entryMode: 'tweet' | 'quick';
+  rawText?: string;
+  topic?: string;
+  stance?: 'doom' | 'bloom';
+  userAddress: string;
+  isPublic: boolean;
+  persistOpenThesis: boolean;
+}) {
+  const [devnetMarkets, wardenBal] = await Promise.all([
+    warden.getActiveDevnetMarkets().catch(() => []),
+    warden.getWardenBalances().catch(() => ({ sol: 0, usdc: 0, usdcRaw: 0n })),
+  ]);
+
+  const allowCustomMarkets = wardenBal.usdc >= 10;
+  const scoutOut = await runScout({
+    entryMode: params.entryMode,
+    rawText: params.rawText,
+    topic: params.topic,
+    stance: params.stance,
+    devnetMarkets,
+    allowCustomMarkets,
+  });
+
+  const criticOut = await runCritic({
+    topic: scoutOut.topic,
+    stance: scoutOut.stance,
+    rawText: params.rawText ?? null,
+    causalThesis: scoutOut.causalNarrative,
+    candidatePicks: scoutOut.picks,
+    markets: scoutOut.candidatesByCondition,
+  });
+
+  if (criticOut.verdict === 'REJECTED' || criticOut.approvedPicks.length === 0) {
+    throw new Error(`Doomer rejected thesis: ${criticOut.summary}`);
+  }
+
+  const legs: ThesisLegBlueprint[] = criticOut.approvedPicks.map((p) => ({
+    conditionId: p.conditionId,
+    marketSlug: p.marketSlug,
+    question: p.question,
+    side: p.side,
+    entryPrice: p.entryPrice,
+    weightBps: p.weightBps,
+    rationale: p.rationale,
+    sourceType: p.sourceType ?? 'MIRRORED',
+    marketIdHex: p.marketIdHex,
+    onchainMarketId: p.onchainMarketId ?? null,
+    marketPda: p.marketPda ?? null,
+    yesMint: p.yesMint ?? null,
+    noMint: p.noMint ?? null,
+    creatorAuthority: p.creatorAuthority ?? null,
+    expiryTs: p.expiryTs ?? null,
+  }));
+
+  const counterTake = criticOut.counterTake || '';
+  const thesis = params.persistOpenThesis
+    ? await upsertThesis({
+        onchain_thesis_id: `draft:${randomUUID()}`,
+        user_address: params.userAddress,
+        topic: scoutOut.topic,
+        stance: scoutOut.stance,
+        entry_mode: params.entryMode,
+        raw_text: params.rawText ?? null,
+        is_public: params.isPublic,
+        trade_action: 'ORIGINAL',
+        counter_take: counterTake,
+        legs_blueprint: legs,
+        status: 'open',
+      })
+    : null;
+
+  return {
+    thesis,
+    topic: scoutOut.topic,
+    stance: scoutOut.stance,
+    causalNarrative: scoutOut.causalNarrative,
+    counterTake,
+    verdict: criticOut.verdict,
+    summary: criticOut.summary,
+    legs,
+  };
+}
+
 app.get('/health', async (c) => {
   try {
-    const [blockNumber, ethBalance, wethBalance, usdcBalance, reserveBalance] = await Promise.all([
-      warden.publicClient.getBlockNumber(),
-      warden.publicClient.getBalance({ address: warden.bloxchainAccount }),
-      warden.publicClient.readContract({
-        address: getAddress(SEPOLIA_ADDRESSES.tokens.weth),
-        abi: erc20Abi,
-        functionName: 'balanceOf',
-        args: [warden.bloxchainAccount],
-      }) as Promise<bigint>,
-      warden.publicClient.readContract({
-        address: getAddress(SEPOLIA_ADDRESSES.tokens.usdc),
-        abi: erc20Abi,
-        functionName: 'balanceOf',
-        args: [warden.bloxchainAccount],
-      }) as Promise<bigint>,
-      warden.publicClient.readContract({
-        address: getAddress(SEPOLIA_ADDRESSES.contracts.marketSim),
-        abi: doomBloomMarketSimAbi,
-        functionName: 'reserveBalance',
-      }) as Promise<bigint>,
-    ]);
-
+    const devnet = await warden.getDevnetHealth();
     return c.json({
       ok: true,
       service: 'doomorbloom-agents',
-      chainId: SEPOLIA_CHAIN_ID,
-      blockNumber: blockNumber.toString(),
-      bloxchainAccount: warden.bloxchainAccount,
-      balances: {
-        eth: formatEther(ethBalance),
-        weth: formatEther(wethBalance),
-        usdc: formatUnits(usdcBalance, 6),
-        marketSimReserveUsdc: formatUnits(reserveBalance, 6),
-      },
+      cluster: devnet.cluster,
+      slot: devnet.slot,
+      pmAmmProgramId: devnet.pmAmmProgramId || null,
+      usdcMint: devnet.usdcMint || null,
+      wardenPubkey: devnet.wardenPubkey || null,
+      wardenSolBalance: devnet.wardenSolBalance,
+      wardenUsdcBalance: devnet.wardenUsdcBalance,
+      activeDevnetMarketsCount: devnet.activeDevnetMarketsCount,
+      altAddress: devnet.altAddress,
       agents: {
         scout: AGENT_DISPLAY_NAMES.scout,
         critic: AGENT_DISPLAY_NAMES.critic,
@@ -143,143 +246,6 @@ app.get('/health', async (c) => {
     );
   }
 });
-
-// ==================== SIWE Session Auth ====================
-
-app.get('/api/auth/nonce', (c) => {
-  try {
-    const address = c.req.query('address');
-    const challenge = issueSiweNonce(address);
-    c.header('Cache-Control', 'no-store');
-    return c.json(challenge);
-  } catch (err) {
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      400,
-    );
-  }
-});
-
-app.post('/api/auth/verify', async (c) => {
-  try {
-    const body = SiweVerifySchema.parse(await c.req.json());
-    const session = await verifySiweAndIssueSession({
-      publicClient: warden.publicClient,
-      message: body.message,
-      signature: body.signature as Hex,
-      nonceToken: body.nonceToken,
-    });
-    return c.json(session);
-  } catch (err) {
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      401,
-    );
-  }
-});
-
-// ==================== Wallet Endpoints ====================
-
-app.get('/api/wallet/quote', async (c) => {
-  try {
-    const symbol = c.req.query('symbol')?.trim() || '';
-    const amount = c.req.query('amount')?.trim() || '';
-    if (!symbol || !amount) {
-      return c.json({ error: 'Missing symbol or amount query parameter' }, 400);
-    }
-    const quote = await warden.quoteDepositInUsd(symbol, amount);
-    c.header('Cache-Control', 'no-store');
-    return c.json(quote);
-  } catch (err) {
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      400,
-    );
-  }
-});
-
-app.get('/api/wallet/:address', async (c) => {
-  try {
-    const address = c.req.param('address');
-    const summary = await warden.getWalletSummary(address);
-    c.header('Cache-Control', 'no-store');
-    return c.json(summary);
-  } catch (err) {
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      400,
-    );
-  }
-});
-
-app.post('/api/wallet/deposit', async (c) => {
-  try {
-    const body = WalletDepositNotifySchema.parse(await c.req.json());
-    const payload = await warden.decodeWalletDepositTx(body.depositTxHash as Hex);
-
-    if (body.async) {
-      void warden.processWalletDeposit(payload).catch((err) => {
-        console.error('Async processWalletDeposit failed:', err);
-      });
-      return c.json(
-        {
-          accepted: true,
-          depositId: payload.depositId,
-          depositTxHash: payload.depositTxHash,
-        },
-        202,
-      );
-    }
-
-    const tx = await warden.processWalletDeposit(payload);
-    return c.json({ ok: true, transaction: tx });
-  } catch (err) {
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      400,
-    );
-  }
-});
-
-app.post('/api/wallet/limits', async (c) => {
-  try {
-    const body = WalletLimitsSchema.parse(await c.req.json());
-    const authedUser = requireSessionAddress(c, body.userAddress);
-    const updated = await warden.setUserBetLimits({
-      userAddress: authedUser,
-      minBetUsd: body.minBetUsd,
-      maxBetUsd: body.maxBetUsd,
-    });
-    return c.json({ ok: true, account: updated });
-  } catch (err) {
-    if (err instanceof SessionAuthError) {
-      return c.json({ error: err.message }, err.status);
-    }
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      400,
-    );
-  }
-});
-
-app.post('/api/wallet/withdraw', async (c) => {
-  try {
-    const body = WalletWithdrawNotifySchema.parse(await c.req.json());
-    const authedUser = requireSessionAddress(c, body.userAddress);
-    const tx = await warden.recordWithdrawalTx(authedUser, body.withdrawTxHash as Hex);
-    return c.json({ ok: true, transaction: tx });
-  } catch (err) {
-    if (err instanceof SessionAuthError) {
-      return c.json({ error: err.message }, err.status);
-    }
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      400,
-    );
-  }
-});
-
-// ==================== Topics & Conviction Bets ====================
 
 app.get('/api/topics', async (c) => {
   try {
@@ -308,158 +274,329 @@ app.post('/api/topics/refresh', async (c) => {
   }
 });
 
-app.post('/api/theses', async (c) => {
+app.get('/api/markets', async (c) => {
   try {
-    const raw = (await c.req.json()) as Record<string, unknown>;
-
-    if (typeof raw?.amountUsd === 'number' && !raw?.depositTxHash) {
-      const body = WalletBetSchema.parse(raw);
-      const authedUser = requireSessionAddress(c, body.userAddress);
-      const prepared = await warden.prepareWalletBet({
-        userAddress: authedUser,
-        topic: body.topic,
-        stance: body.stance,
-        amountUsd: body.amountUsd,
-      });
-
-      if (body.async) {
-        void warden.executePreparedWalletBet(prepared).catch((err) => {
-          console.error('Async executePreparedWalletBet failed:', err);
-        });
-        return c.json(
-          {
-            accepted: true,
-            thesisId: prepared.thesis.id,
-            onchainThesisId: prepared.thesis.onchain_thesis_id,
-          },
-          202,
-        );
-      }
-
-      const result = await warden.executePreparedWalletBet(prepared);
-      return c.json(result);
-    }
-
-    const body = LegacyDepositThesisSchema.parse(raw);
-    let payload: DepositThesisPayload;
-    if (
-      body.onchainThesisId &&
-      body.userAddress &&
-      body.topic &&
-      body.stance &&
-      body.depositToken &&
-      body.depositAmountRaw
-    ) {
-      payload = {
-        onchainThesisId: body.onchainThesisId as Hex,
-        userAddress: getAddress(body.userAddress) as Address,
-        topic: body.topic,
-        stance: body.stance,
-        depositToken: getAddress(body.depositToken) as Address,
-        depositAmountRaw: BigInt(body.depositAmountRaw),
-        depositTxHash: body.depositTxHash as Hex,
-      };
-    } else {
-      payload = await warden.decodeDepositTx(body.depositTxHash as Hex);
-    }
-
-    if (body.async) {
-      void warden.processThesisDeposit(payload).catch((err) => {
-        console.error('Async processThesisDeposit failed:', err);
-      });
-      return c.json(
-        {
-          accepted: true,
-          onchainThesisId: payload.onchainThesisId,
-          depositTxHash: payload.depositTxHash,
-        },
-        202,
-      );
-    }
-
-    const result = await warden.processThesisDeposit(payload);
-    return c.json(result);
-  } catch (err) {
-    if (err instanceof SessionAuthError) {
-      return c.json({ error: err.message }, err.status);
-    }
-    const message = err instanceof Error ? err.message : String(err);
-    return c.json({ error: message }, 400);
-  }
-});
-
-app.post('/api/theses/:id/refresh', async (c) => {
-  try {
-    const thesisId = c.req.param('id');
-    const thesis = await getThesisById(thesisId);
-    if (!thesis) {
-      return c.json({ error: `Thesis not found: ${thesisId}` }, 404);
-    }
-
-    const { updated } = await warden.refreshOpenPositionsPrices(thesisId);
-    const positions = await getPositionsByThesisId(thesisId);
-    return c.json({ updated, thesis, positions });
-  } catch (err) {
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      500,
-    );
-  }
-});
-
-app.post('/api/theses/:id/close', async (c) => {
-  try {
-    const thesisId = c.req.param('id');
-    const authedUser = requireSessionAddress(c);
-    const result = await warden.closeThesisPositions({
-      thesisId,
-      userAddress: authedUser,
-    });
-    return c.json(result);
-  } catch (err) {
-    if (err instanceof SessionAuthError) {
-      return c.json({ error: err.message }, err.status);
-    }
-    if (err instanceof ClosePositionError) {
-      return c.json({ error: err.message }, err.status);
-    }
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      500,
-    );
-  }
-});
-
-app.post('/api/positions/:id/settle', async (c) => {
-  try {
-    const positionId = c.req.param('id');
-    const rawBody = await c.req.json().catch(() => undefined);
-    const body = SettlePositionSchema.parse(rawBody);
-    const result = await warden.settlePositionById(positionId, body?.winningOutcomeIsYes);
-    return c.json(result);
-  } catch (err) {
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      400,
-    );
-  }
-});
-
-app.post('/api/demo/rogue-test', async (c) => {
-  try {
-    const rawBody = await c.req.json().catch(() => undefined);
-    const body = RogueTestSchema.parse(rawBody);
-    const result = await warden.runRogueActionDemo(body?.thesisId);
+    const force = c.req.query('refresh') === '1';
+    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') ?? 40)));
+    const markets = await warden.getActiveDevnetMarkets(force);
+    c.header('Cache-Control', 'no-store');
     return c.json({
-      rejected: true,
-      ...result,
-      etherscanUrl: `https://sepolia.etherscan.io/tx/${result.txHash}`,
+      totalActive: markets.length,
+      markets: markets.slice(0, limit).map((m) => ({
+        marketPda: m.marketPda,
+        onchainMarketId: m.onchainMarketId,
+        marketIdHex: m.marketIdHex,
+        question: m.question,
+        yesPrice: m.yesPrice,
+        noPrice: m.noPrice,
+        lEff: m.lEff,
+        expiryIso: m.expiryIso,
+        secondsLeft: m.secondsLeft,
+      })),
     });
   } catch (err) {
     return c.json(
       { error: err instanceof Error ? err.message : String(err) },
       500,
     );
+  }
+});
+
+app.post('/api/faucet', async (c) => {
+  try {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({ wallet: PubkeySchema.optional(), userAddress: PubkeySchema.optional() })
+      .safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid wallet address' }, 400);
+    }
+    const wallet = parsed.data.wallet ?? parsed.data.userAddress;
+    if (!wallet) {
+      return c.json({ error: 'Provide wallet address' }, 400);
+    }
+
+    const upstream = await fetch(PREDICT_DEVNET_FAUCET_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ wallet, role: 'player' }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const payload = (await upstream.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!upstream.ok) {
+      return c.json(payload, upstream.status as 400 | 429 | 500 | 503);
+    }
+
+    await appendAgentLog({
+      agentRole: 'warden',
+      eventType: 'faucet_mint',
+      message: `Predict Devnet faucet funded ${wallet.slice(0, 6)}... with ${
+        payload.amount ?? 1000
+      } mUSDC.`,
+      txHash: typeof payload.signature === 'string' ? payload.signature : null,
+      metadata: payload,
+    });
+
+    return c.json(payload);
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.post('/api/theses/draft', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = DraftThesisBodySchema.safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid draft payload' }, 400);
+    }
+
+    const data = parsed.data;
+    const entryMode = data.entryMode ?? (data.rawText ? 'tweet' : 'quick');
+    const result = await draftPipeline({
+      entryMode,
+      rawText: data.rawText,
+      topic: data.topic,
+      stance: data.stance,
+      userAddress: data.userAddress ?? warden.getWardenPubkey(),
+      isPublic: data.isPublic ?? true,
+      persistOpenThesis: true,
+    });
+
+    return c.json({
+      thesis: result.thesis,
+      causalNarrative: result.causalNarrative,
+      counterTake: result.counterTake,
+      verdict: result.verdict,
+      summary: result.summary,
+      legs: result.legs,
+    });
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.post('/api/trades/prepare', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = PrepareTradeBodySchema.safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid prepare payload' }, 400);
+    }
+
+    const input = parsed.data;
+    let thesisId = input.thesisId;
+    let topic = input.topic ?? 'Conviction Basket';
+    let stance: 'doom' | 'bloom' = input.stance ?? 'bloom';
+    let legs: ThesisLegBlueprint[] = input.legs ?? [];
+    let counterTake = '';
+
+    if (thesisId) {
+      const existing = await getThesisById(thesisId);
+      if (!existing) {
+        return c.json({ error: `Thesis ${thesisId} not found.` }, 404);
+      }
+      topic = existing.topic;
+      stance = existing.stance;
+      counterTake = existing.counter_take ?? '';
+      if (legs.length === 0 && existing.legs_blueprint && existing.legs_blueprint.length > 0) {
+        legs = existing.legs_blueprint;
+      }
+    }
+
+    if (legs.length === 0) {
+      const drafted = await draftPipeline({
+        entryMode: input.entryMode ?? (input.rawText ? 'tweet' : 'quick'),
+        rawText: input.rawText,
+        topic: input.topic,
+        stance: input.stance,
+        userAddress: input.userAddress,
+        isPublic: false,
+        persistOpenThesis: true,
+      });
+      thesisId = drafted.thesis!.id;
+      topic = drafted.topic;
+      stance = drafted.stance;
+      legs = drafted.legs;
+      counterTake = drafted.counterTake;
+    }
+
+    const prepared = await prepareMultiLegTradeTx({
+      warden,
+      thesisId: thesisId ?? randomUUID(),
+      topic,
+      stance,
+      action: input.action,
+      userAddress: input.userAddress,
+      amountUsd: input.amountUsd,
+      legs,
+      counterTake,
+      slippageBps: input.slippageBps,
+    });
+
+    return c.json(prepared);
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.post('/api/trades/confirm', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = ConfirmTradeBodySchema.safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid confirm payload' }, 400);
+    }
+
+    const confirmed = await warden.confirmTradeExecution(parsed.data);
+    return c.json({ ok: true, ...confirmed });
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.post('/api/positions/sell/prepare', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        positionId: z.string().uuid(),
+        userAddress: PubkeySchema,
+        sellBps: z.number().int().min(100).max(10_000).optional(),
+        slippageBps: z.number().int().min(10).max(2_500).optional(),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid sell payload' }, 400);
+    }
+
+    const prepared = await prepareSellPositionTx({
+      warden,
+      ...parsed.data,
+    });
+    return c.json(prepared);
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.post('/api/positions/sell/confirm', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        positionId: z.string().uuid(),
+        userAddress: PubkeySchema,
+        signature: z.string().trim().min(32),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid confirm payload' }, 400);
+    }
+
+    const position = await warden.confirmPositionAction({
+      ...parsed.data,
+      action: 'sell',
+    });
+    return c.json({ ok: true, position });
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.post('/api/positions/claim/prepare', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        positionId: z.string().uuid(),
+        userAddress: PubkeySchema,
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid claim payload' }, 400);
+    }
+
+    const prepared = await prepareClaimPositionTx({
+      warden,
+      ...parsed.data,
+    });
+    return c.json(prepared);
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.post('/api/positions/claim/confirm', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        positionId: z.string().uuid(),
+        userAddress: PubkeySchema,
+        signature: z.string().trim().min(32),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid confirm payload' }, 400);
+    }
+
+    const position = await warden.confirmPositionAction({
+      ...parsed.data,
+      action: 'claim',
+    });
+    return c.json({ ok: true, position });
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.post('/api/markets/:id/settle', async (c) => {
+  try {
+    const marketKey = c.req.param('id');
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        side: z.enum(['yes', 'no']).optional().default('yes'),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid settle payload' }, 400);
+    }
+
+    const res = await warden.settleMarket({
+      marketKey,
+      side: parsed.data.side,
+    });
+    return c.json({ ok: true, ...res });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const status = msg.includes('only allows resolveMarket') || msg.includes('authority is') ? 400 : 500;
+    return c.json({ error: msg }, status);
   }
 });
 
@@ -473,7 +610,7 @@ async function start() {
       port,
     },
     (info) => {
-      console.log(`DoomOrBloom agents server listening on http://localhost:${info.port}`);
+      console.log(`DoomOrBloom Solana agents server listening on http://localhost:${info.port}`);
     },
   );
 
