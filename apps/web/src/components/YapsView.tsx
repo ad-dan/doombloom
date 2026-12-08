@@ -226,7 +226,7 @@ function YapCard({
             <span>YES {yesPct}¢</span>
             <span>NO {noPct}¢</span>
           </div>
-          <div className="flex h-3 overflow-hidden rounded-full border-2 border-[#141414] bg-[var(--doom)]">
+          <div className="flex h-3 overflow-hidden rounded-full border-2 border-[var(--border)] bg-[var(--doom)]">
             <div
               className="h-full bg-[var(--bloom)] transition-all duration-300"
               style={{ width: `${Math.max(3, Math.min(97, yesPct))}%` }}
@@ -261,12 +261,12 @@ function YapCard({
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="font-semibold text-[var(--ink-muted)]">Your shares</span>
                 {hasYes && (
-                  <span className="rounded-full border border-[#141414] bg-[var(--bloom)] px-2 py-0.5 font-bold tabular-nums">
+                  <span className="rounded-full border border-[var(--border)] bg-[var(--bloom)] px-2 py-0.5 font-bold tabular-nums">
                     {pos.yes_shares.toFixed(2)} YES
                   </span>
                 )}
                 {hasNo && (
-                  <span className="rounded-full border border-[#141414] bg-[var(--doom)] px-2 py-0.5 font-bold tabular-nums">
+                  <span className="rounded-full border border-[var(--border)] bg-[var(--doom)] px-2 py-0.5 font-bold tabular-nums">
                     {pos.no_shares.toFixed(2)} NO
                   </span>
                 )}
@@ -317,7 +317,7 @@ function YapCard({
       </div>
 
       {/* Bottom Interactive Area */}
-      <div className="mt-5 space-y-3 border-t border-[#141414]/14 pt-4">
+      <div className="mt-5 space-y-3 border-t border-[var(--border)]/14 pt-4">
         {needsJoin && inviteParam ? (
           <button
             type="button"
@@ -401,7 +401,7 @@ function YapCard({
                   value={amountInput}
                   onChange={(e) => setAmountInput(e.target.value)}
                   aria-label="Trade amount in USDC"
-                  className="h-9 w-full rounded-full border-2 border-[#141414] bg-[var(--surface)] pl-6 pr-3 text-xs font-bold tabular-nums focus:bg-[var(--surface)]"
+                  className="h-9 w-full rounded-full border-2 border-[var(--border)] bg-[var(--surface)] pl-6 pr-3 text-xs font-bold tabular-nums focus:bg-[var(--surface)]"
                 />
               </div>
 
@@ -433,7 +433,7 @@ function YapCard({
               </div>
             )}
             {insufficientBalance && (
-              <p className="text-xs font-bold text-[#991b1b]">
+              <p className="text-xs font-bold text-[var(--tone-danger)]">
                 Insufficient Doblo balance ({formatUsd(depositBalance ?? 0)} avail).
               </p>
             )}
@@ -939,7 +939,7 @@ export function YapsView() {
 
       {/* Error */}
       {error && (
-        <div className="nb-card-sm bg-[var(--doom-soft)] px-4 py-3 text-sm font-bold text-[#7f1d1d]">
+        <div className="nb-card-sm bg-[var(--doom-soft)] px-4 py-3 text-sm font-bold text-[var(--tone-negative)]">
           {error}
         </div>
       )}

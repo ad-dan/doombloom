@@ -199,7 +199,7 @@ export function DocsView() {
         {/* Quick-Jump Section Nav */}
         <nav
           aria-label="Documentation sections"
-          className="mt-5 flex gap-2 overflow-x-auto border-t-2 border-[#141414]/12 pt-4 pb-1"
+          className="mt-5 flex gap-2 overflow-x-auto border-t-2 border-[var(--border-subtle)] pt-4 pb-1"
         >
           {SECTIONS.map((section) => (
             <a
@@ -445,7 +445,7 @@ export function DocsView() {
               className="nb-card-sm flex items-start gap-3.5 bg-[var(--surface)] p-4"
             >
               <div
-                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border-2 border-[#141414] ${agent.accentBg}`}
+                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border-2 border-[var(--border)] ${agent.accentBg}`}
               >
                 <AgentAvatar role={agent.role} className="h-10 w-10" />
               </div>
@@ -641,7 +641,7 @@ export function DocsView() {
             description="Devnet SPL token used for deposits, trades, Stan LP, and withdrawals."
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-[#141414]/12 pt-3 text-xs font-semibold text-[var(--ink-muted)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-[var(--border-subtle)] pt-3 text-xs font-semibold text-[var(--ink-muted)]">
             <span>Building an AI agent or want a plain-text summary?</span>
             <a
               href="/llms.txt"

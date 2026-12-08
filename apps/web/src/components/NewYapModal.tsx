@@ -299,7 +299,7 @@ export function NewYapModal({ open, onClose, onCreated }: NewYapModalProps) {
         />
 
         {walletAddress && insufficientBalance && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--solar-soft)] px-3 py-2 text-xs font-bold">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[var(--border)] bg-[var(--solar-soft)] px-3 py-2 text-xs font-bold">
             <span>Top up your Doblo balance to seed this Yap.</span>
             <button
               type="button"
@@ -427,7 +427,7 @@ export function NewYapModal({ open, onClose, onCreated }: NewYapModalProps) {
         )}
 
         {error && (
-          <div className="rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] px-3.5 py-2.5 text-xs font-bold text-[#7f1d1d]">
+          <div className="rounded-2xl border-2 border-[var(--border)] bg-[var(--doom-soft)] px-3.5 py-2.5 text-xs font-bold text-[var(--tone-negative)]">
             {error}
           </div>
         )}

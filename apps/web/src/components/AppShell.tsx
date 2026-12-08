@@ -20,6 +20,7 @@ import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAppState } from '@/components/AppContext';
 import { BrandDuoAvatar, DaisyDoodle } from '@/components/Mascots';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { ToastStack } from '@/components/ToastStack';
 import { WalletModal } from '@/components/WalletModal';
 import {
@@ -286,7 +287,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           }`}
         >
           <span
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-2 border-[#141414] ${
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-2 border-[var(--border)] text-[var(--ink)] ${
               current ? 'bg-[var(--surface)]' : 'bg-[var(--surface-muted)]'
             }`}
           >
@@ -298,14 +299,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
 
           {item.badge && (
-            <span className="rounded-full border-[1.5px] border-[#141414] bg-[var(--solar)] px-2 py-0.5 font-mono text-[11px] font-extrabold leading-none text-[var(--ink)] tabular-nums">
+            <span className="rounded-full border-[1.5px] border-[var(--border)] bg-[var(--solar)] px-2 py-0.5 font-mono text-[11px] font-extrabold leading-none text-[var(--ink-on-accent)] tabular-nums">
               {item.badge}
             </span>
           )}
 
           {item.liveDot && !item.badge && (
             <span
-              className="h-2 w-2 shrink-0 rounded-full border border-[#141414] bg-[#22c55e]"
+              className="h-2 w-2 shrink-0 rounded-full border border-[var(--border)] bg-[#22c55e]"
               aria-hidden="true"
             />
           )}
@@ -347,10 +348,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           {primaryItems.map((item) => renderNavItem(item, inMobileDrawer))}
         </ul>
 
-        <ul className="mt-auto space-y-1 border-t-2 border-[#141414]/12 pt-3">
+        <ul className="mt-auto space-y-1 border-t-2 border-[var(--border-subtle)] pt-3">
           {secondaryItems.map((item) => renderNavItem(item, inMobileDrawer))}
         </ul>
       </nav>
+
+      <div className="border-t-2 border-[var(--border-subtle)] pt-3">
+        <ThemeToggle variant="sidebar" />
+      </div>
 
       {inMobileDrawer && walletAddress && (
         <div className="nb-card-inset space-y-2 p-3">
@@ -379,7 +384,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Persistent Left Sidebar (md+) */}
       <aside
         aria-label="Sidebar navigation"
-        className="hidden md:sticky md:top-0 md:z-30 md:flex md:h-dvh md:w-[228px] md:shrink-0 md:flex-col md:overflow-y-auto md:border-r-[2.5px] md:border-[#141414] md:bg-[var(--surface)]/95 md:backdrop-blur-md lg:w-[244px]"
+        className="hidden md:sticky md:top-0 md:z-30 md:flex md:h-dvh md:w-[228px] md:shrink-0 md:flex-col md:overflow-y-auto md:border-r-[2.5px] md:border-[var(--border)] md:bg-[var(--surface)]/95 md:backdrop-blur-md lg:w-[244px]"
       >
         {renderSidebarBody(false)}
       </aside>
@@ -406,7 +411,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Workspace Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Compact Top Bar */}
-        <header className="sticky top-0 z-20 border-b-[2.5px] border-[#141414] bg-[var(--bg-canvas)]/92 backdrop-blur-md">
+        <header className="sticky top-0 z-20 border-b-[2.5px] border-[var(--border)] bg-[var(--bg-canvas)]/92 backdrop-blur-md">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-2 sm:px-6">
             <div className="flex min-w-0 items-center gap-2">
               <button
@@ -433,7 +438,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
               <span className="hidden items-center gap-1.5 text-xs font-bold text-[var(--ink-muted)] md:inline-flex">
                 <span
-                  className={`h-2 w-2 rounded-full border border-[#141414] ${
+                  className={`h-2 w-2 rounded-full border border-[var(--border)] ${
                     health?.ok ? 'bg-[#22c55e]' : 'bg-[var(--solar)]'
                   }`}
                   aria-hidden="true"
@@ -447,7 +452,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <button
                   type="button"
                   onClick={() => setWalletDialogOpen(true)}
-                  className="hidden cursor-pointer rounded-full border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-1 font-mono text-xs font-extrabold tabular-nums hover:bg-[var(--bloom-soft)] sm:inline-flex"
+                  className="hidden cursor-pointer rounded-full border-2 border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-xs font-extrabold tabular-nums hover:bg-[var(--bloom-soft)] sm:inline-flex"
                   title="Doblo balance (click to deposit or withdraw)"
                 >
                   {depositBalance !== null ? formatUsd(depositBalance) : '$—'}
@@ -471,16 +476,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
 
         {adminMode && health?.ok && (
-          <div className="border-b-[2.5px] border-[#141414] bg-[var(--lilac-soft)]">
+          <div className="border-b-[2.5px] border-[var(--border)] bg-[var(--lilac-soft)]">
             <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-1.5 sm:px-6">
               <span className="nb-badge bg-[var(--lilac)] text-[10px] uppercase">Inspector</span>
               <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] font-bold">
-                <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-0.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5">
                   <span className="h-2 w-2 rounded-full bg-[#16a34a]" />
                   Solana Devnet{health.slot ? ` #${health.slot}` : ''}
                 </span>
                 {typeof health.activeDevnetMarketsCount === 'number' && (
-                  <span className="inline-flex items-center rounded-full border-2 border-[#141414] bg-[var(--bloom-soft)] px-2.5 py-0.5">
+                  <span className="inline-flex items-center rounded-full border-2 border-[var(--border)] bg-[var(--bloom-soft)] px-2.5 py-0.5">
                     {health.activeDevnetMarketsCount} pools
                   </span>
                 )}
@@ -489,7 +494,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     href={solanaExplorerAddressUrl(health.pmAmmProgramId)}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-0.5 rounded-full border-2 border-[#141414] bg-[var(--solar-soft)] px-2.5 py-0.5 no-underline hover:bg-[var(--solar)]"
+                    className="inline-flex items-center gap-0.5 rounded-full border-2 border-[var(--border)] bg-[var(--solar-soft)] px-2.5 py-0.5 no-underline hover:bg-[var(--solar)]"
                   >
                     Program {truncateAddress(health.pmAmmProgramId, 4, 4)}
                     <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
@@ -504,7 +509,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="mx-auto mt-4 w-full max-w-5xl px-4 sm:px-6">
             <div
               role="alert"
-              className="nb-card-sm bg-[var(--doom-soft)] px-4 py-2.5 text-sm font-bold text-[#7f1d1d]"
+              className="nb-card-sm bg-[var(--doom-soft)] px-4 py-2.5 text-sm font-bold text-[var(--tone-negative)]"
             >
               {snapshotError}
             </div>
@@ -519,7 +524,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
 
-        <footer className="border-t-2 border-[#141414]/12 px-4 py-3 text-xs font-semibold text-[var(--ink-muted)] sm:px-6">
+        <footer className="border-t-2 border-[var(--border-subtle)] px-4 py-3 text-xs font-semibold text-[var(--ink-muted)] sm:px-6">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-2">
             <span>Doblo</span>
             <button

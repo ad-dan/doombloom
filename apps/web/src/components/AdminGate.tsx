@@ -22,7 +22,7 @@ export function AdminGate({
 
   return (
     <section className="nb-card mx-auto max-w-xl bg-[var(--lilac-soft)] p-6 text-center sm:p-8">
-      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border-2 border-[#141414] bg-[var(--solar)] shadow-[3px_3px_0_#141414]">
+      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border-2 border-[var(--border)] bg-[var(--solar)] shadow-[3px_3px_0_var(--shadow-color)]">
         <Lock className="h-5 w-5" aria-hidden="true" />
       </div>
       <h1 className="mt-4 text-2xl font-extrabold tracking-tight">{title}</h1>

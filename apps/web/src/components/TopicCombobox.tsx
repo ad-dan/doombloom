@@ -251,7 +251,7 @@ export function TopicCombobox({
           disabled={isRefreshing || isLoading}
           aria-label="Refresh topics"
           title={updatedAt ? `Updated ${formatTimeAgo(updatedAt)}` : 'Refresh topics'}
-          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--solar)] disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--solar)] disabled:cursor-not-allowed disabled:opacity-60"
         >
           <RefreshCw
             className={`h-3 w-3 ${isRefreshing || isLoading ? 'animate-spin' : ''}`}
@@ -263,8 +263,8 @@ export function TopicCombobox({
       {/* Editable ARIA Combobox */}
       <div ref={wrapperRef} onBlur={handleWrapperBlur} className="relative mt-2">
         <div
-          className={`flex items-stretch overflow-hidden rounded-[18px] border-[2.5px] border-[#141414] bg-[var(--surface)] shadow-[3px_3px_0_#141414] ${
-            invalid ? 'border-[#b91c1c] bg-[#fff1f2]' : ''
+          className={`flex items-stretch overflow-hidden rounded-[18px] border-[2.5px] border-[var(--border)] bg-[var(--surface)] shadow-[3px_3px_0_var(--shadow-color)] ${
+            invalid ? 'border-[var(--invalid-border)] bg-[var(--invalid-bg)]' : ''
           }`}
         >
           <input
@@ -302,7 +302,7 @@ export function TopicCombobox({
             aria-invalid={invalid ? 'true' : 'false'}
             aria-describedby={invalid ? 'topic-error' : undefined}
             placeholder="Pick or type a topic…"
-            className="min-h-[48px] min-w-0 flex-1 bg-transparent px-4 py-2 text-base font-bold text-[var(--ink)] placeholder:font-medium placeholder:text-[#6b655d] focus:outline-none"
+            className="min-h-[48px] min-w-0 flex-1 bg-transparent px-4 py-2 text-base font-bold text-[var(--ink)] placeholder:font-medium placeholder:text-[var(--placeholder)] focus:outline-none"
           />
 
           <button
@@ -322,7 +322,7 @@ export function TopicCombobox({
                 inputRef.current?.focus();
               }
             }}
-            className="flex min-h-[48px] min-w-[48px] cursor-pointer items-center justify-center border-s-[2.5px] border-[#141414] bg-[var(--solar-soft)] px-3 text-[var(--ink)] hover:bg-[var(--solar)]"
+            className="flex min-h-[48px] min-w-[48px] cursor-pointer items-center justify-center border-s-[2.5px] border-[var(--border)] bg-[var(--solar-soft)] px-3 text-[var(--ink)] hover:bg-[var(--solar)]"
           >
             <ChevronDown
               className={`h-4 w-4 transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
@@ -337,7 +337,7 @@ export function TopicCombobox({
             id={listboxId}
             role="listbox"
             aria-label="Live conviction topics"
-            className={`absolute inset-x-0 z-40 max-h-[min(20rem,46dvh)] overflow-y-auto rounded-[20px] border-[2.5px] border-[#141414] bg-[var(--surface)] p-1.5 shadow-[5px_5px_0_#141414] ${
+            className={`absolute inset-x-0 z-40 max-h-[min(20rem,46dvh)] overflow-y-auto rounded-[20px] border-[2.5px] border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[5px_5px_0_var(--shadow-color)] ${
               flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
             }`}
           >
@@ -381,7 +381,7 @@ export function TopicCombobox({
                       </span>
 
                       <span
-                        className={`shrink-0 rounded-full border-[1.5px] border-[#141414] px-2 py-0.5 text-[10px] font-bold leading-none ${badgeBg}`}
+                        className={`shrink-0 rounded-full border-[1.5px] border-[var(--border)] px-2 py-0.5 text-[10px] font-bold leading-none ${badgeBg}`}
                       >
                         {item.category}
                       </span>
@@ -411,7 +411,7 @@ export function TopicCombobox({
                       <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span className="truncate">&ldquo;{trimmedValue}&rdquo;</span>
                     </span>
-                    <span className="shrink-0 rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-bold leading-none">
+                    <span className="shrink-0 rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-bold leading-none">
                       Custom
                     </span>
                   </button>
@@ -425,7 +425,7 @@ export function TopicCombobox({
       {invalid && (
         <p
           id="topic-error"
-          className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[#991b1b]"
+          className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[var(--tone-danger)]"
         >
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           Enter at least 2 characters.
@@ -448,7 +448,7 @@ export function TopicCombobox({
                   : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
               }`}
             >
-              {idx === 0 && <Flame className="h-3 w-3 text-[#c2410c]" aria-hidden="true" />}
+              {idx === 0 && <Flame className="h-3 w-3 text-[var(--tone-flame)]" aria-hidden="true" />}
               {item.topic}
             </button>
           );

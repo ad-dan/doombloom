@@ -98,7 +98,7 @@ export function formatResolverTrustBadge(params: {
       label: 'Doblo Protocol',
       detail: 'Settled automatically by Doblo',
       tier,
-      bgClass: 'bg-[var(--bloom-soft)] text-[#14532d]',
+      bgClass: 'bg-[var(--bloom-soft)] text-[var(--tone-positive)]',
       authority,
     };
   }
@@ -107,7 +107,7 @@ export function formatResolverTrustBadge(params: {
       label: 'Verified',
       detail: 'Verified market resolver',
       tier,
-      bgClass: 'bg-[var(--bloom-soft)] text-[#14532d]',
+      bgClass: 'bg-[var(--bloom-soft)] text-[var(--tone-positive)]',
       authority,
     };
   }
@@ -117,7 +117,7 @@ export function formatResolverTrustBadge(params: {
       label: `Score ${score ?? 0}/100`,
       detail: `External resolver scored ${score ?? 0}/100${rateTxt}`,
       tier,
-      bgClass: 'bg-[var(--sky-soft)] text-[#141414]',
+      bgClass: 'bg-[var(--sky-soft)] text-[var(--ink)]',
       authority,
     };
   }
@@ -126,7 +126,7 @@ export function formatResolverTrustBadge(params: {
       label: 'Blocked',
       detail: 'Failed reliability check',
       tier,
-      bgClass: 'bg-[var(--doom-soft)] text-[#7f1d1d]',
+      bgClass: 'bg-[var(--doom-soft)] text-[var(--tone-negative)]',
       authority,
     };
   }
@@ -135,7 +135,7 @@ export function formatResolverTrustBadge(params: {
       label: 'Unverified',
       detail: `Limited settlement history (${resolved}/${expired} settled)`,
       tier,
-      bgClass: 'bg-[var(--solar-soft)] text-[#78350f]',
+      bgClass: 'bg-[var(--solar-soft)] text-[var(--tone-warning)]',
       authority,
     };
   }

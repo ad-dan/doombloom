@@ -74,11 +74,11 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
             key={toast.id}
             role={isError ? 'alert' : 'status'}
             aria-live={isError ? 'assertive' : 'polite'}
-            className={`nb-card-sm nb-enter pointer-events-auto p-3.5 text-xs shadow-[4px_4px_0_#141414] transition-colors ${
+            className={`nb-card-sm nb-enter pointer-events-auto p-3.5 text-xs shadow-[4px_4px_0_var(--shadow-color)] transition-colors ${
               isError
-                ? 'bg-[var(--doom-soft)] text-[#7f1d1d]'
+                ? 'bg-[var(--doom-soft)] text-[var(--tone-negative)]'
                 : isSuccess
-                  ? 'bg-[var(--bloom-soft)] text-[#14532d]'
+                  ? 'bg-[var(--bloom-soft)] text-[var(--tone-positive)]'
                   : 'bg-[var(--surface)] text-[var(--ink)]'
             }`}
           >
@@ -87,9 +87,9 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
                 {isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin text-[var(--ink)]" />
                 ) : isSuccess ? (
-                  <CheckCircle2 className="h-4 w-4 text-[#15803d]" />
+                  <CheckCircle2 className="h-4 w-4 text-[var(--tone-positive)]" />
                 ) : (
-                  <ShieldAlert className="h-4 w-4 text-[#991b1b]" />
+                  <ShieldAlert className="h-4 w-4 text-[var(--tone-danger)]" />
                 )}
               </span>
 
@@ -97,7 +97,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
                 <div className="flex flex-wrap items-center gap-1.5">
                   {toast.badge && (
                     <span
-                      className={`inline-flex items-center rounded-full border-[1.5px] border-[#141414] px-2 py-0.5 font-mono text-[10px] font-extrabold leading-none uppercase ${badgeToneClass(
+                      className={`inline-flex items-center rounded-full border-[1.5px] border-[var(--border)] px-2 py-0.5 font-mono text-[10px] font-extrabold leading-none uppercase ${badgeToneClass(
                         toast.badgeTone,
                       )}`}
                     >
@@ -111,9 +111,9 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
                   <p
                     className={`break-words text-[11px] font-semibold leading-snug ${
                       isError
-                        ? 'text-[#7f1d1d]/90'
+                        ? 'text-[var(--tone-negative)]/90'
                         : isSuccess
-                          ? 'text-[#14532d]/90'
+                          ? 'text-[var(--tone-positive)]/90'
                           : 'text-[var(--ink-muted)]'
                     }`}
                   >
@@ -128,7 +128,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
                         href={solanaExplorerTxUrl(toast.txSig)}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)] px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-[var(--ink)] no-underline hover:bg-[var(--solar)]"
+                        className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-[var(--ink)] no-underline hover:bg-[var(--solar)]"
                       >
                         View Tx
                         <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
@@ -142,7 +142,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
                           onDismiss(toast.id);
                           toast.onRetry?.();
                         }}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--ink)] hover:bg-[var(--solar)]"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--ink)] hover:bg-[var(--solar)]"
                       >
                         <RotateCcw className="h-3 w-3" aria-hidden="true" />
                         <span>{toast.retryLabel ?? 'Retry'}</span>

@@ -323,7 +323,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
             />
             {isImportingTweet && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-[var(--surface)]/80 backdrop-blur-[1px]">
-                <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#141414] bg-[var(--solar-soft)] px-3 py-1 text-xs font-extrabold">
+                <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[var(--border)] bg-[var(--solar-soft)] px-3 py-1 text-xs font-extrabold">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                   Importing post from X…
                 </span>
@@ -335,7 +335,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
           </div>
 
           {linkedTweet && (
-            <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border-2 border-[#141414] bg-[var(--sky-soft)]/70 px-3 py-1.5 text-xs">
+            <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border-2 border-[var(--border)] bg-[var(--sky-soft)]/70 px-3 py-1.5 text-xs">
               <div className="flex min-w-0 items-center gap-1.5">
                 <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span className="truncate font-bold">
@@ -344,7 +344,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
                     href={linkedTweet.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-0.5 underline decoration-[#141414]/60 underline-offset-2 hover:text-black"
+                    className="inline-flex items-center gap-0.5 underline decoration-[var(--ink-muted)] underline-offset-2 hover:text-[var(--ink)]"
                   >
                     {linkedTweet.authorHandle
                       ? `@${linkedTweet.authorHandle}`
@@ -365,7 +365,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
           )}
 
           {showTweetUrlInput && (
-            <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border-2 border-[#141414] bg-[var(--surface-muted)]/60 p-2">
+            <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border-2 border-[var(--border)] bg-[var(--surface-muted)]/60 p-2">
               <input
                 type="url"
                 value={tweetUrlInput}
@@ -411,7 +411,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
           )}
 
           {tweetImportError && (
-            <p className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[#991b1b]">
+            <p className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[var(--tone-danger)]">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               {tweetImportError}
             </p>
@@ -420,7 +420,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
           {tweetInvalid && (
             <p
               id={tweetErrorId}
-              className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[#991b1b]"
+              className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[var(--tone-danger)]"
             >
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               Write at least 8 characters.
@@ -473,7 +473,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
         {draftError && (
           <div
             role="alert"
-            className="nb-card-sm bg-[var(--doom-soft)] px-3.5 py-2 text-xs font-bold text-[#7f1d1d]"
+            className="nb-card-sm bg-[var(--doom-soft)] px-3.5 py-2 text-xs font-bold text-[var(--tone-negative)]"
           >
             {draftError}
           </div>
@@ -508,7 +508,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
       </form>
 
       {latestDraft?.thesis && (
-        <div className="mt-4 space-y-3 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)]/70 p-4">
+        <div className="mt-4 space-y-3 rounded-2xl border-2 border-[var(--border)] bg-[var(--bloom-soft)]/70 p-4">
           <div className="flex items-start justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="nb-badge bg-[var(--bloom)] uppercase">
@@ -531,7 +531,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
           </p>
 
           {latestDraft.counterTake && (
-            <details className="nb-details rounded-xl border border-[#141414]/40 bg-[var(--solar-soft)] px-3 py-1.5 text-xs">
+            <details className="nb-details rounded-xl border border-[var(--border-medium)] bg-[var(--solar-soft)] px-3 py-1.5 text-xs">
               <summary className="cursor-pointer font-bold">The other side</summary>
               <p className="mt-1 font-medium text-[var(--ink-muted)]">
                 {latestDraft.counterTake}
@@ -539,7 +539,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
             </details>
           )}
 
-          <div className="space-y-3 border-t border-[#141414]/15 pt-3">
+          <div className="space-y-3 border-t border-[var(--border-subtle)] pt-3">
             <UsdcAmountInput
               id={draftStakeInputId}
               label="Stake"

@@ -168,7 +168,7 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
             <label
               className={`nb-stance-card p-3.5 ${
                 stance === 'doom'
-                  ? 'bg-[var(--doom)] shadow-[4px_4px_0_#141414]'
+                  ? 'bg-[var(--doom)] shadow-[4px_4px_0_var(--shadow-color)]'
                   : 'bg-[var(--doom-soft)]/55 opacity-80 hover:opacity-100'
               }`}
             >
@@ -184,7 +184,13 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
                 <DoomMascot variant="badge" className="h-9 w-9 shrink-0" />
                 <div>
                   <div className="font-display text-base font-extrabold">DOOM</div>
-                  <div className="text-[11px] font-bold text-[var(--ink)]/80">
+                  <div
+                    className={`text-[11px] font-bold ${
+                      stance === 'doom'
+                        ? 'text-[var(--ink-on-accent)]/80'
+                        : 'text-[var(--ink)]/80'
+                    }`}
+                  >
                     Bet against
                   </div>
                 </div>
@@ -194,7 +200,7 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
             <label
               className={`nb-stance-card p-3.5 ${
                 stance === 'bloom'
-                  ? 'bg-[var(--bloom)] shadow-[4px_4px_0_#141414]'
+                  ? 'bg-[var(--bloom)] shadow-[4px_4px_0_var(--shadow-color)]'
                   : 'bg-[var(--bloom-soft)]/60 opacity-80 hover:opacity-100'
               }`}
             >
@@ -210,7 +216,13 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
                 <BloomMascot variant="badge" className="h-9 w-9 shrink-0" />
                 <div>
                   <div className="font-display text-base font-extrabold">BLOOM</div>
-                  <div className="text-[11px] font-bold text-[var(--ink)]/80">
+                  <div
+                    className={`text-[11px] font-bold ${
+                      stance === 'bloom'
+                        ? 'text-[var(--ink-on-accent)]/80'
+                        : 'text-[var(--ink)]/80'
+                    }`}
+                  >
                     Bet for
                   </div>
                 </div>
@@ -240,7 +252,7 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
         {quickError && (
           <div
             role="alert"
-            className="nb-card-sm bg-[var(--doom-soft)] px-3.5 py-2 text-xs font-bold text-[#7f1d1d]"
+            className="nb-card-sm bg-[var(--doom-soft)] px-3.5 py-2 text-xs font-bold text-[var(--tone-negative)]"
           >
             {quickError}
           </div>

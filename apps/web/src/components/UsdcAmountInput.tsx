@@ -121,12 +121,12 @@ export function UsdcAmountInput({
             type="button"
             disabled={disabled}
             onClick={handleMaxClick}
-            className="cursor-pointer rounded-lg border-[1.5px] border-[#141414]/25 bg-[var(--surface-muted)] px-2 py-1 font-mono text-[11px] font-extrabold uppercase tracking-wide text-[var(--ink)] transition-colors hover:border-[#141414] hover:bg-[var(--solar)] disabled:opacity-50"
+            className="cursor-pointer rounded-lg border-[1.5px] border-[var(--border-medium)] bg-[var(--surface-muted)] px-2 py-1 font-mono text-[11px] font-extrabold uppercase tracking-wide text-[var(--ink)] transition-colors hover:border-[var(--border)] hover:bg-[var(--solar)] disabled:opacity-50"
           >
             Max
           </button>
 
-          <div className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#141414] bg-[var(--bg-canvas)] px-2.5 py-1">
+          <div className="inline-flex items-center gap-1.5 rounded-full border-2 border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1">
             <TokenIcon symbol="USDC" className="h-4 w-4 shrink-0" />
             <span className="font-mono text-xs font-extrabold text-[var(--ink)]">USDC</span>
           </div>
@@ -165,7 +165,7 @@ export function UsdcAmountInput({
       {invalid && (
         <p
           id={resolvedErrorId}
-          className="flex items-center gap-1.5 text-xs font-bold text-[#991b1b]"
+          className="flex items-center gap-1.5 text-xs font-bold text-[var(--tone-danger)]"
         >
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {errorMessage ?? `Enter $${minUsd} to $${maxUsd}.`}
@@ -173,7 +173,7 @@ export function UsdcAmountInput({
       )}
 
       {insufficientBalance && (
-        <div className="rounded-xl border-2 border-[#141414] bg-[var(--solar-soft)] px-3 py-2 text-xs font-bold">
+        <div className="rounded-xl border-2 border-[var(--border)] bg-[var(--solar-soft)] px-3 py-2 text-xs font-bold">
           Balance below {formatUsd(Number.isFinite(parsed) ? parsed : minUsd)}.
         </div>
       )}

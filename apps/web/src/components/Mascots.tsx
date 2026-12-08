@@ -624,7 +624,7 @@ export function DoomBloomDuoScene({ className = '' }: { className?: string }) {
       <div className="mascot-float">
         <DoomMascot variant="card" className="h-22 w-22 sm:h-26 sm:w-26" />
       </div>
-      <span className="rounded-full border-2 border-[#141414] bg-[var(--solar)] px-2.5 py-0.5 text-[11px] font-extrabold shadow-[2px_2px_0_#141414]">
+      <span className="rounded-full border-2 border-[var(--border)] bg-[var(--solar)] px-2.5 py-0.5 text-[11px] font-extrabold shadow-[2px_2px_0_var(--shadow-color)]">
         OR
       </span>
       <div className="mascot-wiggle">

@@ -85,7 +85,7 @@ export function RepView() {
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-[#141414]/20 bg-[var(--surface-muted)]/75 text-xs font-extrabold text-[var(--ink-muted)]">
+                <tr className="border-b border-[var(--border-medium)] bg-[var(--surface-muted)]/75 text-xs font-extrabold text-[var(--ink-muted)]">
                   <th className="w-20 px-4 py-3">Rank</th>
                   <th className="px-4 py-3">Resolver</th>
                   <th className="w-44 px-4 py-3 text-right">Track Record</th>
@@ -125,7 +125,7 @@ export function RepView() {
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center justify-end gap-2.5">
                           <div
-                            className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-[#141414]/10 sm:block"
+                            className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-[var(--border-subtle)] sm:block"
                             aria-hidden="true"
                           >
                             <div
@@ -140,7 +140,7 @@ export function RepView() {
                             />
                           </div>
                           <span
-                            className={`inline-block rounded-full border border-[#141414]/25 px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums ${
+                            className={`inline-block rounded-full border border-[var(--border-medium)] px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums ${
                               score >= 90
                                 ? 'bg-[var(--bloom)]'
                                 : score >= 75

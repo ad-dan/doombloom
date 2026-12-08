@@ -127,7 +127,7 @@ export function LandingTickerTape() {
   return (
     <section
       aria-label="Live trending markets and takes"
-      className="border-y-[2.5px] border-[#141414] bg-[var(--term-bg)] text-[var(--term-ink)]"
+      className="border-y-[2.5px] border-[var(--border)] bg-[var(--term-bg)] text-[var(--term-ink)]"
     >
       <div className="mx-auto flex max-w-[100rem] items-center">
         {/* Left status badge */}

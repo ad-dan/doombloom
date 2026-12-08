@@ -23,7 +23,7 @@ export function AgentsView() {
             <AgentAvatar
               key={role}
               role={role}
-              className="h-8 w-8 rounded-full shadow-[2px_2px_0_#141414]"
+              className="h-8 w-8 rounded-full shadow-[2px_2px_0_var(--shadow-color)]"
             />
           ))}
         </div>
@@ -56,7 +56,7 @@ export function AgentsView() {
                   }`}
                 >
                   <span
-                    className={`h-2 w-2 rounded-full border border-[#141414] ${
+                    className={`h-2 w-2 rounded-full border border-[var(--border)] ${
                       t.stance === 'doom' ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
                     }`}
                   />

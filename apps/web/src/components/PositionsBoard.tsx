@@ -408,7 +408,7 @@ export function PositionsBoard({
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink)]/80">
                   Open
                 </span>
-                <span className="rounded-full border border-[#141414] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-extrabold tabular-nums">
+                <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-extrabold tabular-nums">
                   {counts.closed} closed
                 </span>
               </div>
@@ -423,12 +423,12 @@ export function PositionsBoard({
                 <span>Bloom {counts.bloomPct}%</span>
               </div>
               <div
-                className="flex h-2 overflow-hidden rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)]"
+                className="flex h-2 overflow-hidden rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)]"
                 aria-hidden="true"
               >
                 <div className="bg-[var(--doom)]" style={{ width: `${counts.doomPct}%` }} />
                 <div
-                  className="border-s border-[#141414] bg-[var(--bloom)]"
+                  className="border-s border-[var(--border)] bg-[var(--bloom)]"
                   style={{ width: `${counts.bloomPct}%` }}
                 />
               </div>
@@ -454,7 +454,7 @@ export function PositionsBoard({
             <div className="font-display mt-1 flex items-center gap-1.5 text-2xl font-extrabold tabular-nums sm:text-3xl">
               <span>{formatSignedUsd(portfolioTotals.totalPnlUsd)}</span>
             </div>
-            <div className="mt-1 inline-flex items-center rounded-full border border-[#141414] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-extrabold tabular-nums">
+            <div className="mt-1 inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-extrabold tabular-nums">
               {portfolioTotals.totalPnlPct >= 0 ? '+' : ''}
               {portfolioTotals.totalPnlPct.toFixed(1)}%
             </div>
@@ -527,7 +527,7 @@ export function PositionsBoard({
             <div
               role="group"
               aria-label="Admin position scope"
-              className="flex overflow-hidden rounded-full border-2 border-[#141414] bg-[var(--surface)] shadow-[2px_2px_0_#141414]"
+              className="flex overflow-hidden rounded-full border-2 border-[var(--border)] bg-[var(--surface)] shadow-[2px_2px_0_var(--shadow-color)]"
             >
               <button
                 type="button"
@@ -545,7 +545,7 @@ export function PositionsBoard({
                 type="button"
                 onClick={() => setAdminScope('all')}
                 aria-pressed={adminScope === 'all'}
-                className={`min-h-[36px] cursor-pointer border-s-2 border-[#141414] px-3 text-xs font-bold ${
+                className={`min-h-[36px] cursor-pointer border-s-2 border-[var(--border)] px-3 text-xs font-bold ${
                   adminScope === 'all'
                     ? 'bg-[var(--sky)]'
                     : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
@@ -592,8 +592,8 @@ export function PositionsBoard({
           role="status"
           className={`nb-card-sm px-4 py-2.5 text-xs font-bold ${
             oracleNotice.isError
-              ? 'bg-[var(--doom-soft)] text-[#7f1d1d]'
-              : 'bg-[var(--bloom-soft)] text-[#14532d]'
+              ? 'bg-[var(--doom-soft)] text-[var(--tone-negative)]'
+              : 'bg-[var(--bloom-soft)] text-[var(--tone-positive)]'
           }`}
         >
           {oracleNotice.text}
@@ -660,19 +660,19 @@ export function PositionsBoard({
               <li key={thesis.id}>
                 <article className="nb-card flex h-full flex-col overflow-hidden">
                   <div
-                    className={`flex items-center justify-between gap-2 border-b border-[#141414]/15 px-4 py-2 ${
+                    className={`flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-2 ${
                       isDoom ? 'bg-[var(--doom-soft)]' : 'bg-[var(--bloom-soft)]'
                     }`}
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`rounded-full border-[1.5px] border-[#141414] px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                        className={`rounded-full border-[1.5px] border-[var(--border)] px-2 py-0.5 text-[10px] font-extrabold uppercase ${
                           isDoom ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
                         }`}
                       >
                         {isDoom ? 'DOOM' : 'BLOOM'}
                       </span>
-                      <span className="rounded-full border-[1.5px] border-[#141414] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-extrabold uppercase">
+                      <span className="rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-extrabold uppercase">
                         {tradeActionLabel}
                       </span>
                       <span className="text-xs font-bold text-[var(--ink-muted)]">
@@ -729,7 +729,7 @@ export function PositionsBoard({
                     </header>
 
                     {thesis.raw_text && (
-                      <p className="line-clamp-2 rounded-xl border border-[#141414]/25 bg-[var(--surface-muted)]/50 px-3 py-2 text-xs font-semibold text-[var(--ink-muted)]">
+                      <p className="line-clamp-2 rounded-xl border border-[var(--border-medium)] bg-[var(--surface-muted)]/50 px-3 py-2 text-xs font-semibold text-[var(--ink-muted)]">
                         &ldquo;{thesis.raw_text}&rdquo;
                       </p>
                     )}
@@ -770,7 +770,7 @@ export function PositionsBoard({
                             <div className="flex flex-col">
                               <span
                                 className={`inline-flex items-center gap-1 font-mono text-base font-extrabold tabular-nums sm:text-lg ${
-                                  isPositive ? 'text-[#14532d]' : 'text-[#991b1b]'
+                                  isPositive ? 'text-[var(--tone-positive)]' : 'text-[var(--tone-danger)]'
                                 }`}
                               >
                                 {isPositive ? (
@@ -824,7 +824,7 @@ export function PositionsBoard({
                                   {pos.question}
                                 </span>
                                 <span
-                                  className={`shrink-0 rounded-full border border-[#141414] px-2 py-0.5 font-mono text-[10px] font-extrabold ${
+                                  className={`shrink-0 rounded-full border border-[var(--border)] px-2 py-0.5 font-mono text-[10px] font-extrabold ${
                                     pos.side === 'YES'
                                       ? 'bg-[var(--bloom)]'
                                       : 'bg-[var(--doom)]'
@@ -843,10 +843,10 @@ export function PositionsBoard({
                                   · {shares.toFixed(2)} sh
                                 </span>
                                 <span
-                                  className={`rounded-full border border-[#141414]/25 px-2 py-0.5 font-bold ${
+                                  className={`rounded-full border border-[var(--border-medium)] px-2 py-0.5 font-bold ${
                                     legPnl >= 0
-                                      ? 'bg-[var(--bloom-soft)] text-[#14532d]'
-                                      : 'bg-[var(--doom-soft)] text-[#991b1b]'
+                                      ? 'bg-[var(--bloom-soft)] text-[var(--tone-positive)]'
+                                      : 'bg-[var(--doom-soft)] text-[var(--tone-danger)]'
                                   }`}
                                 >
                                   {formatSignedUsd(legPnl)} · {pos.status}
@@ -929,10 +929,10 @@ export function PositionsBoard({
                               {fb && (
                                 <div
                                   role="status"
-                                  className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#141414] px-2.5 py-1.5 text-[11px] font-bold ${
+                                  className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] px-2.5 py-1.5 text-[11px] font-bold ${
                                     fb.isError
-                                      ? 'bg-[var(--doom-soft)] text-[#7f1d1d]'
-                                      : 'bg-[var(--bloom-soft)] text-[#14532d]'
+                                      ? 'bg-[var(--doom-soft)] text-[var(--tone-negative)]'
+                                      : 'bg-[var(--bloom-soft)] text-[var(--tone-positive)]'
                                   }`}
                                 >
                                   <span>{fb.text}</span>

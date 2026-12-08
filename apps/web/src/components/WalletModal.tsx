@@ -346,13 +346,13 @@ export function WalletModal() {
               </div>
             </div>
 
-            <div className="rounded-xl border-2 border-[#141414] bg-[var(--surface)] p-3.5">
+            <div className="rounded-xl border-2 border-[var(--border)] bg-[var(--surface)] p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
                   Doblo Balance (Available)
                 </span>
                 {lockedBalance !== null && lockedBalance > 0 && (
-                  <span className="rounded-full border border-[#141414] bg-[var(--solar-soft)] px-2 py-0.5 font-mono text-[10px] font-bold">
+                  <span className="rounded-full border border-[var(--border)] bg-[var(--solar-soft)] px-2 py-0.5 font-mono text-[10px] font-bold">
                     {formatUsd(lockedBalance)} locked
                   </span>
                 )}
@@ -363,7 +363,7 @@ export function WalletModal() {
             </div>
 
             {/* Compact On-Chain Wallet Balances */}
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#141414]/25 bg-[var(--surface)]/75 px-3 py-2 text-[11px] font-bold">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-medium)] bg-[var(--surface)]/75 px-3 py-2 text-[11px] font-bold">
               <span className="text-[var(--ink-muted)]">
                 Wallet:{' '}
                 <strong className="font-mono text-[var(--ink)] tabular-nums">
@@ -447,7 +447,7 @@ export function WalletModal() {
                       String(panel === 'deposit' ? maxDepositVal || 10 : maxWithdrawVal || 5),
                     )
                   }
-                  className="rounded-md border border-[#141414]/40 bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] hover:bg-[var(--solar)]"
+                  className="rounded-md border border-[var(--border-medium)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] hover:bg-[var(--solar)]"
                 >
                   Max {formatUsd(panel === 'deposit' ? maxDepositVal : maxWithdrawVal)}
                 </button>
@@ -493,7 +493,7 @@ export function WalletModal() {
               {panel === 'deposit' && walletDevnetStatus.needsDevnetSetup && (
                 <div
                   role="alert"
-                  className="flex items-start gap-2 rounded-xl border border-[#141414] bg-[var(--doom-soft)] px-3 py-2 text-[11px] font-bold text-[#7f1d1d]"
+                  className="flex items-start gap-2 rounded-xl border border-[var(--border)] bg-[var(--doom-soft)] px-3 py-2 text-[11px] font-bold text-[var(--tone-negative)]"
                 >
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>{formatDevnetMismatchMessage(walletDevnetStatus)}</span>
@@ -507,7 +507,7 @@ export function WalletModal() {
               )}
 
               {panelStatus && (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#141414] bg-[var(--bloom-soft)] px-3 py-2 text-xs font-bold text-[#14532d]">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bloom-soft)] px-3 py-2 text-xs font-bold text-[var(--tone-positive)]">
                   <span>{panelStatus}</span>
                   {panelTxSig && (
                     <a
@@ -524,7 +524,7 @@ export function WalletModal() {
               )}
 
               {panelError && (
-                <div className="rounded-xl border border-[#141414] bg-[var(--doom-soft)] px-3 py-2 text-xs font-bold text-[#7f1d1d]">
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--doom-soft)] px-3 py-2 text-xs font-bold text-[var(--tone-negative)]">
                   {panelError}
                 </div>
               )}
@@ -533,7 +533,7 @@ export function WalletModal() {
 
           {/* Recent Activity */}
           {walletTransactions.length > 0 && (
-            <details className="nb-details rounded-xl border-2 border-[#141414]/25 bg-[var(--surface-muted)]/40 px-3 py-2 text-xs">
+            <details className="nb-details rounded-xl border-2 border-[var(--border-medium)] bg-[var(--surface-muted)]/40 px-3 py-2 text-xs">
               <summary className="flex cursor-pointer items-center justify-between font-extrabold text-[var(--ink-muted)] hover:text-[var(--ink)]">
                 <span className="inline-flex items-center gap-1.5">
                   <ChevronRight className="nb-details-chevron h-3.5 w-3.5" aria-hidden="true" />
@@ -551,7 +551,7 @@ export function WalletModal() {
                   return (
                     <li
                       key={tx.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-[#141414]/20 bg-[var(--surface)] px-2.5 py-1.5 text-[11px]"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-medium)] bg-[var(--surface)] px-2.5 py-1.5 text-[11px]"
                     >
                       <div className="min-w-0">
                         <span className="font-extrabold">{formatWalletTxLabel(tx)}</span>
@@ -560,7 +560,7 @@ export function WalletModal() {
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 font-mono font-bold tabular-nums">
-                        <span className={isCredit ? 'text-[#14532d]' : 'text-[var(--ink)]'}>
+                        <span className={isCredit ? 'text-[var(--tone-positive)]' : 'text-[var(--ink)]'}>
                           {isCredit ? '+' : '-'}
                           {formatUsd(Number(tx.usd_amount || 0))}
                         </span>
@@ -601,7 +601,7 @@ export function WalletModal() {
           {connectError && (
             <div
               role="alert"
-              className="nb-card-sm bg-[var(--doom-soft)] px-3 py-2 text-xs font-bold text-[#7f1d1d]"
+              className="nb-card-sm bg-[var(--doom-soft)] px-3 py-2 text-xs font-bold text-[var(--tone-negative)]"
             >
               {connectError}
             </div>
@@ -632,7 +632,7 @@ export function WalletModal() {
                         <img
                           src={w.adapter.icon}
                           alt=""
-                          className="h-7 w-7 rounded-lg border border-[#141414]"
+                          className="h-7 w-7 rounded-lg border border-[var(--border)]"
                         />
                       ) : (
                         <Wallet className="h-6 w-6" aria-hidden="true" />
@@ -642,7 +642,7 @@ export function WalletModal() {
                           {isDemo ? 'Instant Demo Wallet' : w.adapter.name}
                         </span>
                         {isDemo && (
-                          <span className="text-[11px] font-semibold text-[#14532d]">
+                          <span className="text-[11px] font-semibold text-[var(--tone-positive)]">
                             No wallet app needed · starts with $25 free test funds
                           </span>
                         )}
@@ -650,7 +650,7 @@ export function WalletModal() {
                     </span>
 
                     <span
-                      className={`inline-flex items-center gap-1 rounded-full border border-[#141414] px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                      className={`inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
                         isDemo
                           ? 'bg-[var(--solar)]'
                           : detected

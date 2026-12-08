@@ -22,7 +22,7 @@ export function AdminPositionDetails({
   legs,
 }: AdminPositionDetailsProps) {
   return (
-    <details className="mt-1 border-t border-dashed border-[#141414]/20 pt-3">
+    <details className="mt-1 border-t border-dashed border-[var(--border-medium)] pt-3">
       <summary className="nb-admin-summary flex cursor-pointer items-center gap-1.5 text-xs font-bold text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]">
         <ChevronRight className="nb-admin-chevron h-4 w-4 shrink-0" aria-hidden="true" />
         <span>Admin: Underlying legs ({legs.length})</span>

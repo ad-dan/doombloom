@@ -274,7 +274,7 @@ export function SocialConvictionFeed({
                 : 'bg-[var(--surface)] hover:bg-[var(--peach-soft)]'
             }`}
           >
-            {tab.id === 'trending' && <Flame className="h-3.5 w-3.5 text-[#c2410c]" aria-hidden="true" />}
+            {tab.id === 'trending' && <Flame className="h-3.5 w-3.5 text-[var(--tone-flame)]" aria-hidden="true" />}
             {tab.label}
           </button>
         ))}
@@ -333,12 +333,12 @@ export function SocialConvictionFeed({
               <li key={thesis.id}>
                 <article
                   className={`nb-card flex h-full flex-col overflow-hidden transition-shadow ${
-                    isSelected ? 'ring-2 ring-[#141414]' : ''
+                    isSelected ? 'ring-2 ring-[var(--border)]' : ''
                   }`}
                 >
                   {/* Subtle Card Header */}
                   <div
-                    className={`flex flex-wrap items-center justify-between gap-2 border-b border-[#141414]/15 px-4 py-2 ${
+                    className={`flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-2 ${
                       isDoom ? 'bg-[var(--doom-soft)]' : 'bg-[var(--bloom-soft)]'
                     }`}
                   >
@@ -349,7 +349,7 @@ export function SocialConvictionFeed({
                         <BloomMascot variant="badge" className="h-5 w-5 shrink-0" />
                       )}
                       <span
-                        className={`rounded-full border-[1.5px] border-[#141414] px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                        className={`rounded-full border-[1.5px] border-[var(--border)] px-2 py-0.5 text-[10px] font-extrabold uppercase ${
                           isDoom ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
                         }`}
                       >
@@ -357,7 +357,7 @@ export function SocialConvictionFeed({
                       </span>
                       <span className="truncate text-xs font-extrabold">{thesis.topic}</span>
                       {isDailySeed && (
-                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[#141414] bg-[var(--solar-soft)] px-1.5 py-0.5 text-[9px] font-extrabold uppercase">
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--solar-soft)] px-1.5 py-0.5 text-[9px] font-extrabold uppercase">
                           <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
                           Daily
                         </span>
@@ -373,7 +373,7 @@ export function SocialConvictionFeed({
                         <button
                           type="button"
                           onClick={() => setSelectedThesisId(thesis.id)}
-                          className="cursor-pointer rounded-full border border-[#141414] bg-[var(--solar-soft)] px-2 py-0.5 text-[10px] font-extrabold hover:bg-[var(--solar)]"
+                          className="cursor-pointer rounded-full border border-[var(--border)] bg-[var(--solar-soft)] px-2 py-0.5 text-[10px] font-extrabold hover:bg-[var(--solar)]"
                         >
                           Inspect
                         </button>
@@ -399,7 +399,7 @@ export function SocialConvictionFeed({
                           href={sourceTweet.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded-full border border-[#141414]/40 bg-[var(--sky-soft)]/70 px-2.5 py-0.5 text-[11px] font-bold text-[var(--ink)] hover:bg-[var(--sky-soft)]"
+                          className="inline-flex items-center gap-1 rounded-full border border-[var(--border-medium)] bg-[var(--sky-soft)]/70 px-2.5 py-0.5 text-[11px] font-bold text-[var(--ink)] hover:bg-[var(--sky-soft)]"
                         >
                           <span>
                             {sourceTweet.authorHandle
@@ -436,7 +436,7 @@ export function SocialConvictionFeed({
                       </div>
 
                       {hasActivity && (
-                        <span className="rounded-full border border-[#141414]/15 bg-[var(--surface-muted)]/65 px-2.5 py-1 font-mono text-[11px] font-bold text-[var(--ink-muted)] tabular-nums">
+                        <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-muted)]/65 px-2.5 py-1 font-mono text-[11px] font-bold text-[var(--ink-muted)] tabular-nums">
                           {stats.apeCount > 0 ? `APE ${formatUsd(stats.apeUsd)}` : ''}
                           {stats.apeCount > 0 && stats.fadeCount > 0 ? ' · ' : ''}
                           {stats.fadeCount > 0 ? `FADE ${formatUsd(stats.fadeUsd)}` : ''}

@@ -166,7 +166,7 @@ export function LandingRoutingSimulator() {
           <div
             role="group"
             aria-label="Trace liquidity flow"
-            className="inline-flex flex-wrap items-center gap-2 rounded-full border-2 border-[#141414] bg-[var(--surface-muted)] p-1.5"
+            className="inline-flex flex-wrap items-center gap-2 rounded-full border-2 border-[var(--border)] bg-[var(--surface-muted)] p-1.5"
           >
             <button
               type="button"
@@ -345,7 +345,7 @@ export function LandingRoutingSimulator() {
                 {feePopId > 0 && isBetTrace && (
                   <span
                     key={`bet-fee-${feePopId}`}
-                    className="nb-fee-pop pointer-events-none absolute -top-3 right-3 rounded-full border border-[#141414] bg-[var(--pink)] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[var(--ink)]"
+                    className="nb-fee-pop pointer-events-none absolute -top-3 right-3 rounded-full border border-[var(--border)] bg-[var(--pink)] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[var(--ink)]"
                   >
                     +$0.10 → Stans
                   </span>
@@ -424,7 +424,7 @@ export function LandingRoutingSimulator() {
                 {feePopId > 0 && !isBetTrace && (
                   <span
                     key={`stan-fee-${feePopId}`}
-                    className="nb-fee-pop pointer-events-none absolute -top-3 right-4 rounded-full border border-[#141414] bg-[var(--bloom)] px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[var(--ink)]"
+                    className="nb-fee-pop pointer-events-none absolute -top-3 right-4 rounded-full border border-[var(--border)] bg-[var(--bloom)] px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[var(--ink)]"
                   >
                     +$0.18 fee earned
                   </span>
@@ -554,8 +554,8 @@ export function LandingRoutingSimulator() {
         </div>
 
         {/* Two Plain-English Takeaways */}
-        <div className="mt-6 grid grid-cols-1 gap-4 border-t border-[#141414]/12 pt-5 md:grid-cols-2">
-          <div className="rounded-2xl border border-[#141414]/15 bg-[var(--bg-canvas)]/60 px-4 py-3.5">
+        <div className="mt-6 grid grid-cols-1 gap-4 border-t border-[var(--border-subtle)] pt-5 md:grid-cols-2">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 px-4 py-3.5">
             <div className="font-display text-sm font-extrabold text-[var(--ink)]">
               If you trade
             </div>
@@ -565,7 +565,7 @@ export function LandingRoutingSimulator() {
             </p>
           </div>
 
-          <div className="rounded-2xl border border-[#141414]/15 bg-[var(--bg-canvas)]/60 px-4 py-3.5">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 px-4 py-3.5">
             <div className="font-display text-sm font-extrabold text-[var(--ink)]">
               If you Stan
             </div>

@@ -253,7 +253,7 @@ export function TradeConfirmDialog({
         </div>
 
         {insufficientUsdc && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] p-3 text-xs font-bold text-[#7f1d1d]">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[var(--border)] bg-[var(--doom-soft)] p-3 text-xs font-bold text-[var(--tone-negative)]">
             <span>
               Need {formatUsd(activeAmountUsd)} Doblo balance (have {formatUsd(depositBalance ?? 0)}).
             </span>
@@ -471,22 +471,22 @@ export function TradeConfirmDialog({
         </div>
 
         {hasExternalScoredLeg && (
-          <div className="flex items-start gap-2 rounded-2xl border border-[#141414]/25 bg-[var(--sky-soft)] p-3 text-xs font-semibold">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#0369a1]" aria-hidden="true" />
+          <div className="flex items-start gap-2 rounded-2xl border border-[var(--border-medium)] bg-[var(--sky-soft)] p-3 text-xs font-semibold">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--tone-info)]" aria-hidden="true" />
             <span>Outside market — settled by a public third-party resolver.</span>
           </div>
         )}
       </div>
 
       {prepared.simulationWarning && (
-        <div className="mt-3 flex items-start gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--solar-soft)] p-3 text-xs font-bold">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#b45309]" aria-hidden="true" />
+        <div className="mt-3 flex items-start gap-2 rounded-2xl border-2 border-[var(--border)] bg-[var(--solar-soft)] p-3 text-xs font-bold">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--tone-warning)]" aria-hidden="true" />
           <span>{prepared.simulationWarning}</span>
         </div>
       )}
 
       {insufficientUsdc && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] p-3 text-xs font-bold text-[#7f1d1d]">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[var(--border)] bg-[var(--doom-soft)] p-3 text-xs font-bold text-[var(--tone-negative)]">
           <span>
             Need {formatUsd(amountUsd)} Doblo balance (have {formatUsd(depositBalance ?? 0)}).
           </span>

@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LandingRoutingSimulator } from '@/components/LandingRoutingSimulator';
 import { LandingTickerTape } from '@/components/LandingTickerTape';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   BloomMascot,
   BrandDuoAvatar,
@@ -362,7 +363,7 @@ export function LandingView() {
         } nb-card-hero relative flex flex-col justify-between p-5 sm:p-6`}
       >
         <div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#141414]/15 pb-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3.5">
             <div className="flex items-center gap-2">
               {faceConviction === 'doom' ? (
                 <DoomMascot variant="badge" className="h-8 w-8 shrink-0" />
@@ -420,7 +421,7 @@ export function LandingView() {
                   </span>
                   <span className="flex shrink-0 items-center gap-2 font-mono text-xs font-extrabold tabular-nums">
                     <span
-                      className={`rounded-full border border-[#141414] px-2.5 py-0.5 transition-colors ${
+                      className={`rounded-full border border-[var(--border)] px-2.5 py-0.5 transition-colors ${
                         side === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
                       }`}
                     >
@@ -446,7 +447,7 @@ export function LandingView() {
 
         <div>
           {/* Live Stake & Payout Preview */}
-          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--bg-canvas)] px-3.5 py-2.5">
+          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[var(--border)] bg-[var(--bg-canvas)] px-3.5 py-2.5">
             <div className="flex items-center gap-1.5">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
                 Stake
@@ -457,7 +458,7 @@ export function LandingView() {
                   type="button"
                   aria-pressed={heroStake === amt}
                   onClick={() => setHeroStake(amt)}
-                  className={`rounded-full border border-[#141414] px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums transition-colors ${
+                  className={`rounded-full border border-[var(--border)] px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums transition-colors ${
                     heroStake === amt
                       ? 'bg-[var(--solar)] text-[var(--ink)]'
                       : 'bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -470,7 +471,7 @@ export function LandingView() {
 
             <div className="flex items-center gap-1.5 font-mono text-xs font-extrabold tabular-nums">
               <span className="text-[var(--ink-muted)]">Est. win</span>
-              <span className="rounded-full border border-[#141414] bg-[var(--bloom-soft)] px-2.5 py-0.5 text-[var(--ink)]">
+              <span className="rounded-full border border-[var(--border)] bg-[var(--bloom-soft)] px-2.5 py-0.5 text-[var(--ink)]">
                 ~${facePayout}
               </span>
             </div>
@@ -523,7 +524,7 @@ export function LandingView() {
   return (
     <div id="top" data-conviction={effectiveConviction} className="flex min-h-dvh flex-col">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b-[2.5px] border-[#141414] bg-[var(--bg-canvas)]/92 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b-[2.5px] border-[var(--border)] bg-[var(--bg-canvas)]/92 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <Link href="/" className="group flex items-center gap-2.5 no-underline">
             <BrandDuoAvatar className="h-9 w-9 shrink-0 transition-transform group-hover:rotate-[-5deg]" />
@@ -533,7 +534,7 @@ export function LandingView() {
             </span>
           </Link>
 
-          <nav aria-label="Primary" className="flex items-center gap-2 sm:gap-5">
+          <nav aria-label="Primary" className="flex items-center gap-2 sm:gap-4">
             <a
               href="#ways-to-play"
               className="hidden text-sm font-bold text-[var(--ink-muted)] no-underline hover:text-[var(--ink)] sm:inline-block"
@@ -552,6 +553,7 @@ export function LandingView() {
             >
               Docs
             </Link>
+            <ThemeToggle variant="icon" />
             <Link
               href="/thesis"
               className="nb-btn bg-[var(--solar)] px-4 py-2 text-sm no-underline hover:bg-[var(--bloom)]"
@@ -576,7 +578,7 @@ export function LandingView() {
               <div className="inline-flex items-center gap-2">
                 <span className="nb-badge bg-[var(--surface)]">
                   <span
-                    className="h-2 w-2 rounded-full border border-[#141414] bg-[#22c55e]"
+                    className="h-2 w-2 rounded-full border border-[var(--border)] bg-[#22c55e]"
                     aria-hidden="true"
                   />
                   Try free on Devnet · Keep your keys
@@ -638,7 +640,7 @@ export function LandingView() {
                 <label htmlFor={customTakeInputId} className="visually-hidden">
                   Type your own market take to preview
                 </label>
-                <div className="flex items-center gap-2 rounded-2xl border-[2.5px] border-[#141414] bg-[var(--surface)] p-1.5 shadow-[3px_3px_0_#141414]">
+                <div className="flex items-center gap-2 rounded-2xl border-[2.5px] border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[3px_3px_0_var(--shadow-color)]">
                   <Sparkles
                     className="ml-2 h-4 w-4 shrink-0 text-[var(--ink-muted)]"
                     aria-hidden="true"
@@ -649,13 +651,13 @@ export function LandingView() {
                     value={customTake}
                     onChange={(e) => setCustomTake(e.target.value)}
                     placeholder="Or type your own take… e.g. Apple stock beats expectations"
-                    className="w-full min-w-0 bg-transparent px-1 py-1.5 text-sm font-semibold text-[var(--ink)] placeholder:text-[#7c756c] focus:outline-none"
+                    className="w-full min-w-0 bg-transparent px-1 py-1.5 text-sm font-semibold text-[var(--ink)] placeholder:text-[var(--placeholder)] focus:outline-none"
                   />
                   {customTake.trim().length > 0 && (
                     <button
                       type="button"
                       onClick={() => setCustomTake('')}
-                      className="rounded-full border border-[#141414]/25 px-2.5 py-1 text-[11px] font-bold text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
+                      className="rounded-full border border-[var(--border-medium)] px-2.5 py-1 text-[11px] font-bold text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
                     >
                       Clear
                     </button>
@@ -798,12 +800,12 @@ export function LandingView() {
             <div className="lg:col-span-7">
               <div className="nb-card bg-[var(--solar-soft)]/70 p-5 sm:p-6">
                 <div className="space-y-3">
-                  <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
+                  <div className="rounded-2xl border-2 border-[var(--border)] bg-[var(--surface)] p-4 shadow-[3px_3px_0_var(--shadow-color)]">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
                           <span>Your take</span>
-                          <span className="rounded-full border border-[#141414] bg-[var(--bloom)] px-2 py-0.5 text-[10px] text-[var(--ink)]">
+                          <span className="rounded-full border border-[var(--border)] bg-[var(--bloom)] px-2 py-0.5 text-[10px] text-[var(--ink)]">
                             Free to post
                           </span>
                         </div>
@@ -815,11 +817,11 @@ export function LandingView() {
                     </div>
                   </div>
 
-                  <div className="relative rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
+                  <div className="relative rounded-2xl border-2 border-[var(--border)] bg-[var(--surface)] p-4 shadow-[3px_3px_0_var(--shadow-color)]">
                     {tugPop && (
                       <span
                         key={tugPop.id}
-                        className={`nb-fee-pop pointer-events-none absolute -top-3 rounded-full border-2 border-[#141414] px-2.5 py-0.5 font-mono text-xs font-extrabold text-[var(--ink)] ${
+                        className={`nb-fee-pop pointer-events-none absolute -top-3 rounded-full border-2 border-[var(--border)] px-2.5 py-0.5 font-mono text-xs font-extrabold text-[var(--ink)] ${
                           tugPop.side === 'ape'
                             ? 'left-6 bg-[var(--bloom)]'
                             : 'right-6 bg-[var(--doom)]'
@@ -852,11 +854,11 @@ export function LandingView() {
                     </div>
 
                     <div
-                      className="mt-3 flex h-4 overflow-hidden rounded-full border-2 border-[#141414] bg-[var(--surface-muted)]"
+                      className="mt-3 flex h-4 overflow-hidden rounded-full border-2 border-[var(--border)] bg-[var(--surface-muted)]"
                       aria-label={`Crowd split: ${apePct}% APE, ${fadePct}% FADE`}
                     >
                       <div
-                        className="border-r-2 border-[#141414] bg-[var(--bloom)] transition-[width] duration-300 ease-out"
+                        className="border-r-2 border-[var(--border)] bg-[var(--bloom)] transition-[width] duration-300 ease-out"
                         style={{ width: `${apePct}%` }}
                       />
                       <div className="flex-1 bg-[var(--doom)]" />
@@ -891,8 +893,8 @@ export function LandingView() {
                     onClick={() => setDobloPick('doom')}
                     className={`nb-stance-card bg-[var(--doom)] p-4 text-left ${
                       dobloPick === 'doom'
-                        ? 'shadow-[5px_5px_0_#141414] ring-2 ring-[#141414] ring-offset-2'
-                        : 'opacity-75 shadow-[2px_2px_0_#141414] hover:opacity-100'
+                        ? 'shadow-[5px_5px_0_var(--shadow-color)] ring-2 ring-[var(--border)] ring-offset-2 ring-offset-[var(--surface)]'
+                        : 'opacity-75 shadow-[2px_2px_0_var(--shadow-color)] hover:opacity-100'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -905,10 +907,10 @@ export function LandingView() {
                       </div>
                       <SquiggleTrend direction="down" className="mt-1 h-5 w-8" />
                     </div>
-                    <div className="mt-2 font-display text-lg font-extrabold text-[var(--ink)]">
+                    <div className="mt-2 font-display text-lg font-extrabold text-[var(--ink-on-accent)]">
                       Doom
                     </div>
-                    <p className="mt-0.5 text-xs font-bold text-[var(--ink)]/85">
+                    <p className="mt-0.5 text-xs font-bold text-[var(--ink-on-accent)]/85">
                       Expecting a drop
                     </p>
                   </button>
@@ -919,8 +921,8 @@ export function LandingView() {
                     onClick={() => setDobloPick('bloom')}
                     className={`nb-stance-card bg-[var(--bloom)] p-4 text-left ${
                       dobloPick === 'bloom'
-                        ? 'shadow-[5px_5px_0_#141414] ring-2 ring-[#141414] ring-offset-2'
-                        : 'opacity-75 shadow-[2px_2px_0_#141414] hover:opacity-100'
+                        ? 'shadow-[5px_5px_0_var(--shadow-color)] ring-2 ring-[var(--border)] ring-offset-2 ring-offset-[var(--surface)]'
+                        : 'opacity-75 shadow-[2px_2px_0_var(--shadow-color)] hover:opacity-100'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -933,10 +935,10 @@ export function LandingView() {
                       </div>
                       <SquiggleTrend direction="up" className="mt-1 h-5 w-8" />
                     </div>
-                    <div className="mt-2 font-display text-lg font-extrabold text-[var(--ink)]">
+                    <div className="mt-2 font-display text-lg font-extrabold text-[var(--ink-on-accent)]">
                       Bloom
                     </div>
-                    <p className="mt-0.5 text-xs font-bold text-[var(--ink)]/85">
+                    <p className="mt-0.5 text-xs font-bold text-[var(--ink-on-accent)]/85">
                       Expecting a rise
                     </p>
                   </button>
@@ -944,13 +946,13 @@ export function LandingView() {
 
                 <Link
                   href={`/doblo?topic=${encodeURIComponent('Energy & AI')}&stance=${dobloPick}`}
-                  className="mt-3.5 flex items-center justify-between rounded-xl border-2 border-[#141414] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-xs font-extrabold text-[var(--ink)] no-underline transition-colors hover:bg-[var(--solar-soft)]"
+                  className="mt-3.5 flex items-center justify-between rounded-xl border-2 border-[var(--border)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-xs font-extrabold text-[var(--ink)] no-underline transition-colors hover:bg-[var(--solar-soft)]"
                 >
                   <span>
                     {dobloPick === 'doom' ? 'Doom' : 'Bloom'} selected on Energy &amp; AI
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1 rounded-full border border-[#141414] px-2.5 py-0.5 ${
+                    className={`inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-0.5 ${
                       dobloPick === 'doom' ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
                     }`}
                   >
@@ -1025,7 +1027,7 @@ export function LandingView() {
             {/* Interactive Topic Fee Estimator Card */}
             <div className="lg:col-span-7">
               <div className="nb-card bg-[var(--pink-soft)]/75 p-5 sm:p-6">
-                <div className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[3px_3px_0_#141414]">
+                <div className="rounded-2xl border-2 border-[var(--border)] bg-[var(--surface)] p-4 shadow-[3px_3px_0_var(--shadow-color)]">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
                       <TopicSproutDoodle className="nb-scroll-tilt h-12 w-12 shrink-0" />
@@ -1043,12 +1045,12 @@ export function LandingView() {
                   </div>
 
                   {/* Interactive Volume Slider */}
-                  <div className="mt-4 rounded-xl border-2 border-[#141414] bg-[var(--bg-canvas)] p-3.5">
+                  <div className="mt-4 rounded-xl border-2 border-[var(--border)] bg-[var(--bg-canvas)] p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
                       <label htmlFor={stanSliderId} className="text-[var(--ink)]">
                         Weekly trading in this topic
                       </label>
-                      <span className="rounded-full border border-[#141414] bg-[var(--solar)] px-2.5 py-0.5 font-mono text-xs tabular-nums">
+                      <span className="rounded-full border border-[var(--border)] bg-[var(--solar)] px-2.5 py-0.5 font-mono text-xs tabular-nums">
                         ${weeklyVolumeK}k / wk
                       </span>
                     </div>
@@ -1069,7 +1071,7 @@ export function LandingView() {
                     />
 
                     <div className="mt-1 grid grid-cols-2 gap-2.5 pt-1">
-                      <div className="rounded-xl border border-[#141414]/25 bg-[var(--surface)] px-3 py-2">
+                      <div className="rounded-xl border border-[var(--border-medium)] bg-[var(--surface)] px-3 py-2">
                         <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
                           Weekly fees (1%)
                         </div>
@@ -1077,7 +1079,7 @@ export function LandingView() {
                           ${weeklyFeePool.toLocaleString()}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-[#141414]/25 bg-[var(--bloom-soft)] px-3 py-2">
+                      <div className="rounded-xl border border-[var(--border-medium)] bg-[var(--bloom-soft)] px-3 py-2">
                         <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
                           Your share (on $25)
                         </div>
@@ -1089,7 +1091,7 @@ export function LandingView() {
                   </div>
 
                   <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <div className="rounded-xl border-2 border-[#141414] bg-[var(--bloom-soft)] p-3">
+                    <div className="rounded-xl border-2 border-[var(--border)] bg-[var(--bloom-soft)] p-3">
                       <div className="flex items-center gap-1.5 text-xs font-extrabold">
                         <Coins className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Earn from every trade</span>
@@ -1100,7 +1102,7 @@ export function LandingView() {
                       </p>
                     </div>
 
-                    <div className="rounded-xl border-2 border-[#141414] bg-[var(--lilac-soft)] p-3">
+                    <div className="rounded-xl border-2 border-[var(--border)] bg-[var(--lilac-soft)] p-3">
                       <div className="flex items-center gap-1.5 text-xs font-extrabold">
                         <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Moves to new markets</span>
@@ -1128,7 +1130,7 @@ export function LandingView() {
             <ul role="list" className="grid grid-cols-1 gap-6 md:grid-cols-3">
               {GUARANTEES.map((item) => (
                 <li key={item.title} className="flex items-start gap-3">
-                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-[#141414] bg-[var(--bloom)]">
+                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-[var(--border)] bg-[var(--bloom)]">
                     <CheckCircle2 className="h-4 w-4 text-[var(--ink)]" aria-hidden="true" />
                   </span>
                   <div>
@@ -1178,7 +1180,7 @@ export function LandingView() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t-2 border-[#141414]/15 bg-[var(--bg-canvas)]/80 px-4 py-5 text-xs font-semibold text-[var(--ink-muted)] sm:px-6">
+      <footer className="border-t-2 border-[var(--border-subtle)] bg-[var(--bg-canvas)]/80 px-4 py-5 text-xs font-semibold text-[var(--ink-muted)] sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-display font-extrabold text-[var(--ink)]">Doblo</span>
