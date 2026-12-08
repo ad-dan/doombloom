@@ -1,13 +1,15 @@
 import {
-  BaseSignerWalletAdapter,
+  BaseMessageSignerWalletAdapter,
   WalletConnectionError,
   WalletNotConnectedError,
   WalletReadyState,
+  WalletSignMessageError,
   WalletSignTransactionError,
   type SupportedTransactionVersions,
   type TransactionOrVersionedTransaction,
   type WalletName,
 } from '@solana/wallet-adapter-base';
+import { ed25519 } from '@noble/curves/ed25519';
 import { Keypair, PublicKey, VersionedTransaction } from '@solana/web3.js';
 
 export const DEMO_WALLET_NAME = 'Demo Wallet' as WalletName<'Demo Wallet'>;
@@ -56,7 +58,7 @@ export function clearStoredDemoWallet(): void {
   }
 }
 
-export class DemoWalletAdapter extends BaseSignerWalletAdapter<'Demo Wallet'> {
+export class DemoWalletAdapter extends BaseMessageSignerWalletAdapter<'Demo Wallet'> {
   name = DEMO_WALLET_NAME;
   url = 'https://doblo.vercel.app';
   icon = DEMO_WALLET_ICON;
@@ -123,6 +125,22 @@ export class DemoWalletAdapter extends BaseSignerWalletAdapter<'Demo Wallet'> {
     } catch (err) {
       const error = new WalletSignTransactionError(
         err instanceof Error ? err.message : 'Failed to sign transaction with Demo Wallet.',
+        err,
+      );
+      this.emit('error', error);
+      throw error;
+    }
+  }
+
+  async signMessage(message: Uint8Array): Promise<Uint8Array> {
+    const kp = this.#keypair;
+    if (!kp) throw new WalletNotConnectedError();
+
+    try {
+      return ed25519.sign(message, kp.secretKey.slice(0, 32));
+    } catch (err) {
+      const error = new WalletSignMessageError(
+        err instanceof Error ? err.message : 'Failed to sign message with Demo Wallet.',
         err,
       );
       this.emit('error', error);

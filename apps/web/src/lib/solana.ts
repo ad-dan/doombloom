@@ -290,6 +290,57 @@ export function getPublicUsdcMint(): PublicKey {
   );
 }
 
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+export async function signWalletMessage(params: {
+  message: string;
+  adapter: Adapter | null | undefined;
+  walletAddress: string | null;
+  fallbackSignMessage?: ((message: Uint8Array) => Promise<Uint8Array>) | undefined;
+}): Promise<string> {
+  const encoded = new TextEncoder().encode(params.message);
+
+  if (params.fallbackSignMessage) {
+    const sigBytes = await params.fallbackSignMessage(encoded);
+    return bytesToBase64(sigBytes);
+  }
+
+  const standardAdapter = getStandardWalletAdapter(params.adapter);
+  if (standardAdapter?.wallet) {
+    const accounts = standardAdapter.wallet.accounts ?? [];
+    const activeAccount =
+      accounts.find((acc) => acc.address === params.walletAddress) ?? accounts[0];
+    const features = standardAdapter.wallet.features ?? {};
+    const signMsg = features['solana:signMessage'] as
+      | {
+          signMessage: (input: {
+            account: StandardAccountLike;
+            message: Uint8Array;
+          }) => Promise<Array<{ signature: Uint8Array }>>;
+        }
+      | undefined;
+
+    if (activeAccount && signMsg) {
+      const [output] = await signMsg.signMessage({
+        account: activeAccount,
+        message: encoded,
+      });
+      if (!output?.signature) {
+        throw new Error('Wallet did not return a message signature.');
+      }
+      return bytesToBase64(output.signature);
+    }
+  }
+
+  throw new Error('Connected wallet does not support message signing.');
+}
+
 export function decodeBase64ToBytes(base64: string): Uint8Array {
   const clean = base64.trim();
   const binary = atob(clean);

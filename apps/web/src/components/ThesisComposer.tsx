@@ -37,7 +37,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
   const {
     walletAddress,
     setWalletDialogOpen,
-    usdcBalance,
+    depositBalance,
     refreshSnapshot,
     setSelectedThesisId,
   } = useAppState();
@@ -299,7 +299,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
               onBlur={() => setDraftStakeTouched(true)}
               minUsd={PROTOCOL_MIN_BET_USD}
               maxUsd={PROTOCOL_MAX_BET_USD}
-              balance={usdcBalance}
+              balance={depositBalance}
               walletConnected={Boolean(walletAddress)}
               invalid={draftStakeInvalid}
               accentColor="var(--bloom)"

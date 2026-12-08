@@ -1,7 +1,6 @@
 'use client';
 
 import type { PositionRecord, SolMarketRecord, ThesisRecord } from '@doomorbloom/shared';
-import { useConnection } from '@solana/wallet-adapter-react';
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -38,7 +37,6 @@ import {
   type ConvictionLifecycle,
   type ConvictionSummary,
 } from '@/lib/positions';
-import { executePreparedVersionedTxs } from '@/lib/solana';
 
 interface PositionsBoardProps {
   theses: ThesisRecord[];
@@ -77,10 +75,9 @@ export function PositionsBoard({
   isLoadingSnapshot = false,
   onDataUpdated,
 }: PositionsBoardProps) {
-  const { connection } = useConnection();
   const {
     walletAddress,
-    sendDevnetTransaction,
+    authorizedFetch,
     setWalletDialogOpen,
     refreshBalances,
   } = useAppState();
@@ -251,61 +248,39 @@ export function PositionsBoard({
     });
 
     try {
-      const prepEndpoint =
-        mode === 'sell'
-          ? '/api/backend/api/positions/sell/prepare'
-          : '/api/backend/api/positions/claim/prepare';
-      const prepBody =
+      const endpoint =
+        mode === 'sell' ? '/api/backend/api/positions/sell' : '/api/backend/api/positions/claim';
+      const body =
         mode === 'sell'
           ? { positionId: pos.id, userAddress: walletAddress, sellBps: 10_000 }
           : { positionId: pos.id, userAddress: walletAddress };
 
-      const prepRes = await fetch(prepEndpoint, {
+      const res = await authorizedFetch(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(prepBody),
+        body: JSON.stringify(body),
       });
-      const prepJson = (await prepRes.json().catch(() => ({}))) as {
-        serializedTx?: string;
-        simulationOk?: boolean;
-        simulationWarning?: string | null;
+      const json = (await res.json().catch(() => ({}))) as {
+        payoutUsdc?: number;
+        signature?: string | null;
         error?: string;
       };
-      if (!prepRes.ok || !prepJson.serializedTx) {
-        throw new Error(prepJson.error || `Failed to prepare ${mode} (${prepRes.status})`);
+      if (!res.ok) {
+        throw new Error(json.error || `Failed to ${mode} position (${res.status})`);
       }
 
-      const { primarySignature } = await executePreparedVersionedTxs({
-        connection,
-        serializedTxs: [prepJson.serializedTx],
-        sendTransaction: (tx, conn) => sendDevnetTransaction(tx, conn),
-        simulationOk: prepJson.simulationOk,
-        simulationWarning: prepJson.simulationWarning,
-      });
-
-      const confirmEndpoint =
-        mode === 'sell'
-          ? '/api/backend/api/positions/sell/confirm'
-          : '/api/backend/api/positions/claim/confirm';
-      const confRes = await fetch(confirmEndpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          positionId: pos.id,
-          userAddress: walletAddress,
-          signature: primarySignature,
-        }),
-      });
-      const confJson = (await confRes.json().catch(() => ({}))) as { error?: string };
-      if (!confRes.ok) {
-        throw new Error(confJson.error || `Confirm ${mode} failed (${confRes.status})`);
-      }
-
+      const payoutText =
+        typeof json.payoutUsdc === 'number' && json.payoutUsdc > 0
+          ? ` ${formatUsd(json.payoutUsdc)}`
+          : '';
       setLegFeedback((prev) => ({
         ...prev,
         [pos.id]: {
-          text: mode === 'sell' ? 'Position closed.' : 'Winnings claimed.',
-          txSig: primarySignature,
+          text:
+            mode === 'sell'
+              ? `Sold for${payoutText} · credited to Doblo balance.`
+              : `Claimed${payoutText} · credited to Doblo balance.`,
+          txSig: json.signature ?? null,
         },
       }));
       await Promise.all([onDataUpdated(), refreshBalances()]);

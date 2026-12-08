@@ -72,7 +72,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     isDemoWallet,
     walletDevnetStatus,
     setWalletDialogOpen,
-    usdcBalance,
+    depositBalance,
     fundingNotice,
     clearFundingNotice,
     theses,
@@ -337,9 +337,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       {inMobileDrawer && walletAddress && (
         <div className="nb-card-inset space-y-2 p-3">
           <div className="flex items-center justify-between text-xs font-extrabold">
-            <span className="text-[var(--ink-muted)]">USDC</span>
+            <span className="text-[var(--ink-muted)]">Doblo Balance</span>
             <span className="font-mono tabular-nums">
-              {usdcBalance !== null ? formatUsd(usdcBalance) : '$—'}
+              {depositBalance !== null ? formatUsd(depositBalance) : '$—'}
             </span>
           </div>
         </div>
@@ -421,12 +421,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {walletAddress && (
-                <span
-                  className="hidden px-2 font-mono text-xs font-extrabold tabular-nums sm:inline-flex"
-                  title="USDC balance"
+                <button
+                  type="button"
+                  onClick={() => setWalletDialogOpen(true)}
+                  className="hidden cursor-pointer rounded-full border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-1 font-mono text-xs font-extrabold tabular-nums hover:bg-[var(--bloom-soft)] sm:inline-flex"
+                  title="Doblo balance (click to deposit or withdraw)"
                 >
-                  {usdcBalance !== null ? formatUsd(usdcBalance) : '$—'}
-                </span>
+                  {depositBalance !== null ? formatUsd(depositBalance) : '$—'}
+                </button>
               )}
 
               <button

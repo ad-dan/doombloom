@@ -23,7 +23,7 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
   const {
     walletAddress,
     setWalletDialogOpen,
-    usdcBalance,
+    depositBalance,
     topics,
     topTopics,
     topicsFeed,
@@ -54,10 +54,10 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
 
   const insufficientBalance =
     walletAddress !== null &&
-    usdcBalance !== null &&
+    depositBalance !== null &&
     Number.isFinite(parsedAmount) &&
     parsedAmount > 0 &&
-    usdcBalance < parsedAmount;
+    depositBalance < parsedAmount;
 
   const handleQuickSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -213,7 +213,7 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
           onBlur={() => setStakeTouched(true)}
           minUsd={PROTOCOL_MIN_BET_USD}
           maxUsd={PROTOCOL_MAX_BET_USD}
-          balance={usdcBalance}
+          balance={depositBalance}
           walletConnected={Boolean(walletAddress)}
           invalid={stakeInvalid}
           errorId={stakeErrorId}

@@ -22,7 +22,9 @@ import {
   type StanTopicPreviewResponse,
   type StanTopicSummary,
   type ThesisLegBlueprint,
+  type WalletAccountSummary,
 } from '@doomorbloom/shared';
+import { HttpError } from '../lib/auth.js';
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
@@ -48,16 +50,23 @@ import {
 } from '../lib/pm-amm.js';
 import {
   appendAgentLog,
+  creditSolWalletBalance,
+  ensureSolWalletAccount,
+  finalizeSolWalletDebit,
+  formatWalletAccountSummary,
   getActiveStanPositions,
   getRecentStanFeeEvents,
   getRecentStanRotations,
   getSolMarketsByTopic,
   getStanPositionsByWallet,
   getSupabaseClient,
+  insertSolWalletTransaction,
   insertStanRotation,
+  lockSolWalletBalance,
   markStanFeesClaimed,
   markStanPositionRotatedOut,
   markStanPositionsExited,
+  refundSolWalletLocked,
   tagSolMarketTopic,
   upsertStanPosition,
 } from '../lib/supabase.js';
@@ -915,6 +924,193 @@ export async function confirmStanDeposit(params: {
   return { positions: saved, vaultTxSigs };
 }
 
+/**
+ * 1-click Stan deposit funded from the user's Doblo deposited mUSDC balance.
+ */
+export async function executeStanDepositFromBalance(params: {
+  warden: WardenService;
+  topic: string;
+  userAddress: string;
+  amountUsd: number;
+}): Promise<{
+  positions: StanPositionRecord[];
+  vaultTxSigs: string[];
+  account: WalletAccountSummary;
+}> {
+  const kp = params.warden.getWardenKeypair();
+  if (!kp) {
+    throw new HttpError(500, 'Boomer Autopilot Vault (WARDEN_KEYPAIR) is not configured on backend.');
+  }
+
+  const topic = params.topic.trim();
+  const amountUsd = Math.max(PROTOCOL_MIN_STAN_USD, params.amountUsd);
+  const preview = await previewStanTopic({ warden: params.warden, topic, amountUsd });
+  const seedFeeMicro = Math.round(preview.seedFeeUsdc * 1_000_000);
+  const totalUsd = Number((amountUsd + preview.seedFeeUsdc).toFixed(6));
+  const totalMicro = Math.round(totalUsd * 1_000_000);
+
+  const wardenBal = await params.warden.getWardenBalances();
+  if (wardenBal.usdc < totalUsd) {
+    throw new HttpError(
+      503,
+      `Doblo vault mUSDC balance (${wardenBal.usdc.toFixed(2)}) is below $${totalUsd.toFixed(2)}.`,
+    );
+  }
+  if (wardenBal.sol < 0.02) {
+    throw new HttpError(503, 'Doblo vault SOL balance is too low to deploy Stan liquidity.');
+  }
+
+  await lockSolWalletBalance(params.userAddress, totalMicro, PROTOCOL_MIN_STAN_USD);
+  let settledInLedger = false;
+
+  try {
+    const blueprintLegs: ThesisLegBlueprint[] = preview.pools.map((s) => ({
+      conditionId: s.conditionId,
+      marketSlug: s.marketIdHex,
+      question: s.question,
+      side: 'YES',
+      entryPrice: s.yesPrice,
+      weightBps: Math.floor(10_000 / Math.max(1, preview.pools.length)),
+      rationale: `Autopilot Stan LP for ${topic}`,
+      sourceType: s.sourceType,
+      marketIdHex: s.marketIdHex,
+      onchainMarketId: s.onchainMarketId,
+      marketPda: s.marketPda,
+      creatorAuthority: s.creatorAuthority,
+      expiryTs: s.expiryTs,
+    }));
+
+    const ensured = await params.warden.ensurePoolsForLegs({
+      legs: blueprintLegs,
+      topic,
+      seedZeroLiquidity: true,
+    });
+
+    const allocMicros = allocateEvenMicros(amountUsd, ensured.length);
+    const saved: StanPositionRecord[] = [];
+    const vaultTxSigs: string[] = [];
+    const wardenPubStr = kp.publicKey.toBase58();
+    let deployedBudgetMicro = 0;
+    let firstPoolErr: string | null = null;
+
+    for (let i = 0; i < ensured.length; i++) {
+      const item = ensured[i];
+      const marketPda = new PublicKey(item.blueprint.marketPda!);
+      const allocMicro = allocMicros[i];
+      const allocUsdc = allocMicro / 1_000_000;
+      try {
+        const dep = await executeWardenDepositToPool({
+          warden: params.warden,
+          marketPda,
+          depositUsdc: allocUsdc,
+        });
+        vaultTxSigs.push(dep.signature);
+        deployedBudgetMicro += allocMicro;
+
+        const lpPda = deriveLpPosition(
+          params.warden.readClient.programId,
+          marketPda,
+          kp.publicKey,
+        ).toBase58();
+        await tagSolMarketTopic(marketPda.toBase58(), topic);
+
+        const row = await upsertStanPosition({
+          wallet_address: params.userAddress,
+          topic,
+          market_id_hex: item.marketRecord.market_id_hex,
+          market_pda: marketPda.toBase58(),
+          question: item.marketRecord.question,
+          lp_pda: lpPda,
+          lp_shares: dep.deltaShares,
+          share_mode: 'increment',
+          added_deposited_usdc: allocUsdc,
+          is_seeder: Boolean(item.needsLiquiditySeed),
+          management_mode: 'autopilot',
+          lp_owner_address: wardenPubStr,
+          deposit_tx_sig: dep.signature,
+        });
+        saved.push(row);
+      } catch (poolErr) {
+        if (!firstPoolErr) {
+          firstPoolErr = poolErr instanceof Error ? poolErr.message : String(poolErr);
+        }
+      }
+    }
+
+    if (saved.length === 0) {
+      await refundSolWalletLocked(params.userAddress, totalMicro);
+      settledInLedger = true;
+      await insertSolWalletTransaction({
+        user_address: params.userAddress,
+        type: 'bet_refund',
+        usdc_amount_raw: totalMicro,
+        usd_amount: totalMicro / 1_000_000,
+        status: 'refunded',
+        metadata: { source: 'stan_deposit_failed_refund', topic, error: firstPoolErr },
+      }).catch(() => undefined);
+      throw new HttpError(400, firstPoolErr || `Failed deploying Stan liquidity for "${topic}".`);
+    }
+
+    const totalDebitedMicro = Math.min(totalMicro, deployedBudgetMicro + seedFeeMicro);
+    const unspentMicro = Math.max(0, totalMicro - totalDebitedMicro);
+    let accountRow = await finalizeSolWalletDebit(params.userAddress, totalDebitedMicro);
+    if (unspentMicro > 0) {
+      accountRow = await refundSolWalletLocked(params.userAddress, unspentMicro);
+    }
+    settledInLedger = true;
+
+    const deployedUsd = Number((deployedBudgetMicro / 1_000_000).toFixed(6));
+    const totalDebitedUsd = Number((totalDebitedMicro / 1_000_000).toFixed(6));
+    const primarySig = vaultTxSigs[0] ?? `stan:${Date.now()}`;
+
+    await insertSolWalletTransaction({
+      user_address: params.userAddress,
+      type: 'bet_debit',
+      token_address: params.warden.readClient.collateralMint.toBase58(),
+      token_symbol: 'USDC',
+      usdc_amount_raw: totalDebitedMicro,
+      usd_amount: totalDebitedUsd,
+      tx_hash: vaultTxSigs[0] ?? null,
+      status: 'completed',
+      metadata: {
+        source: 'stan_deposit',
+        topic,
+        poolCount: saved.length,
+        vaultTxSigs,
+      },
+    }).catch(() => undefined);
+
+    await appendAgentLog({
+      agentRole: 'warden',
+      eventType: 'stan_deposit',
+      message: `Boomer Autopilot deployed $${deployedUsd.toFixed(2)} mUSDC from Doblo balance across ${
+        saved.length
+      } "${topic}" pm-AMM pools for Stan ${params.userAddress.slice(0, 6)}...`,
+      txHash: primarySig,
+      metadata: {
+        topic,
+        walletAddress: params.userAddress,
+        deployBudgetUsdc: deployedUsd,
+        poolCount: saved.length,
+        vaultTxSigs,
+      },
+    });
+
+    return {
+      positions: saved,
+      vaultTxSigs,
+      account: formatWalletAccountSummary(accountRow),
+    };
+  } catch (err) {
+    if (!settledInLedger) {
+      await refundSolWalletLocked(params.userAddress, totalMicro).catch((refundErr) => {
+        console.error('CRITICAL: Failed refunding locked Stan deposit:', refundErr);
+      });
+    }
+    throw err;
+  }
+}
+
 export async function prepareStanClaim(params: {
   topic: string;
   userAddress: string;
@@ -953,7 +1149,9 @@ export async function confirmStanClaim(params: {
 }): Promise<{
   claimedFeeUsdc: number;
   feeTxSig: string | null;
+  creditedToBalance: boolean;
   positions: StanPositionRecord[];
+  account: WalletAccountSummary;
 }> {
   const active = await getActiveStanPositions({
     walletAddress: params.userAddress,
@@ -969,35 +1167,46 @@ export async function confirmStanClaim(params: {
     0,
   );
 
-  let feeTxSig: string | null = null;
-  if (claimable >= 0.0001) {
-    feeTxSig = await params.warden.transferWardenUsdcToUser(
-      new PublicKey(params.userAddress),
-      claimable,
-    );
+  const claimMicro = Math.floor(claimable * 1_000_000);
+  let accountRow = await ensureSolWalletAccount(params.userAddress);
+  if (claimMicro > 0) {
+    accountRow = await creditSolWalletBalance(params.userAddress, claimMicro);
+    await insertSolWalletTransaction({
+      user_address: params.userAddress,
+      type: 'winnings_credit',
+      token_address: params.warden.readClient.collateralMint.toBase58(),
+      token_symbol: 'USDC',
+      usdc_amount_raw: claimMicro,
+      usd_amount: claimable,
+      status: 'completed',
+      metadata: { source: 'stan_claim', topic: params.topic },
+    }).catch(() => undefined);
   }
 
   const updated = await markStanFeesClaimed(
     targetRows.map((p) => p.id),
-    feeTxSig ?? 'settled',
+    'balance_credit',
   );
 
   await appendAgentLog({
     agentRole: 'warden',
     eventType: 'stan_claim',
-    message: `Boomer paid ${claimable.toFixed(4)} mUSDC Stan fees for "${params.topic}" to ${params.userAddress.slice(0, 6)}...`,
-    txHash: feeTxSig,
+    message: `Boomer credited ${claimable.toFixed(4)} mUSDC Stan fees for "${params.topic}" to ${params.userAddress.slice(0, 6)}... Doblo balance.`,
+    txHash: null,
     metadata: {
       topic: params.topic,
       walletAddress: params.userAddress,
       claimedFeeUsdc: claimable,
+      creditedToBalance: true,
     },
   });
 
   return {
     claimedFeeUsdc: Number(claimable.toFixed(6)),
-    feeTxSig,
+    feeTxSig: null,
+    creditedToBalance: true,
     positions: updated,
+    account: formatWalletAccountSummary(accountRow),
   };
 }
 
@@ -1083,7 +1292,9 @@ export async function confirmStanExit(params: {
   exitedUsdc: number;
   paidFeeUsdc: number;
   payoutTxSig: string | null;
+  creditedToBalance: boolean;
   positions: StanPositionRecord[];
+  account: WalletAccountSummary;
 }> {
   const active = await getActiveStanPositions({
     walletAddress: params.userAddress,
@@ -1125,20 +1336,35 @@ export async function confirmStanExit(params: {
     0,
   );
   const totalPayout = Number((totalReclaimedUsdc + unclaimedFee).toFixed(6));
+  const payoutMicro = Math.floor(totalPayout * 1_000_000);
+  const primaryWithdrawSig = withdrawSigs[0] ?? null;
 
-  let payoutTxSig: string | null = null;
-  if (totalPayout >= 0.0001) {
-    payoutTxSig = await params.warden.transferWardenUsdcToUser(
-      new PublicKey(params.userAddress),
-      totalPayout,
-    );
+  let accountRow = await ensureSolWalletAccount(params.userAddress);
+  if (payoutMicro > 0) {
+    accountRow = await creditSolWalletBalance(params.userAddress, payoutMicro);
+    await insertSolWalletTransaction({
+      user_address: params.userAddress,
+      type: 'winnings_credit',
+      token_address: params.warden.readClient.collateralMint.toBase58(),
+      token_symbol: 'USDC',
+      usdc_amount_raw: payoutMicro,
+      usd_amount: totalPayout,
+      credit_tx_hash: primaryWithdrawSig,
+      status: 'completed',
+      metadata: {
+        source: 'stan_exit',
+        topic: params.topic,
+        exitedUsdc: totalReclaimedUsdc,
+        paidFeeUsdc: unclaimedFee,
+      },
+    }).catch(() => undefined);
   }
 
   const updated = await markStanPositionsExited({
     positionIds: targets.map((p) => p.id),
-    exitTxSig: payoutTxSig ?? withdrawSigs[0] ?? 'exited',
+    exitTxSig: primaryWithdrawSig ?? 'exited',
     totalExitedUsdc: totalReclaimedUsdc,
-    feeTxSig: payoutTxSig,
+    feeTxSig: 'balance_credit',
   });
 
   await appendAgentLog({
@@ -1146,22 +1372,25 @@ export async function confirmStanExit(params: {
     eventType: 'stan_exit',
     message: `Boomer Autopilot exited "${params.topic}" -> ${totalReclaimedUsdc.toFixed(
       2,
-    )} mUSDC + ${unclaimedFee.toFixed(4)} fees sent to ${params.userAddress.slice(0, 6)}...`,
-    txHash: payoutTxSig ?? withdrawSigs[0] ?? null,
+    )} mUSDC + ${unclaimedFee.toFixed(4)} fees credited to ${params.userAddress.slice(0, 6)}... Doblo balance.`,
+    txHash: primaryWithdrawSig,
     metadata: {
       topic: params.topic,
       walletAddress: params.userAddress,
       exitedUsdc: totalReclaimedUsdc,
       paidFeeUsdc: unclaimedFee,
       withdrawSigs,
+      creditedToBalance: true,
     },
   });
 
   return {
     exitedUsdc: Number(totalReclaimedUsdc.toFixed(6)),
     paidFeeUsdc: Number(unclaimedFee.toFixed(6)),
-    payoutTxSig,
+    payoutTxSig: primaryWithdrawSig,
+    creditedToBalance: true,
     positions: updated,
+    account: formatWalletAccountSummary(accountRow),
   };
 }
 

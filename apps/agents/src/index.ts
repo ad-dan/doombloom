@@ -12,26 +12,39 @@ import {
   type ThesisLegBlueprint,
 } from '@doomorbloom/shared';
 import { PublicKey } from '@solana/web3.js';
-import { Hono } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
 import {
   confirmStanClaim,
-  confirmStanDeposit,
   confirmStanExit,
+  executeStanDepositFromBalance,
   getStanOverview,
   prepareStanClaim,
-  prepareStanDepositTx,
   prepareStanExitTx,
   previewStanTopic,
   rotateStaleStanPositions,
 } from './agents/stan.js';
 import {
-  prepareClaimPositionTx,
+  executeDepositTrade,
+  executeSellPosition,
   prepareMultiLegTradeTx,
-  prepareSellPositionTx,
 } from './agents/trader.js';
+import {
+  confirmWalletDepositTx,
+  creditFaucetToWallet,
+  getWalletAccountOverview,
+  prepareWalletDepositTx,
+  withdrawFromWallet,
+} from './agents/wallet.js';
 import { WardenService } from './agents/warden.js';
+import {
+  HttpError,
+  createAuthChallenge,
+  requireAuthenticatedWallet,
+  verifyAuthChallenge,
+} from './lib/auth.js';
 import { runDraftPipeline } from './lib/draft-pipeline.js';
 import { isJupiterPredictConfigured } from './lib/jupiter-predict.js';
 import { getPriceOracleMode, isPythHermesKeyConfigured } from './lib/price-oracle.js';
@@ -124,44 +137,23 @@ const PrepareTradeBodySchema = z
     'Provide thesisId, legs, topic, or rawText',
   );
 
-const QuoteSummarySchema = z.object({
-  conditionId: z.string().min(1),
-  marketIdHex: z.string().min(1),
-  marketPda: PubkeySchema,
-  onchainMarketId: z.number().nullable(),
-  question: z.string().min(1),
-  side: z.enum(['YES', 'NO']),
-  direction: z.enum(['usdcToYes', 'usdcToNo', 'yesToUsdc', 'noToUsdc']),
-  collateralUsdc: z.number().nonnegative(),
-  estimatedShares: z.number().nonnegative(),
-  minSharesOut: z.number().nonnegative(),
-  entryPrice: z.number().positive(),
-  feeUsdc: z.number().nonnegative(),
-  weightBps: z.number().positive(),
-  rationale: z.string().min(1),
-  sourceType: z.enum(['MIRRORED', 'CUSTOM_PYTH', 'CUSTOM_EVENT']),
-  creatorAuthority: z.string().nullable().optional(),
-  resolverTrust: ResolverTrustSchema,
-  expiryTs: z.string().nullable().optional(),
-  needsLiquiditySeed: z.boolean().optional(),
-});
+const ExecuteTradeBodySchema = PrepareTradeBodySchema.and(
+  z.object({
+    entryMode: z.enum(['tweet', 'quick']).optional().default('quick'),
+    isPublic: z.boolean().optional(),
+    counterTake: z.string().nullable().optional(),
+  }),
+);
 
-const ConfirmTradeBodySchema = z.object({
-  signature: z.string().trim().min(32),
-  userAddress: PubkeySchema,
-  thesisId: z.string().uuid().nullable().optional(),
-  onchainThesisId: z.string().optional(),
-  action: z.enum(['ORIGINAL', 'APE', 'FADE']).optional().default('ORIGINAL'),
-  topic: z.string().min(1),
-  stance: z.enum(['doom', 'bloom']),
-  entryMode: z.enum(['tweet', 'quick']).optional().default('quick'),
-  rawText: z.string().nullable().optional(),
-  isPublic: z.boolean().optional(),
-  amountUsd: z.number().positive(),
-  counterTake: z.string().nullable().optional(),
-  quoteSummary: z.array(QuoteSummarySchema).min(1),
-  legs: z.array(LegBlueprintSchema).min(1),
-});
+function jsonError(c: Context, err: unknown) {
+  if (err instanceof HttpError) {
+    return c.json({ error: err.message }, err.status as ContentfulStatusCode);
+  }
+  return c.json(
+    { error: err instanceof Error ? err.message : String(err) },
+    500,
+  );
+}
 
 function hasExpiredBlueprintLeg(legs: ThesisLegBlueprint[]): boolean {
   const minSafeMs = Date.now() + 10 * 60 * 1000;
@@ -293,6 +285,111 @@ app.get('/api/resolvers', async (c) => {
   }
 });
 
+app.post('/api/auth/challenge', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z.object({ userAddress: PubkeySchema }).safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid wallet address' }, 400);
+    }
+    return c.json(createAuthChallenge(parsed.data.userAddress));
+  } catch (err) {
+    return jsonError(c, err);
+  }
+});
+
+app.post('/api/auth/verify', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        userAddress: PubkeySchema,
+        message: z.string().min(10).max(2000),
+        signature: z.string().min(32).max(512),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid auth payload' }, 400);
+    }
+    return c.json(verifyAuthChallenge(parsed.data));
+  } catch (err) {
+    return jsonError(c, err);
+  }
+});
+
+app.get('/api/wallet/account', async (c) => {
+  try {
+    const wallet = c.req.query('wallet')?.trim();
+    const parsed = PubkeySchema.safeParse(wallet);
+    if (!parsed.success) {
+      return c.json({ error: 'Provide valid wallet query parameter' }, 400);
+    }
+    const overview = await getWalletAccountOverview(warden, parsed.data);
+    c.header('Cache-Control', 'no-store');
+    return c.json(overview);
+  } catch (err) {
+    return jsonError(c, err);
+  }
+});
+
+app.post('/api/wallet/deposit/prepare', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        userAddress: PubkeySchema,
+        amountUsd: z.number().finite().min(1).max(10_000),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid deposit payload' }, 400);
+    }
+    const prepared = await prepareWalletDepositTx({ warden, ...parsed.data });
+    return c.json(prepared);
+  } catch (err) {
+    return jsonError(c, err);
+  }
+});
+
+app.post('/api/wallet/deposit/confirm', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        userAddress: PubkeySchema,
+        signature: z.string().trim().min(32),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid deposit confirm payload' }, 400);
+    }
+    const confirmed = await confirmWalletDepositTx({ warden, ...parsed.data });
+    return c.json({ ok: true, ...confirmed });
+  } catch (err) {
+    return jsonError(c, err);
+  }
+});
+
+app.post('/api/wallet/withdraw', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        userAddress: PubkeySchema,
+        amountUsd: z.number().finite().min(0.5).max(10_000),
+      })
+      .safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid withdrawal payload' }, 400);
+    }
+    requireAuthenticatedWallet(c.req.header('authorization'), parsed.data.userAddress);
+    const res = await withdrawFromWallet({ warden, ...parsed.data });
+    return c.json({ ok: true, ...res });
+  } catch (err) {
+    return jsonError(c, err);
+  }
+});
+
 const FAUCET_COOLDOWN_MS = 60_000;
 const faucetCooldownByWallet = new Map<string, number>();
 
@@ -320,38 +417,27 @@ app.post('/api/faucet', async (c) => {
       );
     }
 
-    const result = await warden.fundOnboardingWallet(new PublicKey(wallet), {
+    const result = await creditFaucetToWallet({
+      warden,
+      userAddress: wallet,
       targetUsdc: 25,
-      minSol: 0.01,
-      topUpSol: 0.015,
     });
 
-    if (!result.alreadyFunded && result.signature) {
+    if (!result.alreadyFunded) {
       faucetCooldownByWallet.set(wallet, Date.now());
-      await appendAgentLog({
-        agentRole: 'warden',
-        eventType: 'faucet_mint',
-        message: `Boomer funded ${wallet.slice(0, 6)}... with ${result.amount.toFixed(2)} mUSDC${
-          result.solAmount > 0 ? ` + ${result.solAmount.toFixed(3)} SOL` : ''
-        }.`,
-        txHash: result.signature,
-        metadata: result,
-      });
     }
 
     return c.json({
       ok: true,
       wallet,
       amount: result.amount,
-      solAmount: result.solAmount,
+      solAmount: 0,
       alreadyFunded: result.alreadyFunded,
       signature: result.signature,
+      account: result.account,
     });
   } catch (err) {
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      500,
-    );
+    return jsonError(c, err);
   }
 });
 
@@ -506,25 +592,99 @@ app.post('/api/trades/prepare', async (c) => {
   }
 });
 
-app.post('/api/trades/confirm', async (c) => {
+app.post('/api/trades/execute', async (c) => {
   try {
     const raw = await c.req.json().catch(() => ({}));
-    const parsed = ConfirmTradeBodySchema.safeParse(raw);
+    const parsed = ExecuteTradeBodySchema.safeParse(raw);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid confirm payload' }, 400);
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid execute payload' }, 400);
     }
 
-    const confirmed = await warden.confirmTradeExecution(parsed.data);
-    return c.json({ ok: true, ...confirmed });
+    const input = parsed.data;
+    requireAuthenticatedWallet(c.req.header('authorization'), input.userAddress);
+
+    let thesisId = input.thesisId;
+    let topic = input.topic ?? 'Conviction Basket';
+    let stance: 'doom' | 'bloom' = input.stance ?? 'bloom';
+    let legs: ThesisLegBlueprint[] = input.legs ?? [];
+    let counterTake = input.counterTake ?? '';
+
+    if (thesisId) {
+      const existing = await getThesisById(thesisId);
+      if (!existing) {
+        return c.json({ error: `Thesis ${thesisId} not found.` }, 404);
+      }
+      topic = existing.topic;
+      stance = existing.stance;
+      counterTake = existing.counter_take ?? counterTake;
+      if (legs.length === 0 && existing.legs_blueprint && existing.legs_blueprint.length > 0) {
+        if (
+          existing.status === 'open' &&
+          !existing.trade_tx_sig &&
+          hasExpiredBlueprintLeg(existing.legs_blueprint)
+        ) {
+          const refreshed = await runDraftPipeline({
+            warden,
+            entryMode: existing.entry_mode ?? 'tweet',
+            rawText: existing.raw_text ?? undefined,
+            topic: existing.topic,
+            stance: existing.stance,
+            userAddress: existing.user_address,
+            isPublic: existing.is_public ?? true,
+            persistOpenThesis: false,
+          });
+          legs = refreshed.legs;
+          counterTake = refreshed.counterTake;
+          await updateThesis(existing.id, {
+            legs_blueprint: refreshed.legs,
+            counter_take: refreshed.counterTake,
+          }).catch(() => undefined);
+        } else {
+          legs = existing.legs_blueprint;
+        }
+      }
+    }
+
+    if (legs.length === 0) {
+      const drafted = await runDraftPipeline({
+        warden,
+        entryMode: input.entryMode ?? (input.rawText ? 'tweet' : 'quick'),
+        rawText: input.rawText,
+        topic: input.topic,
+        stance: input.stance,
+        userAddress: input.userAddress,
+        isPublic: false,
+        persistOpenThesis: true,
+      });
+      thesisId = drafted.thesis!.id;
+      topic = drafted.topic;
+      stance = drafted.stance;
+      legs = drafted.legs;
+      counterTake = drafted.counterTake;
+    }
+
+    const executed = await executeDepositTrade({
+      warden,
+      thesisId,
+      action: input.action,
+      userAddress: input.userAddress,
+      amountUsd: input.amountUsd,
+      entryMode: input.entryMode ?? (input.rawText ? 'tweet' : 'quick'),
+      topic,
+      stance,
+      rawText: input.rawText ?? null,
+      isPublic: input.isPublic,
+      counterTake,
+      legs,
+      slippageBps: input.slippageBps,
+    });
+    return c.json(executed);
   } catch (err) {
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      500,
-    );
+    return jsonError(c, err);
   }
 });
 
-app.post('/api/positions/sell/prepare', async (c) => {
+app.post('/api/positions/sell', async (c) => {
   try {
     const raw = await c.req.json().catch(() => ({}));
     const parsed = z
@@ -538,48 +698,15 @@ app.post('/api/positions/sell/prepare', async (c) => {
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid sell payload' }, 400);
     }
-
-    const prepared = await prepareSellPositionTx({
-      warden,
-      ...parsed.data,
-    });
-    return c.json(prepared);
+    requireAuthenticatedWallet(c.req.header('authorization'), parsed.data.userAddress);
+    const res = await executeSellPosition({ warden, ...parsed.data });
+    return c.json(res);
   } catch (err) {
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      500,
-    );
+    return jsonError(c, err);
   }
 });
 
-app.post('/api/positions/sell/confirm', async (c) => {
-  try {
-    const raw = await c.req.json().catch(() => ({}));
-    const parsed = z
-      .object({
-        positionId: z.string().uuid(),
-        userAddress: PubkeySchema,
-        signature: z.string().trim().min(32),
-      })
-      .safeParse(raw);
-    if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid confirm payload' }, 400);
-    }
-
-    const position = await warden.confirmPositionAction({
-      ...parsed.data,
-      action: 'sell',
-    });
-    return c.json({ ok: true, position });
-  } catch (err) {
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      500,
-    );
-  }
-});
-
-app.post('/api/positions/claim/prepare', async (c) => {
+app.post('/api/positions/claim', async (c) => {
   try {
     const raw = await c.req.json().catch(() => ({}));
     const parsed = z
@@ -591,44 +718,11 @@ app.post('/api/positions/claim/prepare', async (c) => {
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid claim payload' }, 400);
     }
-
-    const prepared = await prepareClaimPositionTx({
-      warden,
-      ...parsed.data,
-    });
-    return c.json(prepared);
+    requireAuthenticatedWallet(c.req.header('authorization'), parsed.data.userAddress);
+    const res = await warden.claimAndCreditSinglePosition(parsed.data);
+    return c.json(res);
   } catch (err) {
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      500,
-    );
-  }
-});
-
-app.post('/api/positions/claim/confirm', async (c) => {
-  try {
-    const raw = await c.req.json().catch(() => ({}));
-    const parsed = z
-      .object({
-        positionId: z.string().uuid(),
-        userAddress: PubkeySchema,
-        signature: z.string().trim().min(32),
-      })
-      .safeParse(raw);
-    if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid confirm payload' }, 400);
-    }
-
-    const position = await warden.confirmPositionAction({
-      ...parsed.data,
-      action: 'claim',
-    });
-    return c.json({ ok: true, position });
-  } catch (err) {
-    return c.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      500,
-    );
+    return jsonError(c, err);
   }
 });
 
@@ -707,7 +801,7 @@ app.post('/api/stan/preview', async (c) => {
   }
 });
 
-app.post('/api/stan/deposit/prepare', async (c) => {
+app.post('/api/stan/deposit', async (c) => {
   try {
     const raw = await c.req.json().catch(() => ({}));
     const parsed = z
@@ -720,38 +814,14 @@ app.post('/api/stan/deposit/prepare', async (c) => {
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid Stan deposit payload' }, 400);
     }
-    const prepared = await prepareStanDepositTx({
+    requireAuthenticatedWallet(c.req.header('authorization'), parsed.data.userAddress);
+    const result = await executeStanDepositFromBalance({
       warden,
       ...parsed.data,
     });
-    return c.json(prepared);
+    return c.json({ ok: true, ...result });
   } catch (err) {
-    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
-  }
-});
-
-app.post('/api/stan/deposit/confirm', async (c) => {
-  try {
-    const raw = await c.req.json().catch(() => ({}));
-    const parsed = z
-      .object({
-        signature: z.string().trim().min(32),
-        userAddress: PubkeySchema,
-        topic: z.string().trim().min(1).max(120),
-        amountUsd: z.number().finite().min(PROTOCOL_MIN_STAN_USD).max(PROTOCOL_MAX_STAN_USD),
-        pools: z.array(StanPoolCandidateSchema).min(1),
-      })
-      .safeParse(raw);
-    if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid Stan confirm payload' }, 400);
-    }
-    const confirmed = await confirmStanDeposit({
-      warden,
-      ...parsed.data,
-    });
-    return c.json({ ok: true, ...confirmed });
-  } catch (err) {
-    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    return jsonError(c, err);
   }
 });
 
@@ -770,7 +840,7 @@ app.post('/api/stan/claim/prepare', async (c) => {
     const prepared = await prepareStanClaim(parsed.data);
     return c.json(prepared);
   } catch (err) {
-    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    return jsonError(c, err);
   }
 });
 
@@ -787,10 +857,11 @@ app.post('/api/stan/claim/confirm', async (c) => {
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid Stan claim confirm payload' }, 400);
     }
+    requireAuthenticatedWallet(c.req.header('authorization'), parsed.data.userAddress);
     const confirmed = await confirmStanClaim({ warden, ...parsed.data });
     return c.json({ ok: true, ...confirmed });
   } catch (err) {
-    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    return jsonError(c, err);
   }
 });
 
@@ -809,7 +880,7 @@ app.post('/api/stan/exit/prepare', async (c) => {
     const prepared = await prepareStanExitTx({ warden, ...parsed.data });
     return c.json(prepared);
   } catch (err) {
-    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    return jsonError(c, err);
   }
 });
 
@@ -826,10 +897,11 @@ app.post('/api/stan/exit/confirm', async (c) => {
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid Stan exit confirm payload' }, 400);
     }
+    requireAuthenticatedWallet(c.req.header('authorization'), parsed.data.userAddress);
     const confirmed = await confirmStanExit({ warden, ...parsed.data });
     return c.json({ ok: true, ...confirmed });
   } catch (err) {
-    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    return jsonError(c, err);
   }
 });
 

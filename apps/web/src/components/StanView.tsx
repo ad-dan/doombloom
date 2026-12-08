@@ -2,7 +2,6 @@
 
 import type {
   PrepareStanClaimResponse,
-  PrepareStanDepositResponse,
   PrepareStanExitResponse,
   StanFeeEventRecord,
   StanPositionRecord,
@@ -11,7 +10,6 @@ import type {
   StanTopicSummary,
 } from '@doomorbloom/shared';
 import { PROTOCOL_MAX_STAN_USD, PROTOCOL_MIN_STAN_USD } from '@doomorbloom/shared';
-import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -38,7 +36,6 @@ import {
   solanaExplorerTxUrl,
   truncateAddress,
 } from '@/lib/format';
-import { executePreparedVersionedTxs } from '@/lib/solana';
 
 type StanTab = 'leaderboard' | 'fees' | 'rotations';
 
@@ -69,15 +66,12 @@ export function StanView() {
   const tabPrefix = useId();
   const topicInputRef = useRef<HTMLInputElement | null>(null);
 
-  const { connection } = useConnection();
-  const { publicKey } = useWallet();
-
   const {
     adminMode,
     walletAddress,
-    sendDevnetTransaction,
+    authorizedFetch,
     setWalletDialogOpen,
-    usdcBalance,
+    depositBalance,
     refreshBalances,
     refreshSnapshot,
     topics,
@@ -121,10 +115,10 @@ export function StanView() {
 
   const insufficientBalance =
     walletAddress !== null &&
-    usdcBalance !== null &&
+    depositBalance !== null &&
     Number.isFinite(parsedAmount) &&
     parsedAmount > 0 &&
-    usdcBalance < parsedAmount + (preview?.seedFeeUsdc ?? 0);
+    depositBalance < parsedAmount + (preview?.seedFeeUsdc ?? 0);
 
   const fetchOverview = useCallback(async () => {
     try {
@@ -207,15 +201,15 @@ export function StanView() {
       document.getElementById(stakeInputId)?.focus();
       return;
     }
-    if (!publicKey || !walletAddress) {
+    if (!walletAddress) {
       setWalletDialogOpen(true);
       return;
     }
 
     setIsStaning(true);
     try {
-      setActionStatus('Preparing deposit…');
-      const prepRes = await fetch('/api/backend/api/stan/deposit/prepare', {
+      setActionStatus('Backing topic from Doblo balance…');
+      const res = await authorizedFetch('/api/backend/api/stan/deposit', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -224,50 +218,21 @@ export function StanView() {
           amountUsd: parsedAmount,
         }),
       });
-      const prepared = (await prepRes.json().catch(() => ({}))) as PrepareStanDepositResponse & {
-        error?: string;
-      };
-      if (!prepRes.ok) {
-        throw new Error(prepared.error || `Prepare failed (${prepRes.status})`);
-      }
-
-      setActionStatus('Confirm in wallet…');
-      const { primarySignature } = await executePreparedVersionedTxs({
-        connection,
-        serializedTxs:
-          prepared.serializedTxs.length > 0 ? prepared.serializedTxs : [prepared.serializedTx],
-        sendTransaction: (tx, conn) => sendDevnetTransaction(tx, conn),
-        simulationOk: prepared.simulationOk,
-        simulationWarning: prepared.simulationWarning,
-      });
-
-      setActionStatus('Adding liquidity…');
-      const confRes = await fetch('/api/backend/api/stan/deposit/confirm', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          signature: primarySignature,
-          userAddress: walletAddress,
-          topic: prepared.topic,
-          amountUsd: prepared.amountUsd,
-          pools: prepared.pools,
-        }),
-      });
-      const confirmed = (await confRes.json().catch(() => ({}))) as {
+      const json = (await res.json().catch(() => ({}))) as {
         error?: string;
         vaultTxSigs?: string[];
       };
-      if (!confRes.ok) {
-        throw new Error(confirmed.error || `Confirm failed (${confRes.status})`);
+      if (!res.ok) {
+        throw new Error(json.error || `Stan deposit failed (${res.status})`);
       }
 
-      setLastTxSig(confirmed.vaultTxSigs?.[0] ?? primarySignature);
-      setActionStatus(`Liquidity added for ${prepared.topic}.`);
+      setLastTxSig(json.vaultTxSigs?.[0] ?? null);
+      setActionStatus(`Liquidity added for ${topicTrimmed}.`);
       await Promise.all([
         fetchOverview(),
         refreshSnapshot(),
         refreshBalances(),
-        runPreview(prepared.topic, parsedAmount),
+        runPreview(topicTrimmed, parsedAmount),
       ]);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Deposit failed.');
@@ -307,8 +272,8 @@ export function StanView() {
         return;
       }
 
-      setActionStatus(`Sending ${formatUsd(prepared.claimableFeeUsdc)}…`);
-      const confRes = await fetch('/api/backend/api/stan/claim/confirm', {
+      setActionStatus(`Crediting ${formatUsd(prepared.claimableFeeUsdc)}…`);
+      const confRes = await authorizedFetch('/api/backend/api/stan/claim/confirm', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -327,7 +292,9 @@ export function StanView() {
       }
 
       setLastTxSig(confirmed.feeTxSig ?? null);
-      setActionStatus(`Claimed ${formatUsd(confirmed.claimedFeeUsdc ?? 0)}.`);
+      setActionStatus(
+        `Credited ${formatUsd(confirmed.claimedFeeUsdc ?? 0)} fees to your Doblo balance.`,
+      );
       await Promise.all([fetchOverview(), refreshSnapshot(), refreshBalances()]);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Claim failed.');
@@ -362,8 +329,8 @@ export function StanView() {
         throw new Error(prepared.error || `Exit prepare failed (${prepRes.status})`);
       }
 
-      setActionStatus(`Withdrawing ~${formatUsd(prepared.estimatedUsdcOut)}…`);
-      const confRes = await fetch('/api/backend/api/stan/exit/confirm', {
+      setActionStatus(`Exiting ~${formatUsd(prepared.estimatedUsdcOut)}…`);
+      const confRes = await authorizedFetch('/api/backend/api/stan/exit/confirm', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -388,7 +355,7 @@ export function StanView() {
           (confirmed.paidFeeUsdc ?? 0) > 0
             ? ` + ${formatUsd(confirmed.paidFeeUsdc ?? 0)} fees`
             : ''
-        }.`,
+        } · credited to Doblo balance.`,
       );
       await Promise.all([fetchOverview(), refreshSnapshot(), refreshBalances()]);
     } catch (err) {
@@ -583,12 +550,25 @@ export function StanView() {
               onBlur={() => setStakeTouched(true)}
               minUsd={PROTOCOL_MIN_STAN_USD}
               maxUsd={PROTOCOL_MAX_STAN_USD}
-              balance={usdcBalance}
+              balance={depositBalance}
               walletConnected={Boolean(walletAddress)}
               invalid={stakeInvalid}
               accentColor="var(--pink)"
               insufficientBalance={insufficientBalance}
             />
+
+            {walletAddress && insufficientBalance && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--solar-soft)] px-3 py-2 text-xs font-bold">
+                <span>Top up your Doblo balance to back this topic.</span>
+                <button
+                  type="button"
+                  onClick={() => setWalletDialogOpen(true)}
+                  className="nb-pill-chip bg-[var(--surface)] px-3 text-[11px] font-extrabold hover:bg-[var(--bloom)]"
+                >
+                  Deposit / Top Up
+                </button>
+              </div>
+            )}
 
             {previewError && (
               <div className="rounded-xl border-2 border-[#141414] bg-[var(--doom-soft)] px-3 py-2 text-xs font-bold text-[#7f1d1d]">

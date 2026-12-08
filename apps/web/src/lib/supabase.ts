@@ -4,6 +4,8 @@ import type {
   PositionRecord,
   ResolverReputationRecord,
   SolMarketRecord,
+  SolWalletAccountRecord,
+  SolWalletTransactionRecord,
   StanPositionRecord,
   ThesisRecord,
 } from '@doomorbloom/shared';
@@ -121,6 +123,8 @@ export function subscribeToDashboardRealtime(callbacks: {
   onMarketChange: (record: SolMarketRecord) => void;
   onResolverChange?: (record: ResolverReputationRecord) => void;
   onStanPositionChange?: (record: StanPositionRecord) => void;
+  onWalletAccountChange?: (record: SolWalletAccountRecord) => void;
+  onWalletTransactionChange?: (record: SolWalletTransactionRecord) => void;
   onAgentLogInsert: (record: AgentLogRecord) => void;
   onStatus?: (status: string) => void;
 }): () => void {
@@ -180,6 +184,24 @@ export function subscribeToDashboardRealtime(callbacks: {
       (payload) => {
         if (payload.new && typeof payload.new === 'object') {
           callbacks.onAgentLogInsert(payload.new as AgentLogRecord);
+        }
+      },
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'sol_wallet_accounts' },
+      (payload) => {
+        if (payload.new && typeof payload.new === 'object') {
+          callbacks.onWalletAccountChange?.(payload.new as SolWalletAccountRecord);
+        }
+      },
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'sol_wallet_transactions' },
+      (payload) => {
+        if (payload.new && typeof payload.new === 'object') {
+          callbacks.onWalletTransactionChange?.(payload.new as SolWalletTransactionRecord);
         }
       },
     )

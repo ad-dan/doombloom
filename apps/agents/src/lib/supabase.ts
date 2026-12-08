@@ -9,6 +9,10 @@ import type {
   PositionStatus,
   ResolverReputationRecord,
   SolMarketRecord,
+  SolWalletAccountRecord,
+  SolWalletTransactionRecord,
+  SolWalletTxStatus,
+  SolWalletTxType,
   StanFeeEventRecord,
   StanManagementMode,
   StanPositionRecord,
@@ -19,7 +23,9 @@ import type {
   ThesisStance,
   ThesisStatus,
   TradeAction,
+  WalletAccountSummary,
 } from '@doomorbloom/shared';
+import { HttpError } from './auth.js';
 
 let cachedClient: SupabaseClient | null = null;
 
@@ -73,6 +79,7 @@ export interface UpsertThesisInput {
   legs_blueprint?: ThesisLegBlueprint[] | null;
   amount_usd?: number | null;
   stake_usdc_raw?: string | null;
+  funding_source?: string | null;
   trade_tx_sig?: string | null;
   status?: ThesisStatus;
 }
@@ -93,7 +100,7 @@ export async function upsertThesis(input: UpsertThesisInput): Promise<ThesisReco
     legs_blueprint: input.legs_blueprint ?? null,
     amount_usd: input.amount_usd ?? null,
     stake_usdc_raw: input.stake_usdc_raw ?? null,
-    funding_source: 'phantom_direct',
+    funding_source: input.funding_source ?? 'deposit_balance',
     trade_tx_sig: input.trade_tx_sig ?? null,
     status: input.status ?? 'open',
   };
@@ -857,4 +864,197 @@ export async function getRecentStanFeeEvents(limit = 40): Promise<StanFeeEventRe
     throw new Error(`Supabase getRecentStanFeeEvents error: ${error.message}`);
   }
   return (data ?? []) as StanFeeEventRecord[];
+}
+
+export function formatWalletAccountSummary(row: SolWalletAccountRecord): WalletAccountSummary {
+  const availRaw = String(row.available_usdc_raw ?? '0');
+  const lockedRaw = String(row.locked_usdc_raw ?? '0');
+  return {
+    userAddress: row.user_address,
+    availableUsdc: Number((Number(availRaw) / 1_000_000).toFixed(6)),
+    lockedUsdc: Number((Number(lockedRaw) / 1_000_000).toFixed(6)),
+    availableUsdcRaw: availRaw,
+    lockedUsdcRaw: lockedRaw,
+  };
+}
+
+function mapWalletRpcError(message: string): Error {
+  if (/INSUFFICIENT_BALANCE:/i.test(message)) {
+    const clean = message.replace(/^.*INSUFFICIENT_BALANCE:\s*/i, '').trim();
+    return new HttpError(400, clean || 'Insufficient Doblo deposit balance.');
+  }
+  if (/BELOW_PROTOCOL_MIN:|INVALID_BET_AMOUNT:|BELOW_USER_MIN:|ABOVE_USER_MAX:/i.test(message)) {
+    const clean = message.replace(/^.*(?:BELOW_PROTOCOL_MIN|INVALID_BET_AMOUNT|BELOW_USER_MIN|ABOVE_USER_MAX):\s*/i, '').trim();
+    return new HttpError(400, clean);
+  }
+  return new Error(`Supabase wallet RPC error: ${message}`);
+}
+
+export async function ensureSolWalletAccount(
+  userAddress: string,
+): Promise<SolWalletAccountRecord> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb.rpc('sol_ensure_wallet_account', {
+    p_user: cleanId(userAddress),
+  });
+  if (error) throw mapWalletRpcError(error.message);
+  return data as SolWalletAccountRecord;
+}
+
+export async function lockSolWalletBalance(
+  userAddress: string,
+  amountRaw: number,
+  protocolMinUsd = 0.5,
+): Promise<SolWalletAccountRecord> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb.rpc('sol_lock_wallet_balance_for_bet', {
+    p_user: cleanId(userAddress),
+    p_amount_raw: Math.round(amountRaw),
+    p_protocol_min_usd: protocolMinUsd,
+  });
+  if (error) throw mapWalletRpcError(error.message);
+  return data as SolWalletAccountRecord;
+}
+
+export async function finalizeSolWalletDebit(
+  userAddress: string,
+  amountRaw: number,
+): Promise<SolWalletAccountRecord> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb.rpc('sol_finalize_bet_debit', {
+    p_user: cleanId(userAddress),
+    p_amount_raw: Math.round(amountRaw),
+  });
+  if (error) throw mapWalletRpcError(error.message);
+  return data as SolWalletAccountRecord;
+}
+
+export async function refundSolWalletLocked(
+  userAddress: string,
+  amountRaw: number,
+): Promise<SolWalletAccountRecord> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb.rpc('sol_refund_locked_bet', {
+    p_user: cleanId(userAddress),
+    p_amount_raw: Math.round(amountRaw),
+  });
+  if (error) throw mapWalletRpcError(error.message);
+  return data as SolWalletAccountRecord;
+}
+
+export async function creditSolWalletBalance(
+  userAddress: string,
+  amountRaw: number,
+): Promise<SolWalletAccountRecord> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb.rpc('sol_credit_wallet_balance', {
+    p_user: cleanId(userAddress),
+    p_amount_raw: Math.round(amountRaw),
+  });
+  if (error) throw mapWalletRpcError(error.message);
+  return data as SolWalletAccountRecord;
+}
+
+export async function getSolWalletTransactionByHashAndType(
+  txHash: string,
+  type: SolWalletTxType,
+): Promise<SolWalletTransactionRecord | null> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('sol_wallet_transactions')
+    .select('*')
+    .eq('tx_hash', cleanId(txHash))
+    .eq('type', type)
+    .maybeSingle();
+  if (error) {
+    throw new Error(`Supabase getSolWalletTransactionByHashAndType error: ${error.message}`);
+  }
+  return (data as SolWalletTransactionRecord | null) ?? null;
+}
+
+export async function getSolWalletTransactions(
+  userAddress: string,
+  limit = 30,
+): Promise<SolWalletTransactionRecord[]> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('sol_wallet_transactions')
+    .select('*')
+    .eq('user_address', cleanId(userAddress))
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) {
+    throw new Error(`Supabase getSolWalletTransactions error: ${error.message}`);
+  }
+  return (data ?? []) as SolWalletTransactionRecord[];
+}
+
+export interface InsertSolWalletTxInput {
+  user_address: string;
+  type: SolWalletTxType;
+  token_address?: string | null;
+  token_symbol?: string | null;
+  token_amount_raw?: string | null;
+  usdc_amount_raw: number;
+  usd_amount: number;
+  onchain_deposit_id?: string | null;
+  tx_hash?: string | null;
+  swap_tx_hash?: string | null;
+  credit_tx_hash?: string | null;
+  reference_id?: string | null;
+  status: SolWalletTxStatus;
+  metadata?: Record<string, unknown>;
+}
+
+export async function insertSolWalletTransaction(
+  input: InsertSolWalletTxInput,
+): Promise<{ row: SolWalletTransactionRecord | null; duplicate: boolean }> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('sol_wallet_transactions')
+    .insert({
+      user_address: cleanId(input.user_address),
+      type: input.type,
+      token_address: input.token_address ?? null,
+      token_symbol: input.token_symbol ?? 'USDC',
+      token_amount_raw: input.token_amount_raw ?? String(Math.round(input.usdc_amount_raw)),
+      usdc_amount_raw: Math.round(input.usdc_amount_raw),
+      usd_amount: Number(input.usd_amount.toFixed(6)),
+      onchain_deposit_id: input.onchain_deposit_id ?? null,
+      tx_hash: input.tx_hash ? cleanId(input.tx_hash) : null,
+      swap_tx_hash: input.swap_tx_hash ? cleanId(input.swap_tx_hash) : null,
+      credit_tx_hash: input.credit_tx_hash ? cleanId(input.credit_tx_hash) : null,
+      reference_id: input.reference_id ?? null,
+      status: input.status,
+      metadata: input.metadata ?? {},
+    })
+    .select('*')
+    .single();
+
+  if (error) {
+    if (error.code === '23505') {
+      return { row: null, duplicate: true };
+    }
+    throw new Error(`Supabase insertSolWalletTransaction error: ${error.message}`);
+  }
+  return { row: data as SolWalletTransactionRecord, duplicate: false };
+}
+
+export async function updateSolWalletTransaction(
+  id: string,
+  patch: Partial<{
+    tx_hash: string | null;
+    credit_tx_hash: string | null;
+    status: SolWalletTxStatus;
+    metadata: Record<string, unknown>;
+  }>,
+): Promise<void> {
+  const sb = getSupabaseClient();
+  const { error } = await sb
+    .from('sol_wallet_transactions')
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', id);
+  if (error) {
+    throw new Error(`Supabase updateSolWalletTransaction error: ${error.message}`);
+  }
 }

@@ -22,15 +22,15 @@ export function AdminPositionDetails({
   legs,
 }: AdminPositionDetailsProps) {
   return (
-    <details className="mt-1 border-t-2 border-dashed border-[#141414]/30 pt-3">
-      <summary className="nb-admin-summary flex cursor-pointer items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[var(--ink-muted)] hover:text-[var(--ink)]">
+    <details className="mt-1 border-t border-dashed border-[#141414]/20 pt-3">
+      <summary className="nb-admin-summary flex cursor-pointer items-center gap-1.5 text-xs font-bold text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]">
         <ChevronRight className="nb-admin-chevron h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>Admin: Underlying Legs ({legs.length})</span>
+        <span>Admin: Underlying legs ({legs.length})</span>
       </summary>
 
-      <div className="mt-3 space-y-3 text-xs">
+      <div className="nb-terminal mt-3 space-y-3 p-3.5 text-xs">
         <div className="flex flex-wrap items-center gap-1.5 font-mono">
-          <span className="rounded-full border border-[#141414] bg-[var(--surface-muted)] px-2 py-0.5 font-bold">
+          <span className="nb-terminal-pill bg-[var(--term-surface)] text-[var(--term-ink)]">
             User {truncateAddress(thesis.user_address, 5, 4)}
           </span>
           {thesis.trade_tx_sig && (
@@ -38,7 +38,7 @@ export function AdminPositionDetails({
               href={solanaExplorerTxUrl(thesis.trade_tx_sig)}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-0.5 rounded-full border border-[#141414] bg-[var(--bloom-soft)] px-2 py-0.5 font-bold underline"
+              className="nb-terminal-pill bg-[var(--term-surface)] text-[var(--sky)] transition-colors hover:border-[var(--sky)] hover:text-[var(--term-ink)]"
             >
               Swap Tx
               <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
@@ -47,7 +47,7 @@ export function AdminPositionDetails({
         </div>
 
         {legs.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-[#141414] bg-[var(--surface-muted)] p-2.5 font-medium text-[var(--ink-muted)]">
+          <p className="rounded-xl border border-dashed border-[var(--term-border-strong)] bg-[var(--term-surface)] p-2.5 font-medium text-[var(--term-ink-muted)]">
             No underlying market legs recorded for this conviction.
           </p>
         ) : (
@@ -64,7 +64,7 @@ export function AdminPositionDetails({
               return (
                 <li
                   key={pos.id}
-                  className="space-y-2 rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/60 p-3"
+                  className="nb-terminal-row space-y-2 p-3"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <a
@@ -75,13 +75,13 @@ export function AdminPositionDetails({
                       }
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex flex-1 items-start gap-1 font-bold underline decoration-2"
+                      className="inline-flex flex-1 items-start gap-1 font-bold text-[var(--term-ink)] underline decoration-[var(--term-border-strong)] transition-colors hover:text-[var(--solar)]"
                     >
                       <span>{pos.question}</span>
                       <ArrowUpRight className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                     </a>
                     <span
-                      className={`nb-badge font-mono ${
+                      className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 font-mono text-[10px] font-extrabold text-[var(--ink)] ${
                         pos.side === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
                       }`}
                     >
@@ -89,14 +89,19 @@ export function AdminPositionDetails({
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
-                    <span>
-                      {formatCents(Number(pos.entry_price))} → {formatCents(Number(pos.current_price))} ·{' '}
-                      {formatUsd(collateral)} ({shares.toFixed(2)} sh)
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                    <span className="text-[var(--term-ink-muted)]">
+                      {formatCents(Number(pos.entry_price))} →{' '}
+                      <strong className="text-[var(--term-ink)]">
+                        {formatCents(Number(pos.current_price))}
+                      </strong>{' '}
+                      · {formatUsd(collateral)} ({shares.toFixed(2)} sh)
                     </span>
                     <span
-                      className={`rounded-full border border-[#141414] px-2 py-0.5 font-bold ${
-                        pnl >= 0 ? 'bg-[var(--bloom-soft)]' : 'bg-[var(--doom-soft)]'
+                      className={`nb-terminal-pill bg-[var(--term-bg)] ${
+                        pnl >= 0
+                          ? 'border-[var(--bloom)]/40 text-[var(--bloom)]'
+                          : 'border-[#f87171]/40 text-[#fca5a5]'
                       }`}
                     >
                       {formatSignedUsd(pnl)} · {pos.status}
@@ -104,13 +109,13 @@ export function AdminPositionDetails({
                   </div>
 
                   {pos.settlement_tx_hash && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[var(--ink-muted)]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[var(--term-ink-muted)]">
                       <span>Payout: {formatUsd(Number(pos.payout_usdc || 0))}</span>
                       <a
                         href={solanaExplorerTxUrl(pos.settlement_tx_hash)}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-0.5 font-bold text-[var(--ink)] underline"
+                        className="inline-flex items-center gap-0.5 font-bold text-[var(--sky)] hover:underline"
                       >
                         {truncateAddress(pos.settlement_tx_hash)}
                         <ArrowUpRight className="h-3 w-3" aria-hidden="true" />

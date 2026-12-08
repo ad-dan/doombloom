@@ -117,20 +117,20 @@ export function ActiveTradeTracker({
 
   const statusBadge = (() => {
     if (activeThesis.status === 'open') {
-      return { label: 'Draft', className: 'bg-[var(--sky)]' };
+      return { label: 'Draft', className: 'bg-[var(--sky)] text-[var(--ink)]' };
     }
     switch (summary.lifecycle) {
       case 'closed':
-        return { label: 'Closed', className: 'bg-[var(--surface-muted)]' };
+        return { label: 'Closed', className: 'bg-[var(--term-surface)] text-[var(--term-ink-muted)] border border-[var(--term-border-strong)]' };
       case 'settled':
-        return { label: 'Settled', className: 'bg-[var(--bloom)]' };
+        return { label: 'Settled', className: 'bg-[var(--bloom)] text-[var(--ink)]' };
       case 'failed':
-        return { label: 'Failed', className: 'bg-[var(--doom)]' };
+        return { label: 'Failed', className: 'bg-[var(--doom)] text-[var(--ink)]' };
       case 'live':
       case 'partial':
-        return { label: 'Live', className: 'bg-[var(--bloom)]' };
+        return { label: 'Live', className: 'bg-[var(--bloom)] text-[var(--ink)]' };
       default:
-        return { label: 'Processing', className: 'bg-[var(--solar)]' };
+        return { label: 'Processing', className: 'bg-[var(--solar)] text-[var(--ink)]' };
     }
   })();
 
@@ -139,58 +139,60 @@ export function ActiveTradeTracker({
   return (
     <details
       open={isOpening}
-      className="nb-details nb-card-sm bg-[var(--surface)] px-4 py-2.5"
+      className="nb-details nb-terminal px-4 py-3"
     >
-      <summary className="flex cursor-pointer items-center justify-between gap-2 text-xs font-bold">
+      <summary className="flex cursor-pointer items-center justify-between gap-2 text-xs font-bold text-[var(--term-ink)]">
         <span className="flex min-w-0 items-center gap-2">
-          <ChevronRight className="nb-details-chevron h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <ChevronRight className="nb-details-chevron h-3.5 w-3.5 shrink-0 text-[var(--term-ink-muted)]" aria-hidden="true" />
           <span
-            className={`inline-flex items-center gap-1 rounded-full border border-[#141414] px-2 py-0.5 text-[10px] font-extrabold uppercase ${statusBadge.className}`}
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${statusBadge.className}`}
           >
             {isOpening && <Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />}
             {statusBadge.label}
           </span>
-          <span className="truncate font-extrabold">{activeThesis.topic}</span>
-          <span className="hidden text-[var(--ink-muted)] sm:inline">
+          <span className="truncate font-extrabold text-[var(--term-ink)]">{activeThesis.topic}</span>
+          <span className="hidden font-mono text-[11px] font-medium text-[var(--term-ink-muted)] tabular-nums sm:inline">
             {summary.investedUsd > 0 ? `${formatUsd(summary.investedUsd)} · ` : ''}
             {formatTimeAgo(activeThesis.created_at)}
           </span>
         </span>
-        <span className="shrink-0 text-[11px] font-semibold text-[var(--ink-muted)]">
-          Activity
+        <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--term-ink-muted)]">
+          Pipeline
         </span>
       </summary>
 
-      <div className="mt-3 space-y-2.5 border-t border-[#141414]/15 pt-3">
+      <div className="mt-3 space-y-2.5 border-t border-[var(--term-border)] pt-3">
         <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {relayStages.map((stage) => (
             <li
               key={stage.role}
-              className={`flex items-center gap-2 rounded-xl border border-[#141414] px-2.5 py-2 text-xs ${
+              className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-xs ${
                 stage.failed
-                  ? 'bg-[var(--doom-soft)]'
+                  ? 'border-[#f87171]/60 bg-[#2a1717] text-[var(--term-ink)]'
                   : stage.done
-                    ? 'bg-[var(--bloom-soft)]/70'
+                    ? 'border-[var(--bloom)]/40 bg-[var(--term-surface)] text-[var(--term-ink)]'
                     : stage.active
-                      ? 'bg-[var(--solar-soft)]'
-                      : 'bg-[var(--surface-muted)]/45 opacity-75'
+                      ? 'border-[var(--solar)]/60 bg-[var(--term-surface)] text-[var(--term-ink)]'
+                      : 'border-[var(--term-border)] bg-[var(--term-surface)]/50 text-[var(--term-ink-muted)] opacity-75'
               }`}
             >
-              <AgentAvatar role={stage.role} className="h-6 w-6 shrink-0" />
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] p-0.5">
+                <AgentAvatar role={stage.role} className="h-5 w-5" />
+              </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1 font-extrabold">
                   <span className="truncate text-[11px]">{stage.name}</span>
                   {stage.failed ? (
-                    <AlertTriangle className="h-3 w-3 shrink-0 text-[#991b1b]" aria-hidden="true" />
+                    <AlertTriangle className="h-3 w-3 shrink-0 text-[#fca5a5]" aria-hidden="true" />
                   ) : stage.done ? (
-                    <CheckCircle2 className="h-3 w-3 shrink-0 text-[#15803d]" aria-hidden="true" />
+                    <CheckCircle2 className="h-3 w-3 shrink-0 text-[var(--bloom)]" aria-hidden="true" />
                   ) : stage.active ? (
-                    <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
+                    <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[var(--solar)]" aria-hidden="true" />
                   ) : (
-                    <Clock className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" aria-hidden="true" />
+                    <Clock className="h-3 w-3 shrink-0 text-[var(--term-ink-muted)]" aria-hidden="true" />
                   )}
                 </div>
-                <div className="truncate text-[10px] font-semibold text-[var(--ink-muted)]">
+                <div className="truncate text-[10px] font-semibold text-[var(--term-ink-muted)]">
                   {stage.label}
                 </div>
                 {stage.txHash && (
@@ -198,7 +200,7 @@ export function ActiveTradeTracker({
                     href={solanaExplorerTxUrl(stage.txHash)}
                     target="_blank"
                     rel="noreferrer"
-                    className="mt-0.5 inline-flex items-center gap-0.5 font-mono text-[10px] font-bold underline"
+                    className="mt-0.5 inline-flex items-center gap-0.5 font-mono text-[10px] font-bold text-[var(--sky)] hover:underline"
                   >
                     {truncateAddress(stage.txHash, 4, 4)}
                     <ArrowUpRight className="h-2.5 w-2.5" aria-hidden="true" />
@@ -213,14 +215,14 @@ export function ActiveTradeTracker({
           {adminMode && (
             <Link
               href="/agents"
-              className="inline-flex items-center gap-1 text-[var(--ink-muted)] underline hover:text-[var(--ink)]"
+              className="inline-flex items-center gap-1 text-[var(--term-ink-muted)] underline transition-colors hover:text-[var(--term-ink)]"
             >
               View logs
             </Link>
           )}
           <Link
             href="/positions"
-            className="inline-flex items-center gap-1 text-[var(--ink)] underline hover:text-[#1d4ed8]"
+            className="inline-flex items-center gap-1 text-[var(--solar)] transition-colors hover:underline"
           >
             Portfolio
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

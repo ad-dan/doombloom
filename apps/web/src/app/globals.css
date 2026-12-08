@@ -31,6 +31,18 @@
   --shadow-lg: 5px 5px 0 #141414;
   --shadow-md: 3px 3px 0 #141414;
   --shadow-sm: 2px 2px 0 #141414;
+
+  /* Refined Hairline & Dark Precision Terminal Tokens */
+  --border-subtle: rgba(20, 20, 20, 0.14);
+  --border-medium: rgba(20, 20, 20, 0.24);
+  --term-bg: #141414;
+  --term-surface: #1d1c1a;
+  --term-surface-hover: #262421;
+  --term-border: rgba(250, 242, 228, 0.14);
+  --term-border-strong: rgba(250, 242, 228, 0.28);
+  --term-ink: #faf2e4;
+  --term-ink-muted: #b5aea3;
+  --term-focus-ring: #93c5fd;
 }
 
 @layer base {
@@ -153,6 +165,13 @@
 @layer components {
   .nb-card {
     background-color: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 24px;
+    box-shadow: 4px 4px 0 #141414;
+  }
+
+  .nb-card-hero {
+    background-color: var(--surface);
     border: 2.5px solid var(--border);
     border-radius: 24px;
     box-shadow: var(--shadow-lg);
@@ -166,9 +185,105 @@
   }
 
   .nb-card-inset {
-    background-color: color-mix(in srgb, var(--surface-muted) 60%, var(--surface));
-    border: 2px solid var(--border);
+    background-color: color-mix(in oklab, var(--surface-muted) 60%, var(--surface));
+    border: 1px solid var(--border-medium);
     border-radius: 18px;
+  }
+
+  .nb-ledger {
+    background-color: color-mix(in oklab, var(--surface-muted) 42%, var(--surface));
+    border: 1px solid var(--border-subtle);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+
+  .nb-ledger-row {
+    border-block-start: 1px solid var(--border-subtle);
+    transition: background-color 120ms ease;
+  }
+
+  .nb-ledger-row:first-child {
+    border-block-start: 0;
+  }
+
+  .nb-ledger-row:hover {
+    background-color: color-mix(in oklab, var(--surface-muted) 65%, var(--surface));
+  }
+
+  .nb-metric-strip {
+    background-color: color-mix(in oklab, var(--surface-muted) 48%, var(--surface));
+    border: 1px solid var(--border-subtle);
+    border-radius: 14px;
+  }
+
+  .nb-terminal {
+    color-scheme: only dark;
+    background-color: var(--term-bg);
+    color: var(--term-ink);
+    accent-color: var(--bloom);
+    border: 2px solid var(--border);
+    border-radius: 20px;
+    box-shadow: 4px 4px 0 rgba(20, 20, 20, 0.22);
+  }
+
+  .nb-terminal :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 3px solid var(--term-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .nb-terminal-row {
+    background-color: var(--term-surface);
+    border: 1px solid var(--term-border);
+    border-radius: 14px;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .nb-terminal-row:hover {
+    background-color: var(--term-surface-hover);
+    border-color: var(--term-border-strong);
+  }
+
+  .nb-terminal-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding-block: 0.16rem;
+    padding-inline: 0.55rem;
+    border: 1px solid var(--term-border-strong);
+    border-radius: 9999px;
+    font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  .nb-terminal-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-block-size: 32px;
+    padding-block: 0.3rem;
+    padding-inline: 0.75rem;
+    border: 1px solid var(--term-border-strong);
+    border-radius: 9999px;
+    background-color: var(--term-surface);
+    color: var(--term-ink);
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+
+  .nb-terminal-btn:hover:not(:disabled) {
+    background-color: var(--term-surface-hover);
+    border-color: rgba(250, 242, 228, 0.45);
+  }
+
+  .nb-terminal-btn[aria-pressed="true"] {
+    background-color: var(--solar);
+    border-color: var(--solar);
+    color: var(--ink);
   }
 
   .nb-sticker-word {
@@ -927,8 +1042,16 @@ dialog::backdrop {
 
 @media (forced-colors: active) {
   .nb-card,
+  .nb-card-hero,
   .nb-card-sm,
   .nb-card-inset,
+  .nb-ledger,
+  .nb-ledger-row,
+  .nb-metric-strip,
+  .nb-terminal,
+  .nb-terminal-row,
+  .nb-terminal-pill,
+  .nb-terminal-btn,
   .nb-btn,
   .nb-icon-btn,
   .nb-input,

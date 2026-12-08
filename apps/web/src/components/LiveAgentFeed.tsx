@@ -49,6 +49,8 @@ const EVENT_LABELS: Record<AgentEventType, string> = {
   stan_fee: 'Fee earned',
   stan_rotate: 'Rebalanced',
   faucet_mint: 'Faucet',
+  wallet_deposit: 'Deposit',
+  wallet_withdraw: 'Withdraw',
   settlement: 'Settled',
   thesis_seed: 'Daily thesis',
 };
@@ -69,6 +71,8 @@ function EventIcon({ type }: { type: AgentEventType }) {
     case 'stan_fee':
     case 'stan_rotate':
     case 'faucet_mint':
+    case 'wallet_deposit':
+    case 'wallet_withdraw':
       return <Coins className="h-3.5 w-3.5" aria-hidden="true" />;
     case 'llm_mapping':
     case 'thesis_seed':
@@ -110,15 +114,17 @@ export function LiveAgentFeed({
   }, [activeThesis, logs]);
 
   return (
-    <section aria-labelledby="feed-heading" className="nb-card flex flex-col p-5 sm:p-6">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#141414]/15 pb-3">
+    <section aria-labelledby="feed-heading" className="nb-terminal flex flex-col p-5 sm:p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--term-border)] pb-3.5">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h2 id="feed-heading" className="text-xl font-extrabold tracking-tight">
+          <h2 id="feed-heading" className="text-xl font-extrabold tracking-tight text-[var(--term-ink)]">
             Execution Log
           </h2>
           <span
-            className={`nb-badge ${
-              realtimeStatus === 'SUBSCRIBED' ? 'bg-[var(--bloom)]' : 'bg-[var(--surface-muted)]'
+            className={`nb-terminal-pill ${
+              realtimeStatus === 'SUBSCRIBED'
+                ? 'border-[var(--bloom)]/45 bg-[var(--term-surface)] text-[var(--bloom)]'
+                : 'bg-[var(--term-surface)] text-[var(--term-ink-muted)]'
             }`}
           >
             <Radio className="h-3 w-3" aria-hidden="true" />
@@ -131,11 +137,7 @@ export function LiveAgentFeed({
             type="button"
             onClick={() => setScope('thesis')}
             aria-pressed={scope === 'thesis'}
-            className={`nb-pill-chip ${
-              scope === 'thesis'
-                ? 'bg-[var(--solar)]'
-                : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
-            }`}
+            className="nb-terminal-btn"
           >
             Selected
           </button>
@@ -143,11 +145,7 @@ export function LiveAgentFeed({
             type="button"
             onClick={() => setScope('all')}
             aria-pressed={scope === 'all'}
-            className={`nb-pill-chip ${
-              scope === 'all'
-                ? 'bg-[var(--solar)]'
-                : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
-            }`}
+            className="nb-terminal-btn"
           >
             All
           </button>
@@ -155,21 +153,21 @@ export function LiveAgentFeed({
       </div>
 
       {scope === 'thesis' && activeThesis && (
-        <div className="nb-card-inset mb-4 p-3.5">
+        <div className="mb-4 rounded-2xl border border-[var(--term-border)] bg-[var(--term-surface)]/80 p-3.5">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
             <span className="flex items-center gap-1.5">
-              <span className="rounded-full border border-[#141414] bg-[var(--surface)] px-2.5 py-0.5 font-extrabold">
+              <span className="rounded-full border border-[var(--term-border-strong)] bg-[var(--term-bg)] px-2.5 py-0.5 font-extrabold text-[var(--term-ink)]">
                 {activeThesis.topic}
               </span>
               <span
-                className={`rounded-full border border-[#141414] px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase text-[var(--ink)] ${
                   activeThesis.stance === 'doom' ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
                 }`}
               >
                 {activeThesis.stance}
               </span>
             </span>
-            <span className="nb-badge bg-[var(--surface)] font-mono uppercase">
+            <span className="nb-terminal-pill bg-[var(--term-bg)] uppercase text-[var(--term-ink-muted)]">
               {activeThesis.status}
             </span>
           </div>
@@ -177,38 +175,40 @@ export function LiveAgentFeed({
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
             {(
               [
-                { role: 'scout', name: '1. Bloomer', sub: 'Match', done: stageFlags.scoutDone, color: 'bg-[var(--bloom-soft)]' },
-                { role: 'critic', name: '2. Doomer', sub: 'Review', done: stageFlags.criticDone, color: 'bg-[var(--solar-soft)]' },
-                { role: 'trader', name: '3. Zoomer', sub: 'Trade', done: stageFlags.traderDone, color: 'bg-[var(--sky-soft)]' },
-                { role: 'warden', name: '4. Boomer', sub: 'Settle', done: stageFlags.wardenDone, color: 'bg-[var(--lilac-soft)]' },
+                { role: 'scout', name: '1. Bloomer', sub: 'Match', done: stageFlags.scoutDone },
+                { role: 'critic', name: '2. Doomer', sub: 'Review', done: stageFlags.criticDone },
+                { role: 'trader', name: '3. Zoomer', sub: 'Trade', done: stageFlags.traderDone },
+                { role: 'warden', name: '4. Boomer', sub: 'Settle', done: stageFlags.wardenDone },
               ] as const
             ).map((step, idx) => (
               <div key={step.role} className="flex items-center gap-1.5">
                 <div
-                  className={`flex flex-1 items-center gap-2 rounded-2xl border-2 border-[#141414] px-2.5 py-2 text-xs ${
+                  className={`flex flex-1 items-center gap-2 rounded-xl border px-2.5 py-2 text-xs ${
                     step.done
-                      ? `${step.color} shadow-[2px_2px_0_#141414]`
-                      : 'bg-[var(--surface)] opacity-70'
+                      ? 'border-[var(--bloom)]/45 bg-[var(--term-bg)] text-[var(--term-ink)]'
+                      : 'border-[var(--term-border)] bg-[var(--term-bg)]/50 text-[var(--term-ink-muted)] opacity-65'
                   }`}
                 >
-                  <AgentAvatar role={step.role} className="h-7 w-7 shrink-0" />
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] p-0.5">
+                    <AgentAvatar role={step.role} className="h-6 w-6" />
+                  </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1 font-extrabold">
                       <span className="truncate">{step.name}</span>
                       {step.done ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#15803d]" aria-hidden="true" />
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--bloom)]" aria-hidden="true" />
                       ) : (
-                        <Activity className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" aria-hidden="true" />
+                        <Activity className="h-3.5 w-3.5 shrink-0 text-[var(--term-ink-muted)]" aria-hidden="true" />
                       )}
                     </div>
-                    <div className="truncate text-[11px] font-semibold text-[var(--ink-muted)]">
+                    <div className="truncate text-[11px] font-semibold text-[var(--term-ink-muted)]">
                       {step.sub}
                     </div>
                   </div>
                 </div>
                 {idx < 3 && (
                   <ArrowRight
-                    className="hidden h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)] sm:block"
+                    className="hidden h-3.5 w-3.5 shrink-0 text-[var(--term-ink-muted)] sm:block"
                     aria-hidden="true"
                   />
                 )}
@@ -220,7 +220,7 @@ export function LiveAgentFeed({
 
       <div className="max-h-[540px] space-y-2.5 overflow-y-auto pr-1">
         {filteredLogs.length === 0 ? (
-          <div className="rounded-2xl border-2 border-dashed border-[#141414] bg-[var(--surface-muted)]/60 p-6 text-center text-sm font-semibold text-[var(--ink-muted)]">
+          <div className="rounded-2xl border border-dashed border-[var(--term-border-strong)] bg-[var(--term-surface)] p-6 text-center text-sm font-semibold text-[var(--term-ink-muted)]">
             No activity yet.
           </div>
         ) : (
@@ -238,24 +238,27 @@ export function LiveAgentFeed({
             return (
               <article
                 key={log.id}
-                className="nb-card-sm flex items-start gap-3 bg-[var(--surface)] p-3.5"
+                className="nb-terminal-row flex items-start gap-3 p-3.5"
               >
-                <AgentAvatar
-                  role={log.agent_role}
-                  className="mt-0.5 hidden h-8 w-8 shrink-0 sm:block"
-                />
+                <span className="mt-0.5 hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] p-0.5 sm:flex">
+                  <AgentAvatar role={log.agent_role} className="h-7 w-7" />
+                </span>
 
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={`nb-badge ${roleMeta.bg}`}>{roleMeta.label}</span>
-                      <span className="nb-badge bg-[var(--surface-muted)]">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--ink)] ${roleMeta.bg}`}
+                      >
+                        {roleMeta.label}
+                      </span>
+                      <span className="nb-terminal-pill bg-[var(--term-bg)] text-[var(--term-ink-muted)]">
                         <EventIcon type={log.event_type} />
                         {EVENT_LABELS[log.event_type] ?? log.event_type}
                       </span>
                       {verdict && (
                         <span
-                          className={`nb-badge font-mono ${
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-[var(--ink)] ${
                             verdict === 'APPROVED'
                               ? 'bg-[var(--bloom)]'
                               : verdict === 'ADJUSTED'
@@ -269,21 +272,23 @@ export function LiveAgentFeed({
                     </div>
                     <time
                       dateTime={log.created_at}
-                      className="font-mono text-xs font-medium text-[var(--ink-muted)]"
+                      className="font-mono text-[11px] font-medium text-[var(--term-ink-muted)] tabular-nums"
                     >
                       {formatTimeAgo(log.created_at)}
                     </time>
                   </div>
 
-                  <p className="mt-2 text-sm font-medium leading-snug">{log.message}</p>
+                  <p className="mt-2 text-sm font-medium leading-snug text-[var(--term-ink)]">
+                    {log.message}
+                  </p>
 
                   {rejectedIds.length > 0 && (
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#7f1d1d]">
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#fca5a5]">
                       <span className="font-bold">Skipped:</span>
                       {rejectedIds.map((id) => (
                         <span
                           key={id}
-                          className="rounded-full border border-[#991b1b]/40 bg-[var(--surface)] px-2 py-0.5"
+                          className="rounded-full border border-[#f87171]/40 bg-[var(--term-bg)] px-2 py-0.5"
                         >
                           {truncateAddress(id, 8, 6)}
                         </span>
@@ -297,7 +302,7 @@ export function LiveAgentFeed({
                         href={solanaExplorerTxUrl(log.tx_hash)}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-full border-2 border-[#141414] bg-[var(--surface-muted)] px-2.5 py-0.5 font-mono text-xs font-bold underline decoration-2 hover:bg-[var(--solar)]"
+                        className="nb-terminal-pill bg-[var(--term-bg)] text-[var(--sky)] transition-colors hover:border-[var(--sky)] hover:text-[var(--term-ink)]"
                       >
                         Tx {truncateAddress(log.tx_hash, 8, 6)}
                         <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />

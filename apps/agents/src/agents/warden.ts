@@ -17,6 +17,7 @@ import {
   ThesisStance,
   TradeAction,
   TradeLegQuoteSummary,
+  WalletAccountSummary,
   getPmAmmProgramId,
   getTestUsdcMint,
 } from '@doomorbloom/shared';
@@ -38,10 +39,13 @@ import {
   getAssociatedTokenAddressSync,
 } from '@solana/spl-token';
 import { fetchJupiterPredictMarketQuote, isJupiterPredictConfigured } from '../lib/jupiter-predict.js';
+import { HttpError } from '../lib/auth.js';
 import { fetchKalshiMarketQuote } from '../lib/kalshi.js';
 import {
   DevnetPmAmmMarket,
+  PM_AMM_HEAVY_COMPUTE_UNITS,
   buildMissingFeeAtaInstructions,
+  compileInstructionsToV0Tx,
   createReadOnlyPmAmmClient,
   createWardenPmAmmClient,
   deterministicSlugHex,
@@ -53,6 +57,7 @@ import {
   loadWardenKeypair,
   marketIdToHex,
   marketState,
+  sendSignedV0TxWithLogs,
   toDevnetPmAmmMarket,
 } from '../lib/pm-amm.js';
 import { fetchLiveMarketQuote } from '../lib/polymarket.js';
@@ -64,6 +69,9 @@ import {
 } from '../lib/price-oracle.js';
 import {
   appendAgentLog,
+  creditSolWalletBalance,
+  ensureSolWalletAccount,
+  formatWalletAccountSummary,
   getMarketByHexId,
   getOpenPositions,
   getPositionById,
@@ -72,6 +80,7 @@ import {
   getSupabaseClient,
   getThesisById,
   insertPositions,
+  insertSolWalletTransaction,
   recordStanFeeDistribution,
   tagSolMarketTopic,
   updatePositionPrice,
@@ -1252,31 +1261,10 @@ export class WardenService {
       await updateSolMarketStatus(marketIdToHex(acct.marketId.toString()), resolvedStatus);
     }
 
-    const { data: openPos } = await sb
-      .from('sol_positions')
-      .select('*')
-      .eq('market_pda', marketPdaStr)
-      .eq('status', 'OPEN');
-
-    let updatedPositions = 0;
-    for (const pos of (openPos ?? []) as PositionRecord[]) {
-      const won = pos.side === winnerSide;
-      await sb
-        .from('sol_positions')
-        .update({
-          status: won ? 'WON' : 'LOST',
-          current_price: won ? 1 : 0,
-          payout_usdc: won ? pos.shares : 0,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', pos.id);
-      updatedPositions++;
-
-      const siblingPositions = await getPositionsByThesisId(pos.thesis_id);
-      if (siblingPositions.length > 0 && siblingPositions.every((p) => p.status !== 'OPEN')) {
-        await updateThesis(pos.thesis_id, { status: 'settled' });
-      }
-    }
+    const updatedPositions = await this.claimAndCreditResolvedMarketPositions(
+      marketPdaStr,
+      winnerSide,
+    );
 
     await appendAgentLog({
       agentRole: 'warden',
@@ -1298,6 +1286,312 @@ export class WardenService {
       status: resolvedStatus,
       resolveTxSig,
       updatedPositions,
+    };
+  }
+
+  /**
+   * Redeems all winning outcome tokens held by WARDEN_KEYPAIR for a resolved market into mUSDC.
+   */
+  async claimWardenOutcomeSharesOnChain(
+    marketPda: PublicKey,
+    winnerSide: PositionSide,
+  ): Promise<string | null> {
+    if (!this.wardenKeypair) return null;
+    const acct = await this.readClient.fetchMarket(marketPda).catch(() => null);
+    if (!acct) return null;
+
+    const wardenPub = this.wardenKeypair.publicKey;
+    const yesMint = this.readClient.yesMint(marketPda);
+    const noMint = this.readClient.noMint(marketPda);
+    const winMint = winnerSide === 'YES' ? yesMint : noMint;
+    const winAta = getAssociatedTokenAddressSync(
+      winMint,
+      wardenPub,
+      false,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID,
+    );
+
+    const winInfo = await this.connection.getAccountInfo(winAta, 'confirmed').catch(() => null);
+    const winBalance =
+      winInfo && winInfo.data.length >= 72 ? Number(winInfo.data.readBigUInt64LE(64)) : 0;
+    if (winBalance <= 0) return null;
+
+    const preIxs = [acct.collateralMint, yesMint, noMint].map((mint) => {
+      const ata = getAssociatedTokenAddressSync(
+        mint,
+        wardenPub,
+        false,
+        TOKEN_PROGRAM_ID,
+        ASSOCIATED_TOKEN_PROGRAM_ID,
+      );
+      return createAssociatedTokenAccountIdempotentInstruction(
+        wardenPub,
+        ata,
+        wardenPub,
+        mint,
+        TOKEN_PROGRAM_ID,
+        ASSOCIATED_TOKEN_PROGRAM_ID,
+      );
+    });
+
+    const claimIx = await this.readClient.ix.claimWinnings({
+      signer: wardenPub,
+      market: marketPda,
+      collateralMint: acct.collateralMint,
+    });
+
+    const built = await compileInstructionsToV0Tx({
+      connection: this.connection,
+      payer: wardenPub,
+      instructions: [...preIxs, claimIx],
+      computeUnitLimit: PM_AMM_HEAVY_COMPUTE_UNITS,
+    });
+    built.tx.sign([this.wardenKeypair]);
+    const sig = await sendSignedV0TxWithLogs(this.connection, built.tx);
+    await this.connection.confirmTransaction(sig, 'confirmed');
+    return sig;
+  }
+
+  /**
+   * Marks open/unclaimed positions on a resolved market as WON/LOST, redeems Boomer's
+   * on-chain winning shares, and atomically credits deposit-funded winners' Doblo balances.
+   */
+  async claimAndCreditResolvedMarketPositions(
+    marketPdaStr: string,
+    winnerSide: PositionSide,
+  ): Promise<number> {
+    const sb = getSupabaseClient();
+    const { data: candidates, error } = await sb
+      .from('sol_positions')
+      .select('*')
+      .eq('market_pda', marketPdaStr)
+      .or('status.eq.OPEN,and(status.eq.WON,claim_tx_sig.is.null)');
+
+    if (error) {
+      throw new Error(`Failed loading positions for ${marketPdaStr}: ${error.message}`);
+    }
+
+    const rows = (candidates ?? []) as PositionRecord[];
+    if (rows.length === 0) return 0;
+
+    const nowIso = new Date().toISOString();
+    const thesisIds = Array.from(new Set(rows.map((r) => r.thesis_id)));
+    const { data: thesisRows } = await sb
+      .from('sol_theses')
+      .select('id, user_address, funding_source')
+      .in('id', thesisIds);
+    const thesisById = new Map<
+      string,
+      { id: string; user_address: string; funding_source?: string | null }
+    >();
+    for (const t of (thesisRows ?? []) as Array<{
+      id: string;
+      user_address: string;
+      funding_source?: string | null;
+    }>) {
+      thesisById.set(t.id, t);
+    }
+
+    const losers: PositionRecord[] = [];
+    const depositWinners: Array<{ pos: PositionRecord; userAddress: string }> = [];
+    const legacyWinners: PositionRecord[] = [];
+
+    for (const pos of rows) {
+      const won = pos.side === winnerSide;
+      if (!won) {
+        losers.push(pos);
+        continue;
+      }
+      const parent = thesisById.get(pos.thesis_id);
+      const userAddress = pos.user_address || parent?.user_address || null;
+      const isDepositFunded = parent?.funding_source === 'deposit_balance';
+      if (isDepositFunded && userAddress) {
+        depositWinners.push({ pos, userAddress });
+      } else {
+        legacyWinners.push(pos);
+      }
+    }
+
+    let updatedCount = 0;
+
+    for (const pos of losers) {
+      if (pos.status === 'OPEN') {
+        await sb
+          .from('sol_positions')
+          .update({
+            status: 'LOST',
+            current_price: 0,
+            payout_usdc: 0,
+            updated_at: nowIso,
+          })
+          .eq('id', pos.id)
+          .eq('status', 'OPEN');
+        updatedCount++;
+      }
+    }
+
+    for (const pos of legacyWinners) {
+      if (pos.status === 'OPEN') {
+        await sb
+          .from('sol_positions')
+          .update({
+            status: 'WON',
+            current_price: 1,
+            payout_usdc: pos.shares,
+            updated_at: nowIso,
+          })
+          .eq('id', pos.id)
+          .eq('status', 'OPEN');
+        updatedCount++;
+      }
+    }
+
+    if (depositWinners.length > 0) {
+      let claimSig: string | null = null;
+      try {
+        claimSig = await this.claimWardenOutcomeSharesOnChain(
+          new PublicKey(marketPdaStr),
+          winnerSide,
+        );
+      } catch (claimErr) {
+        console.warn(`Boomer on-chain claim warning for ${marketPdaStr}:`, claimErr);
+      }
+
+      const usdcMint = this.readClient.collateralMint.toBase58();
+      const markerSig = claimSig ?? 'vault_credited';
+
+      for (const { pos, userAddress } of depositWinners) {
+        const { data: claimedRows, error: claimUpdErr } = await sb
+          .from('sol_positions')
+          .update({
+            status: 'WON',
+            current_price: 1,
+            payout_usdc: pos.shares,
+            claim_tx_sig: markerSig,
+            settlement_tx_hash: markerSig,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', pos.id)
+          .is('claim_tx_sig', null)
+          .select('*');
+
+        if (claimUpdErr || !claimedRows || claimedRows.length === 0) {
+          continue;
+        }
+
+        updatedCount++;
+        const payoutUsdc = Number(Number(pos.shares).toFixed(6));
+        const payoutRaw = Math.floor(payoutUsdc * 1_000_000);
+        if (payoutRaw <= 0) continue;
+
+        const inserted = await insertSolWalletTransaction({
+          user_address: userAddress,
+          type: 'winnings_credit',
+          token_address: usdcMint,
+          token_symbol: 'USDC',
+          usdc_amount_raw: payoutRaw,
+          usd_amount: payoutUsdc,
+          onchain_deposit_id: `claim:${pos.id}`,
+          tx_hash: null,
+          credit_tx_hash: claimSig,
+          reference_id: pos.id,
+          status: 'completed',
+          metadata: {
+            source: 'market_settlement',
+            positionId: pos.id,
+            marketPda: marketPdaStr,
+          },
+        });
+
+        if (!inserted.duplicate) {
+          await creditSolWalletBalance(userAddress, payoutRaw);
+          await appendAgentLog({
+            thesisId: pos.thesis_id,
+            agentRole: 'warden',
+            eventType: 'pm_amm_claim',
+            message: `Boomer auto-credited $${payoutUsdc.toFixed(2)} mUSDC winnings for "${pos.question}" to ${userAddress.slice(0, 6)}... Doblo balance.`,
+            txHash: claimSig,
+            metadata: {
+              positionId: pos.id,
+              payoutUsdc,
+              userAddress,
+              marketPda: marketPdaStr,
+            },
+          });
+        }
+      }
+    }
+
+    for (const thesisId of thesisIds) {
+      const siblingPositions = await getPositionsByThesisId(thesisId);
+      if (siblingPositions.length > 0 && siblingPositions.every((p) => p.status !== 'OPEN')) {
+        await updateThesis(thesisId, { status: 'settled' }).catch(() => undefined);
+      }
+    }
+
+    return updatedCount;
+  }
+
+  /**
+   * Manual claim fallback for a winning deposit-funded position: ensures on-chain redemption
+   * and credits the user's Doblo balance idempotently.
+   */
+  async claimAndCreditSinglePosition(params: {
+    positionId: string;
+    userAddress: string;
+  }): Promise<{
+    ok: boolean;
+    position: PositionRecord;
+    payoutUsdc: number;
+    signature: string | null;
+    account: WalletAccountSummary;
+  }> {
+    const pos = await getPositionById(params.positionId);
+    if (!pos) throw new HttpError(404, `Position ${params.positionId} not found.`);
+    if (!pos.market_pda) throw new HttpError(400, `Position ${params.positionId} has no market_pda.`);
+
+    const parent = await getThesisById(pos.thesis_id);
+    const owner = pos.user_address || parent?.user_address || null;
+    if (owner !== params.userAddress) {
+      throw new HttpError(403, 'You do not own this position.');
+    }
+    if (parent?.funding_source && parent.funding_source !== 'deposit_balance') {
+      throw new HttpError(
+        400,
+        'Legacy on-wallet positions must be claimed directly from your external wallet.',
+      );
+    }
+
+    const marketPda = new PublicKey(pos.market_pda);
+    const acct = await this.readClient.fetchMarket(marketPda);
+    if (!acct) throw new HttpError(404, `Market ${pos.market_pda} not found on Devnet.`);
+
+    const st = marketState(acct);
+    if (!st.resolved || !st.winner) {
+      throw new HttpError(400, `Market ${pos.market_pda} is not resolved on-chain yet.`);
+    }
+
+    const winnerSide: PositionSide = st.winner === 'yes' ? 'YES' : 'NO';
+    if (winnerSide !== pos.side) {
+      throw new HttpError(400, `Position side ${pos.side} lost (winning side is ${winnerSide}).`);
+    }
+
+    await this.claimAndCreditResolvedMarketPositions(pos.market_pda, winnerSide);
+
+    const refreshed = (await getPositionById(pos.id)) ?? pos;
+    const accountRow = await ensureSolWalletAccount(params.userAddress);
+    const sig =
+      refreshed.claim_tx_sig && refreshed.claim_tx_sig !== 'vault_credited'
+        ? refreshed.claim_tx_sig
+        : null;
+
+    return {
+      ok: true,
+      position: refreshed,
+      payoutUsdc: Number(refreshed.payout_usdc ?? refreshed.shares ?? 0),
+      signature: sig,
+      account: formatWalletAccountSummary(accountRow),
     };
   }
 
@@ -1505,6 +1799,7 @@ export class WardenService {
           .eq('market_pda', decoded.marketPda);
       }
 
+      const resolvedMarketsToCredit = new Map<string, PositionSide>();
       for (const pos of open) {
         if (!pos.market_pda) continue;
         const decoded = byPda.get(pos.market_pda);
@@ -1512,22 +1807,21 @@ export class WardenService {
 
         if (decoded.resolved && decoded.winner) {
           const winnerSide: PositionSide = decoded.winner === 'yes' ? 'YES' : 'NO';
-          const won = pos.side === winnerSide;
-          await sb
-            .from('sol_positions')
-            .update({
-              status: won ? 'WON' : 'LOST',
-              current_price: won ? 1 : 0,
-              payout_usdc: won ? pos.shares : 0,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', pos.id);
+          resolvedMarketsToCredit.set(pos.market_pda, winnerSide);
         } else {
           const livePrice = pos.side === 'YES' ? decoded.yesPrice : decoded.noPrice;
           if (Math.abs(livePrice - pos.current_price) > 0.002) {
             await updatePositionPrice(pos.id, livePrice);
           }
         }
+      }
+
+      for (const [marketPdaStr, winnerSide] of resolvedMarketsToCredit.entries()) {
+        await this.claimAndCreditResolvedMarketPositions(marketPdaStr, winnerSide).catch(
+          (err) => {
+            console.warn(`Boomer syncOpenPositions settlement credit warning (${marketPdaStr}):`, err);
+          },
+        );
       }
     } catch (err) {
       console.error('Boomer syncOpenPositions warning:', err);

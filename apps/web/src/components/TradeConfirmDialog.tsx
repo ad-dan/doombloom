@@ -1,19 +1,19 @@
 'use client';
 
 import type {
+  ExecuteTradeResponse,
   PrepareTradeResponse,
   ThesisEntryMode,
+  ThesisLegBlueprint,
   ThesisRecord,
   TradeAction,
 } from '@doomorbloom/shared';
 import { PROTOCOL_MAX_BET_USD, PROTOCOL_MIN_BET_USD } from '@doomorbloom/shared';
-import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
   ChevronRight,
-  Coins,
   Loader2,
   ShieldAlert,
   Wallet,
@@ -31,7 +31,6 @@ import {
   solanaExplorerTxUrl,
   truncateAddress,
 } from '@/lib/format';
-import { executePreparedVersionedTxs } from '@/lib/solana';
 
 export type PendingPreparedTrade =
   | {
@@ -66,13 +65,11 @@ export function TradeConfirmDialog({
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const pressedOutsideRef = useRef(false);
 
-  const { connection } = useConnection();
-  const { publicKey } = useWallet();
   const {
     walletAddress,
-    sendDevnetTransaction,
+    authorizedFetch,
     setWalletDialogOpen,
-    usdcBalance,
+    depositBalance,
     resolversByAuthority,
     refreshSnapshot,
     refreshBalances,
@@ -85,6 +82,7 @@ export function TradeConfirmDialog({
   const [statusStep, setStatusStep] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmedSig, setConfirmedSig] = useState<string | null>(null);
+  const [partialRefundUsdc, setPartialRefundUsdc] = useState<number>(0);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -96,6 +94,7 @@ export function TradeConfirmDialog({
       setErrorMsg(null);
       setStatusStep(null);
       setConfirmedSig(null);
+      setPartialRefundUsdc(0);
       setIsSigning(false);
       if (!dialog.open) {
         dialog.showModal();
@@ -122,76 +121,59 @@ export function TradeConfirmDialog({
       parsedAmount < PROTOCOL_MIN_BET_USD ||
       parsedAmount > PROTOCOL_MAX_BET_USD);
 
-  const executeConfirmTransaction = async (params: {
-    prepared: PrepareTradeResponse;
+  const executeTradeFromDeposit = async (params: {
+    thesisId?: string;
+    action: TradeAction;
+    topic: string;
+    stance: 'doom' | 'bloom';
     amountUsd: number;
     entryMode: ThesisEntryMode;
     rawText?: string | null;
     isPublic: boolean;
+    counterTake?: string | null;
+    legs?: ThesisLegBlueprint[];
   }) => {
-    if (!publicKey || !walletAddress) {
+    if (!walletAddress) {
       setWalletDialogOpen(true);
       return;
     }
 
-    const txCount =
-      params.prepared.serializedTxs.length > 0 ? params.prepared.serializedTxs.length : 1;
-    setStatusStep(
-      txCount > 1 ? `Confirm tx 1 of ${txCount} in wallet…` : 'Confirm in wallet…',
-    );
-    const { primarySignature } = await executePreparedVersionedTxs({
-      connection,
-      serializedTxs:
-        params.prepared.serializedTxs.length > 0
-          ? params.prepared.serializedTxs
-          : [params.prepared.serializedTx],
-      sendTransaction: (tx, conn) => sendDevnetTransaction(tx, conn),
-      simulationOk: params.prepared.simulationOk,
-      simulationWarning: params.prepared.simulationWarning,
-      onProgress: (index, total) => {
-        setStatusStep(
-          total > 1 ? `Confirm tx ${index + 1} of ${total} in wallet…` : 'Confirm in wallet…',
-        );
-      },
-    });
-
-    setStatusStep('Finalizing…');
-
-    const confirmRes = await fetch('/api/backend/api/trades/confirm', {
+    setStatusStep('Executing from Doblo balance…');
+    const res = await authorizedFetch('/api/backend/api/trades/execute', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        signature: primarySignature,
+        thesisId: params.thesisId,
+        action: params.action,
         userAddress: walletAddress,
-        thesisId: params.prepared.thesisId,
-        action: params.prepared.action,
-        topic: params.prepared.topic,
-        stance: params.prepared.stance,
-        entryMode: params.entryMode,
-        rawText: params.rawText ?? null,
-        isPublic: params.isPublic,
         amountUsd: params.amountUsd,
-        counterTake: params.prepared.counterTake || null,
-        quoteSummary: params.prepared.quoteSummary,
-        legs: params.prepared.legs,
+        entryMode: params.entryMode,
+        topic: params.topic,
+        stance: params.stance,
+        rawText: params.rawText ?? undefined,
+        isPublic: params.isPublic,
+        counterTake: params.counterTake ?? undefined,
+        legs: params.legs,
       }),
     });
 
-    const confirmJson = (await confirmRes.json().catch(() => ({}))) as {
+    const json = (await res.json().catch(() => ({}))) as Partial<ExecuteTradeResponse> & {
       error?: string;
-      thesis?: { id: string };
     };
-    if (!confirmRes.ok) {
-      throw new Error(confirmJson.error || `Confirm failed (${confirmRes.status})`);
+    if (!res.ok || !json.primarySignature) {
+      throw new Error(json.error || `Trade execution failed (${res.status})`);
     }
 
-    const finalThesisId = confirmJson.thesis?.id ?? params.prepared.thesisId;
-    setSelectedThesisId(finalThesisId);
-    setConfirmedSig(primarySignature);
+    const finalThesisId = json.thesis?.id ?? params.thesisId ?? '';
+    if (finalThesisId) {
+      setSelectedThesisId(finalThesisId);
+    }
+    setConfirmedSig(json.primarySignature);
+    setPartialRefundUsdc(json.partialRefundUsdc ?? 0);
     setStatusStep(null);
 
     await Promise.all([refreshSnapshot(), refreshBalances()]);
-    onConfirmed?.(finalThesisId, primarySignature);
+    onConfirmed?.(finalThesisId, json.primarySignature);
   };
 
   const handleContinueSelectAmount = async () => {
@@ -208,40 +190,28 @@ export function TradeConfirmDialog({
       return;
     }
 
-    if (!publicKey || !walletAddress) {
+    if (!walletAddress) {
       setWalletDialogOpen(true);
       return;
     }
 
     setIsSigning(true);
-    setStatusStep('Preparing trade…');
+    setStatusStep('Signing in & executing…');
     try {
-      const res = await fetch('/api/backend/api/trades/prepare', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          thesisId: pending.thesis.id,
-          action: pending.action,
-          userAddress: walletAddress,
-          amountUsd: parsedAmount,
-        }),
-      });
-      const prepared = (await res.json().catch(() => ({}))) as PrepareTradeResponse & {
-        error?: string;
-      };
-      if (!res.ok) {
-        throw new Error(prepared.error || `Could not prepare ${pending.action} (${res.status}).`);
-      }
-
-      await executeConfirmTransaction({
-        prepared,
+      await executeTradeFromDeposit({
+        thesisId: pending.thesis.id,
+        action: pending.action,
+        topic: pending.thesis.topic,
+        stance: pending.thesis.stance,
         amountUsd: parsedAmount,
         entryMode: pending.thesis.entry_mode ?? 'tweet',
         rawText: pending.thesis.raw_text ?? null,
         isPublic: false,
+        counterTake: pending.thesis.counter_take ?? null,
+        legs: pending.thesis.legs_blueprint ?? undefined,
       });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Transaction failed or rejected.');
+      setErrorMsg(err instanceof Error ? err.message : 'Trade execution failed.');
       setStatusStep(null);
     } finally {
       setIsSigning(false);
@@ -250,7 +220,7 @@ export function TradeConfirmDialog({
 
   const handleSignPrepared = async () => {
     if (!pending || pending.mode === 'select_amount') return;
-    if (!publicKey || !walletAddress) {
+    if (!walletAddress) {
       setWalletDialogOpen(true);
       return;
     }
@@ -258,15 +228,20 @@ export function TradeConfirmDialog({
     setIsSigning(true);
     setErrorMsg(null);
     try {
-      await executeConfirmTransaction({
-        prepared: pending.prepared,
+      await executeTradeFromDeposit({
+        thesisId: pending.prepared.thesisId,
+        action: pending.prepared.action,
+        topic: pending.prepared.topic,
+        stance: pending.prepared.stance,
         amountUsd: pending.amountUsd,
         entryMode: pending.entryMode,
         rawText: pending.rawText,
         isPublic: pending.isPublic,
+        counterTake: pending.prepared.counterTake,
+        legs: pending.prepared.legs,
       });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Transaction failed or rejected.');
+      setErrorMsg(err instanceof Error ? err.message : 'Trade execution failed.');
       setStatusStep(null);
     } finally {
       setIsSigning(false);
@@ -278,10 +253,10 @@ export function TradeConfirmDialog({
   }
 
   const insufficientUsdc =
-    usdcBalance !== null &&
+    depositBalance !== null &&
     Number.isFinite(activeAmountUsd) &&
     activeAmountUsd > 0 &&
-    usdcBalance < activeAmountUsd;
+    depositBalance < activeAmountUsd;
 
   if (pending.mode === 'select_amount') {
     const isFade = pending.action === 'FADE';
@@ -358,7 +333,7 @@ export function TradeConfirmDialog({
               onBlur={() => setAmountTouched(true)}
               minUsd={PROTOCOL_MIN_BET_USD}
               maxUsd={PROTOCOL_MAX_BET_USD}
-              balance={usdcBalance}
+              balance={depositBalance}
               walletConnected={Boolean(walletAddress)}
               invalid={amountInvalid}
               disabled={isSigning}
@@ -368,8 +343,20 @@ export function TradeConfirmDialog({
         )}
 
         {insufficientUsdc && !confirmedSig && (
-          <div className="mt-3 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] p-3 text-xs font-bold text-[#7f1d1d]">
-            Need {formatUsd(activeAmountUsd)} USDC (have {formatUsd(usdcBalance ?? 0)}).
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] p-3 text-xs font-bold text-[#7f1d1d]">
+            <span>
+              Need {formatUsd(activeAmountUsd)} Doblo balance (have {formatUsd(depositBalance ?? 0)}).
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                setWalletDialogOpen(true);
+              }}
+              className="nb-pill-chip bg-[var(--surface)] px-3 text-[11px] font-extrabold text-[var(--ink)] hover:bg-[var(--solar)]"
+            >
+              Deposit / Top Up
+            </button>
           </div>
         )}
 
@@ -433,9 +420,9 @@ export function TradeConfirmDialog({
               <button
                 type="button"
                 autoFocus
-                disabled={isSigning}
+                disabled={isSigning || insufficientUsdc}
                 onClick={() => void handleContinueSelectAmount()}
-                className={`nb-btn text-sm ${
+                className={`nb-btn text-sm disabled:opacity-55 ${
                   isFade ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
                 }`}
               >
@@ -446,7 +433,7 @@ export function TradeConfirmDialog({
                   </>
                 ) : (
                   <span>
-                    Continue · {Number.isFinite(parsedAmount) && parsedAmount > 0 ? formatUsd(parsedAmount) : '$0'}
+                    Bet {pending.action} · {Number.isFinite(parsedAmount) && parsedAmount > 0 ? formatUsd(parsedAmount) : '$0'}
                   </span>
                 )}
               </button>
@@ -611,14 +598,6 @@ export function TradeConfirmDialog({
         )}
       </div>
 
-      {prepared.serializedTxs.length > 1 && (
-        <div className="mt-3 rounded-2xl border-2 border-[#141414] bg-[var(--sky-soft)] p-3 text-xs font-bold">
-          Split into {prepared.serializedTxs.length} Devnet transactions to fit Solana&apos;s
-          compute budget — your wallet will prompt sequentially for the full{' '}
-          {formatUsd(amountUsd)} total.
-        </div>
-      )}
-
       {prepared.simulationWarning && (
         <div className="mt-3 flex items-start gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--solar-soft)] p-3 text-xs font-bold">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#b45309]" aria-hidden="true" />
@@ -627,8 +606,20 @@ export function TradeConfirmDialog({
       )}
 
       {insufficientUsdc && !confirmedSig && (
-        <div className="mt-3 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] p-3 text-xs font-bold text-[#7f1d1d]">
-          Need {formatUsd(amountUsd)} USDC (have {formatUsd(usdcBalance ?? 0)}).
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] p-3 text-xs font-bold text-[#7f1d1d]">
+          <span>
+            Need {formatUsd(amountUsd)} Doblo balance (have {formatUsd(depositBalance ?? 0)}).
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              setWalletDialogOpen(true);
+            }}
+            className="nb-pill-chip bg-[var(--surface)] px-3 text-[11px] font-extrabold text-[var(--ink)] hover:bg-[var(--solar)]"
+          >
+            Deposit / Top Up
+          </button>
         </div>
       )}
 
@@ -644,9 +635,16 @@ export function TradeConfirmDialog({
 
       {confirmedSig ? (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] p-4">
-          <div className="flex items-center gap-2 text-sm font-extrabold text-[#14532d]">
-            <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
-            <span>Trade confirmed</span>
+          <div className="space-y-0.5 text-sm font-extrabold text-[#14532d]">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span>Trade confirmed</span>
+            </div>
+            {partialRefundUsdc > 0 && (
+              <p className="text-xs font-bold">
+                Refunded {formatUsd(partialRefundUsdc)} for skipped leg(s).
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <a
@@ -692,9 +690,9 @@ export function TradeConfirmDialog({
             <button
               type="button"
               autoFocus
-              disabled={isSigning}
+              disabled={isSigning || insufficientUsdc}
               onClick={() => void handleSignPrepared()}
-              className={`nb-btn text-sm ${
+              className={`nb-btn text-sm disabled:opacity-55 ${
                 isFade ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
               }`}
             >

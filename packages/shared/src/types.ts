@@ -61,6 +61,8 @@ export type AgentEventType =
   | 'stan_fee'
   | 'stan_rotate'
   | 'faucet_mint'
+  | 'wallet_deposit'
+  | 'wallet_withdraw'
   | 'settlement'
   | 'thesis_seed';
 
@@ -257,6 +259,8 @@ export interface PrepareTradeResponse {
   counterTake: string;
   simulationOk: boolean;
   simulationWarning?: string | null;
+  executionMode?: 'deposit_balance';
+  availableBalanceUsdc?: number;
 }
 
 export interface CriticAuditResult {
@@ -458,4 +462,83 @@ export interface StanTopicSummary {
   totalFeesUsdc: number;
   poolCount: number;
   leaderboard: StanLeaderboardEntry[];
+}
+
+export type SolWalletTxType =
+  | 'deposit'
+  | 'bet_debit'
+  | 'bet_refund'
+  | 'winnings_credit'
+  | 'withdrawal';
+
+export type SolWalletTxStatus =
+  | 'pending'
+  | 'swapping'
+  | 'confirming'
+  | 'completed'
+  | 'failed'
+  | 'refunded';
+
+export interface SolWalletAccountRecord {
+  user_address: string;
+  available_usdc_raw: number | string;
+  locked_usdc_raw: number | string;
+  min_bet_usd: number | null;
+  max_bet_usd: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SolWalletTransactionRecord {
+  id: string;
+  user_address: string;
+  type: SolWalletTxType;
+  token_address: string | null;
+  token_symbol: string | null;
+  token_amount_raw: string | null;
+  usdc_amount_raw: number | string;
+  usd_amount: number;
+  onchain_deposit_id: string | null;
+  tx_hash: string | null;
+  swap_tx_hash: string | null;
+  credit_tx_hash: string | null;
+  reference_id: string | null;
+  status: SolWalletTxStatus;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WalletAccountSummary {
+  userAddress: string;
+  availableUsdc: number;
+  lockedUsdc: number;
+  availableUsdcRaw: string;
+  lockedUsdcRaw: string;
+}
+
+export interface WalletAccountOverviewResponse {
+  account: WalletAccountSummary;
+  vaultAddress: string | null;
+  transactions: SolWalletTransactionRecord[];
+}
+
+export interface PrepareDepositResponse {
+  userAddress: string;
+  vaultAddress: string;
+  amountUsd: number;
+  serializedTx: string;
+  recentBlockhash: string;
+  simulationOk: boolean;
+  simulationWarning: string | null;
+}
+
+export interface ExecuteTradeResponse {
+  ok: boolean;
+  thesis: ThesisRecord;
+  positions: PositionRecord[];
+  signatures: string[];
+  primarySignature: string;
+  partialRefundUsdc?: number;
+  account: WalletAccountSummary;
 }

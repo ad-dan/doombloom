@@ -1,62 +1,59 @@
 import type {
+  ExecuteTradeResponse,
+  PositionRecord,
   PrepareTradeResponse,
   ScoutMarketPick,
+  ThesisEntryMode,
   ThesisLegBlueprint,
+  ThesisRecord,
+  ThesisStance,
   TradeAction,
   TradeLegQuoteSummary,
+  WalletAccountSummary,
 } from '@doomorbloom/shared';
+import { PROTOCOL_MIN_BET_USD } from '@doomorbloom/shared';
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
   createAssociatedTokenAccountIdempotentInstruction,
   getAssociatedTokenAddressSync,
 } from '@solana/spl-token';
-import { AddressLookupTableAccount, PublicKey, TransactionInstruction } from '@solana/web3.js';
+import { PublicKey, TransactionInstruction } from '@solana/web3.js';
+import { HttpError } from '../lib/auth.js';
 import {
   PM_AMM_HEAVY_COMPUTE_UNITS,
   buildDepositOnlyVersionedTx,
   buildMultiLegSwapVersionedTx,
   compileInstructionsToV0Tx,
   estimatePostSeedSwapOutputMicro,
+  fetchMarkets,
   marketState,
   minOutput,
   quoteSwap,
+  sendSignedV0TxWithLogs,
+  toDevnetPmAmmMarket,
 } from '../lib/pm-amm.js';
-import { getPositionById } from '../lib/supabase.js';
+import {
+  appendAgentLog,
+  creditSolWalletBalance,
+  ensureSolWalletAccount,
+  finalizeSolWalletDebit,
+  formatWalletAccountSummary,
+  getPositionById,
+  getPositionsByThesisId,
+  getSupabaseClient,
+  getThesisById,
+  insertPositions,
+  insertSolWalletTransaction,
+  lockSolWalletBalance,
+  recordStanFeeDistribution,
+  refundSolWalletLocked,
+  updateThesis,
+  upsertThesis,
+} from '../lib/supabase.js';
 import type { WardenService } from './warden.js';
 
-const SOLANA_MAX_TX_BYTES = 1232;
-const MAX_ESTIMATED_CUS_PER_TX = 1_150_000;
-
-function estimateLegComputeUnits(leg: unknown): number {
-  const depositMicro = (leg as { depositMicro?: number } | null)?.depositMicro;
-  return depositMicro && depositMicro > 0 ? 1_200_000 : 720_000;
-}
-
-function chunkLegsByComputeBudget<T>(
-  legs: T[],
-  feeAtaIxCount: number,
-): T[][] {
-  const chunks: T[][] = [];
-  let current: T[] = [];
-  let currentCus = feeAtaIxCount * 30_000;
-
-  for (const leg of legs) {
-    const legCus = estimateLegComputeUnits(leg);
-    if (current.length > 0 && currentCus + legCus > MAX_ESTIMATED_CUS_PER_TX) {
-      chunks.push(current);
-      current = [leg];
-      currentCus = legCus;
-    } else {
-      current.push(leg);
-      currentCus += legCus;
-    }
-  }
-  if (current.length > 0) {
-    chunks.push(current);
-  }
-  return chunks;
-}
+const inFlightPositionIds = new Set<string>();
 
 export function buildSwapQuotePreview(
   amountUsd: number,
@@ -91,15 +88,14 @@ function allocateUsdMicroAcrossLegs(totalUsd: number, weightsBps: number[]): num
 
 /**
  * Zoomer (`trader`):
- * Assembles 1-click multi-leg Predict pm-AMM `VersionedTransaction`s with exact curve quotes
- * (`quoteSwap` + 2% protocol fee + slippage tolerance), optional Boomer ALT compression,
- * and pre-flight `simulateTransaction`.
+ * Ensures Predict pm-AMM pools and quotes every leg for previewing a 1-click
+ * deposit-balance execution.
  */
 export async function prepareMultiLegTradeTx(params: {
   warden: WardenService;
   thesisId: string;
   topic: string;
-  stance: 'doom' | 'bloom';
+  stance: ThesisStance;
   action: TradeAction;
   userAddress: string;
   amountUsd: number;
@@ -107,40 +103,31 @@ export async function prepareMultiLegTradeTx(params: {
   counterTake: string;
   slippageBps?: number;
 }): Promise<PrepareTradeResponse> {
-  const userPubkey = new PublicKey(params.userAddress);
-  const slippageBps = params.slippageBps ?? 200;
+  const slippageBps = params.slippageBps ?? 300;
 
-  // Apply APE vs FADE polarity BEFORE ensuring/quoting pools
   const orientedLegs: ThesisLegBlueprint[] = params.legs.map((leg) => ({
     ...leg,
     side: params.action === 'FADE' ? (leg.side === 'YES' ? 'NO' : 'YES') : leg.side,
   }));
 
-  const ensured = await params.warden.ensurePoolsForLegs({
-    legs: orientedLegs,
-    thesisId: params.thesisId,
-    topic: params.topic,
-  });
+  const [ensured, accountRow] = await Promise.all([
+    params.warden.ensurePoolsForLegs({
+      legs: orientedLegs,
+      thesisId: params.thesisId,
+      topic: params.topic,
+    }),
+    ensureSolWalletAccount(params.userAddress),
+  ]);
 
   const weights = ensured.map((e) => Math.max(100, e.blueprint.weightBps));
   const legMicros = allocateUsdMicroAcrossLegs(params.amountUsd, weights);
   const nowSecs = Math.floor(Date.now() / 1000);
-
-  const legTxInputs: Array<{
-    marketPda: PublicKey;
-    creatorAuthority: PublicKey;
-    direction: 'usdcToYes' | 'usdcToNo';
-    amountInMicro: number;
-    minOutputMicro: number;
-    depositMicro?: number;
-  }> = [];
 
   const quoteSummary: TradeLegQuoteSummary[] = [];
 
   for (let i = 0; i < ensured.length; i++) {
     const item = ensured[i];
     const bp = item.blueprint;
-    const marketPda = new PublicKey(bp.marketPda!);
     const creatorAuthority = new PublicKey(
       bp.creatorAuthority || item.marketAccount.authority.toBase58(),
     );
@@ -150,14 +137,12 @@ export async function prepareMultiLegTradeTx(params: {
     const st = marketState(item.marketAccount, nowSecs);
 
     let swapInMicro = totalLegMicro;
-    let depositMicro = 0;
     let estOutMicro = 0;
     let minOutMicro = 1;
     let feeMicro = Math.floor((totalLegMicro * 200) / 10_000);
 
     if (item.needsLiquiditySeed || st.lEff <= 0) {
-      // Pool was initialized without initial LP; allocate 35% of leg stake as initial LP + 65% swap
-      depositMicro = Math.max(500_000, Math.floor(totalLegMicro * 0.35));
+      const depositMicro = Math.max(500_000, Math.floor(totalLegMicro * 0.35));
       swapInMicro = Math.max(100_000, totalLegMicro - depositMicro);
       const initialPriceBps = Math.round(st.price * 10_000) || 5_000;
       estOutMicro = estimatePostSeedSwapOutputMicro({
@@ -166,7 +151,10 @@ export async function prepareMultiLegTradeTx(params: {
         initialPriceBps,
         direction,
       });
-      minOutMicro = Math.max(1, Math.floor((estOutMicro * (10_000 - Math.max(slippageBps, 500))) / 10_000));
+      minOutMicro = Math.max(
+        1,
+        Math.floor((estOutMicro * (10_000 - Math.max(slippageBps, 500))) / 10_000),
+      );
       feeMicro = Math.floor((swapInMicro * 200) / 10_000);
     } else {
       const q = quoteSwap(item.marketAccount, direction, swapInMicro, nowSecs);
@@ -174,15 +162,6 @@ export async function prepareMultiLegTradeTx(params: {
       minOutMicro = Math.max(1, minOutput(q, slippageBps));
       feeMicro = q.fee;
     }
-
-    legTxInputs.push({
-      marketPda,
-      creatorAuthority,
-      direction,
-      amountInMicro: swapInMicro,
-      minOutputMicro: minOutMicro,
-      depositMicro: depositMicro > 0 ? depositMicro : undefined,
-    });
 
     quoteSummary.push({
       conditionId: bp.conditionId,
@@ -207,437 +186,727 @@ export async function prepareMultiLegTradeTx(params: {
     });
   }
 
-  const creatorAuthorities = legTxInputs.map((l) => l.creatorAuthority);
-  const feeAtaIxs = await params.warden.getMissingFeeAtaInstructions(userPubkey, creatorAuthorities);
-
-  const estimatedTotalCus =
-    feeAtaIxs.length * 30_000 +
-    legTxInputs.reduce((sum, leg) => sum + estimateLegComputeUnits(leg), 0);
-
-  const seedLegs = legTxInputs.filter((l) => l.depositMicro && l.depositMicro > 0);
-  const swapOnlyLegs = legTxInputs.map(({ depositMicro: _ignored, ...rest }) => rest);
-
-  let lookupTable: AddressLookupTableAccount | null = null;
-  const serializedTxs: string[] = [];
-  const txsToSimulate: Array<{
-    tx: Awaited<ReturnType<typeof buildMultiLegSwapVersionedTx>>['tx'];
-    recentBlockhash: string;
-    legs: typeof swapOnlyLegs;
-    isSeedTx?: boolean;
-    dependsOnSeed?: boolean;
-  }> = [];
-
-  // Never bundle depositLiquidity + swap into one transaction (deposit alone can take 600k–1.18M CUs).
-  for (const seedLeg of seedLegs) {
-    const seedBuilt = await buildDepositOnlyVersionedTx({
-      connection: params.warden.connection,
-      client: params.warden.readClient,
-      userPubkey,
-      deposits: [{ marketPda: seedLeg.marketPda, depositMicro: seedLeg.depositMicro! }],
-    });
-    txsToSimulate.push({
-      tx: seedBuilt.tx,
-      recentBlockhash: seedBuilt.recentBlockhash,
-      legs: [],
-      isSeedTx: true,
-    });
-  }
-
-  const seededMarketSet = new Set(seedLegs.map((l) => l.marketPda.toBase58()));
-
-  if (estimatedTotalCus <= MAX_ESTIMATED_CUS_PER_TX && seedLegs.length === 0) {
-    let built = await buildMultiLegSwapVersionedTx({
-      connection: params.warden.connection,
-      client: params.warden.readClient,
-      userPubkey,
-      legs: swapOnlyLegs,
-      prependInstructions: feeAtaIxs,
-    });
-    let rawBytes = built.tx.serialize();
-    if (rawBytes.length > SOLANA_MAX_TX_BYTES) {
-      lookupTable = await params.warden.getLookupTableForMarkets(
-        swapOnlyLegs.map((l) => l.marketPda),
-      );
-      if (lookupTable) {
-        built = await buildMultiLegSwapVersionedTx({
-          connection: params.warden.connection,
-          client: params.warden.readClient,
-          userPubkey,
-          legs: swapOnlyLegs,
-          lookupTables: [lookupTable],
-          prependInstructions: feeAtaIxs,
-        });
-        rawBytes = built.tx.serialize();
-      }
-    }
-    if (rawBytes.length <= SOLANA_MAX_TX_BYTES) {
-      txsToSimulate.push({
-        tx: built.tx,
-        recentBlockhash: built.recentBlockhash,
-        legs: swapOnlyLegs,
-      });
-    }
-  }
-
-  if (!txsToSimulate.some((t) => !t.isSeedTx)) {
-    // Split legs into CU-bounded & byte-bounded transactions without forcing ALTs
-    // (1-leg swap txs fit under 1232 bytes natively and stay ~550k–750k CUs)
-    const chunks = chunkLegsByComputeBudget(swapOnlyLegs, feeAtaIxs.length);
-    for (let i = 0; i < chunks.length; i += 1) {
-      const slice = chunks[i];
-      const prepend = i === 0 ? feeAtaIxs : undefined;
-      const chunkBuilt = await buildMultiLegSwapVersionedTx({
-        connection: params.warden.connection,
-        client: params.warden.readClient,
-        userPubkey,
-        legs: slice,
-        prependInstructions: prepend,
-      });
-      if (chunkBuilt.tx.serialize().length <= SOLANA_MAX_TX_BYTES) {
-        txsToSimulate.push({
-          tx: chunkBuilt.tx,
-          recentBlockhash: chunkBuilt.recentBlockhash,
-          legs: slice,
-          dependsOnSeed: slice.some((l) => seededMarketSet.has(l.marketPda.toBase58())),
-        });
-      } else if (slice.length > 1) {
-        for (let j = 0; j < slice.length; j += 1) {
-          const singleBuilt = await buildMultiLegSwapVersionedTx({
-            connection: params.warden.connection,
-            client: params.warden.readClient,
-            userPubkey,
-            legs: [slice[j]],
-            prependInstructions: i === 0 && j === 0 ? feeAtaIxs : undefined,
-          });
-          txsToSimulate.push({
-            tx: singleBuilt.tx,
-            recentBlockhash: singleBuilt.recentBlockhash,
-            legs: [slice[j]],
-            dependsOnSeed: seededMarketSet.has(slice[j].marketPda.toBase58()),
-          });
-        }
-      } else {
-        lookupTable ??= await params.warden.getLookupTableForMarkets(
-          swapOnlyLegs.map((l) => l.marketPda),
-        );
-        const altBuilt = await buildMultiLegSwapVersionedTx({
-          connection: params.warden.connection,
-          client: params.warden.readClient,
-          userPubkey,
-          legs: slice,
-          lookupTables: lookupTable ? [lookupTable] : undefined,
-          prependInstructions: prepend,
-        });
-        txsToSimulate.push({
-          tx: altBuilt.tx,
-          recentBlockhash: altBuilt.recentBlockhash,
-          legs: slice,
-          dependsOnSeed: slice.some((l) => seededMarketSet.has(l.marketPda.toBase58())),
-        });
-      }
-    }
-  }
-
-  // Simulate every chunked transaction; if any multi-leg chunk still hits CU limits,
-  // automatically split it down to 1-leg transactions without an ALT.
-  let simulationOk = true;
-  let simulationWarning: string | null = null;
-  for (let i = 0; i < txsToSimulate.length; i += 1) {
-    if (txsToSimulate[i].dependsOnSeed) {
-      // Swap depends on an earlier user seed tx in this batch, so pre-seed simulation cannot see LP yet.
-      continue;
-    }
-    try {
-      const sim = await params.warden.connection.simulateTransaction(txsToSimulate[i].tx, {
-        sigVerify: false,
-        replaceRecentBlockhash: true,
-      });
-      if (sim.value.err) {
-        const errJson = JSON.stringify(sim.value.err);
-        if (
-          /(ComputationalBudgetExceeded|ProgramFailedToComplete)/i.test(errJson) &&
-          txsToSimulate[i].legs.length > 1
-        ) {
-          const splitLegs = txsToSimulate[i].legs;
-          const replacements: typeof txsToSimulate = [];
-          for (let j = 0; j < splitLegs.length; j += 1) {
-            const singleBuilt = await buildMultiLegSwapVersionedTx({
-              connection: params.warden.connection,
-              client: params.warden.readClient,
-              userPubkey,
-              legs: [splitLegs[j]],
-              prependInstructions: i === 0 && j === 0 ? feeAtaIxs : undefined,
-            });
-            replacements.push({
-              tx: singleBuilt.tx,
-              recentBlockhash: singleBuilt.recentBlockhash,
-              legs: [splitLegs[j]],
-            });
-          }
-          txsToSimulate.splice(i, 1, ...replacements);
-          i -= 1;
-          continue;
-        }
-        const isInsufficientVault = /"Custom":6015/.test(errJson);
-        simulationOk = false;
-        const prefix = txsToSimulate.length > 1 ? `Tx ${i + 1}/${txsToSimulate.length} preflight` : 'Preflight';
-        simulationWarning = isInsufficientVault
-          ? `${prefix} simulation failed: pool vault lacks collateral for this bet size (InsufficientVault 6015). Try a smaller amount.`
-          : `${prefix} simulation note: ${errJson} (check user Devnet mUSDC & SOL balance).`;
-        break;
-      }
-    } catch (err) {
-      simulationOk = false;
-      simulationWarning = `Preflight simulation skipped: ${err instanceof Error ? err.message : String(err)}`;
-      break;
-    }
-  }
-
-  serializedTxs.length = 0;
-  for (const item of txsToSimulate) {
-    serializedTxs.push(Buffer.from(item.tx.serialize()).toString('base64'));
-  }
+  const availableBalanceUsdc = Number(
+    (Number(accountRow.available_usdc_raw ?? 0) / 1_000_000).toFixed(6),
+  );
 
   return {
     thesisId: params.thesisId,
     action: params.action,
-    stance: params.action === 'FADE' ? (params.stance === 'doom' ? 'bloom' : 'doom') : params.stance,
+    stance:
+      params.action === 'FADE'
+        ? params.stance === 'doom'
+          ? 'bloom'
+          : 'doom'
+        : params.stance,
     topic: params.topic,
-    serializedTx: serializedTxs[0],
-    serializedTxs,
-    recentBlockhash: txsToSimulate[0]?.recentBlockhash ?? '',
-    lookupTableAddress: lookupTable?.key.toBase58() ?? null,
+    serializedTx: '',
+    serializedTxs: [],
+    recentBlockhash: '',
+    lookupTableAddress: null,
     preparedMarketIds: quoteSummary.map((q) => q.marketIdHex),
     legs: ensured.map((e) => e.blueprint),
     quoteSummary,
     counterTake: params.counterTake,
-    simulationOk,
-    simulationWarning,
+    simulationOk: true,
+    simulationWarning: null,
+    executionMode: 'deposit_balance',
+    availableBalanceUsdc,
   };
 }
 
 /**
- * Prepares a 1-click early exit (`yesToUsdc` / `noToUsdc`) VersionedTransaction for an open position.
+ * Zoomer (`trader`):
+ * Atomically locks user's deposited mUSDC balance, executes every leg on Solana Devnet
+ * using Boomer's Vault (`WARDEN_KEYPAIR`), reconciles partial failures, and records
+ * positions & ledger transactions.
  */
-export async function prepareSellPositionTx(params: {
+export async function executeDepositTrade(params: {
+  warden: WardenService;
+  thesisId?: string;
+  action: TradeAction;
+  userAddress: string;
+  amountUsd: number;
+  entryMode: ThesisEntryMode;
+  topic: string;
+  stance: ThesisStance;
+  rawText?: string | null;
+  isPublic?: boolean;
+  counterTake?: string | null;
+  legs: ThesisLegBlueprint[];
+  slippageBps?: number;
+}): Promise<ExecuteTradeResponse> {
+  const wardenKeypair = params.warden.getWardenKeypair();
+  if (!wardenKeypair) {
+    throw new HttpError(500, 'Doblo Vault (WARDEN_KEYPAIR) is not configured on backend.');
+  }
+
+  const totalMicro = Math.round(params.amountUsd * 1_000_000);
+  const slippageBps = Math.max(params.slippageBps ?? 300, 300);
+
+  const wardenBal = await params.warden.getWardenBalances();
+  if (wardenBal.usdc < params.amountUsd) {
+    throw new HttpError(
+      503,
+      `Doblo vault mUSDC liquidity (${wardenBal.usdc.toFixed(2)}) is below $${params.amountUsd.toFixed(2)}.`,
+    );
+  }
+  if (wardenBal.sol < 0.02) {
+    throw new HttpError(503, 'Doblo vault SOL balance is too low to broadcast Devnet swaps.');
+  }
+
+  await lockSolWalletBalance(params.userAddress, totalMicro, PROTOCOL_MIN_BET_USD);
+  let settledInLedger = false;
+
+  try {
+    const orientedLegs: ThesisLegBlueprint[] = params.legs.map((leg) => ({
+      ...leg,
+      side: params.action === 'FADE' ? (leg.side === 'YES' ? 'NO' : 'YES') : leg.side,
+    }));
+
+    const ensured = await params.warden.ensurePoolsForLegs({
+      legs: orientedLegs,
+      thesisId: params.thesisId,
+      topic: params.topic,
+    });
+
+    const weights = ensured.map((e) => Math.max(100, e.blueprint.weightBps));
+    const legMicros = allocateUsdMicroAcrossLegs(params.amountUsd, weights);
+    const wardenPub = wardenKeypair.publicKey;
+    const wardenPubStr = wardenPub.toBase58();
+
+    const creatorAuthorities = ensured.map(
+      (item) =>
+        new PublicKey(
+          item.blueprint.creatorAuthority || item.marketAccount.authority.toBase58(),
+        ),
+    );
+    const feeAtaIxs = await params.warden.getMissingFeeAtaInstructions(
+      wardenPub,
+      creatorAuthorities,
+    );
+    if (feeAtaIxs.length > 0) {
+      const feeBuilt = await compileInstructionsToV0Tx({
+        connection: params.warden.connection,
+        payer: wardenPub,
+        instructions: feeAtaIxs,
+        computeUnitLimit: 250_000,
+      });
+      feeBuilt.tx.sign([wardenKeypair]);
+      const feeSig = await sendSignedV0TxWithLogs(params.warden.connection, feeBuilt.tx);
+      await params.warden.connection.confirmTransaction(feeSig, 'confirmed');
+    }
+
+    const succeededLegs: Array<{
+      sig: string;
+      legMicro: number;
+      bp: ThesisLegBlueprint;
+      marketIdHex: string;
+      marketPda: string;
+      onchainMarketId: number | null;
+      sourceType: 'MIRRORED' | 'CUSTOM_PYTH' | 'CUSTOM_EVENT';
+      creatorAuthority: string;
+      yesMint: string;
+      noMint: string;
+      outcomeMint: string;
+      shares: number;
+      entryPrice: number;
+      feeUsdc: number;
+    }> = [];
+    const failedLegs: Array<{ question: string; legMicro: number; reason: string }> = [];
+
+    for (let i = 0; i < ensured.length; i++) {
+      const item = ensured[i];
+      const bp = item.blueprint;
+      const legMicro = legMicros[i];
+      const marketPda = new PublicKey(bp.marketPda!);
+      const creatorAuthority = new PublicKey(
+        bp.creatorAuthority || item.marketAccount.authority.toBase58(),
+      );
+      const direction: 'usdcToYes' | 'usdcToNo' =
+        bp.side === 'YES' ? 'usdcToYes' : 'usdcToNo';
+
+      try {
+        let freshAcct =
+          (await params.warden.readClient.fetchMarket(marketPda)) ?? item.marketAccount;
+        let nowSecs = Math.floor(Date.now() / 1000);
+        let st = marketState(freshAcct, nowSecs);
+        let swapInMicro = legMicro;
+
+        if (item.needsLiquiditySeed || st.lEff <= 0) {
+          const depositMicro = Math.max(500_000, Math.floor(legMicro * 0.35));
+          swapInMicro = Math.max(100_000, legMicro - depositMicro);
+          const seedBuilt = await buildDepositOnlyVersionedTx({
+            connection: params.warden.connection,
+            client: params.warden.readClient,
+            userPubkey: wardenPub,
+            deposits: [{ marketPda, depositMicro }],
+          });
+          seedBuilt.tx.sign([wardenKeypair]);
+          const seedSig = await sendSignedV0TxWithLogs(params.warden.connection, seedBuilt.tx);
+          await params.warden.connection.confirmTransaction(seedSig, 'confirmed');
+
+          freshAcct = (await params.warden.readClient.fetchMarket(marketPda)) ?? freshAcct;
+          nowSecs = Math.floor(Date.now() / 1000);
+          st = marketState(freshAcct, nowSecs);
+        }
+
+        const q = quoteSwap(freshAcct, direction, swapInMicro, nowSecs);
+        const minOutMicro = Math.max(1, minOutput(q, slippageBps));
+
+        const swapBuilt = await buildMultiLegSwapVersionedTx({
+          connection: params.warden.connection,
+          client: params.warden.readClient,
+          userPubkey: wardenPub,
+          legs: [
+            {
+              marketPda,
+              creatorAuthority,
+              direction,
+              amountInMicro: swapInMicro,
+              minOutputMicro: minOutMicro,
+            },
+          ],
+          computeUnitLimit: PM_AMM_HEAVY_COMPUTE_UNITS,
+        });
+        swapBuilt.tx.sign([wardenKeypair]);
+        const sig = await sendSignedV0TxWithLogs(params.warden.connection, swapBuilt.tx);
+        await params.warden.connection.confirmTransaction(sig, 'confirmed');
+
+        const confirmedTx = await params.warden.waitForConfirmedTransaction(sig);
+        const yesMint = params.warden.readClient.yesMint(marketPda).toBase58();
+        const noMint = params.warden.readClient.noMint(marketPda).toBase58();
+        const outcomeMint = bp.side === 'YES' ? yesMint : noMint;
+
+        const preByIdx = new Map<number, number>();
+        for (const pre of confirmedTx?.meta?.preTokenBalances ?? []) {
+          if (pre.owner === wardenPubStr && pre.mint === outcomeMint) {
+            preByIdx.set(pre.accountIndex, Number(pre.uiTokenAmount.uiAmountString ?? 0));
+          }
+        }
+        let observedShares = 0;
+        for (const post of confirmedTx?.meta?.postTokenBalances ?? []) {
+          if (post.owner === wardenPubStr && post.mint === outcomeMint) {
+            const before = preByIdx.get(post.accountIndex) ?? 0;
+            const after = Number(post.uiTokenAmount.uiAmountString ?? 0);
+            observedShares += Math.max(0, after - before);
+          }
+        }
+
+        const shares = observedShares > 0 ? observedShares : q.out / 1_000_000;
+        succeededLegs.push({
+          sig,
+          legMicro,
+          bp,
+          marketIdHex: item.marketRecord.market_id_hex,
+          marketPda: item.marketRecord.market_pda,
+          onchainMarketId: item.marketRecord.onchain_market_id ?? null,
+          sourceType: item.marketRecord.source_type,
+          creatorAuthority: creatorAuthority.toBase58(),
+          yesMint,
+          noMint,
+          outcomeMint,
+          shares,
+          entryPrice: bp.side === 'YES' ? st.price : 1 - st.price,
+          feeUsdc: q.fee / 1_000_000,
+        });
+      } catch (legErr) {
+        failedLegs.push({
+          question: bp.question,
+          legMicro,
+          reason: legErr instanceof Error ? legErr.message : String(legErr),
+        });
+      }
+    }
+
+    if (succeededLegs.length === 0) {
+      await refundSolWalletLocked(params.userAddress, totalMicro);
+      settledInLedger = true;
+      await insertSolWalletTransaction({
+        user_address: params.userAddress,
+        type: 'bet_refund',
+        usdc_amount_raw: totalMicro,
+        usd_amount: totalMicro / 1_000_000,
+        status: 'refunded',
+        metadata: { source: 'trade_failed_refund', failedLegs },
+      }).catch(() => undefined);
+      throw new HttpError(
+        400,
+        failedLegs[0]?.reason || 'All trade legs failed on Solana Devnet.',
+      );
+    }
+
+    const succeededMicro = succeededLegs.reduce((sum, l) => sum + l.legMicro, 0);
+    const failedMicro = Math.max(0, totalMicro - succeededMicro);
+    const primarySig = succeededLegs[0].sig;
+
+    let accountRow = await finalizeSolWalletDebit(params.userAddress, succeededMicro);
+    if (failedMicro > 0) {
+      accountRow = await refundSolWalletLocked(params.userAddress, failedMicro);
+      await insertSolWalletTransaction({
+        user_address: params.userAddress,
+        type: 'bet_refund',
+        usdc_amount_raw: failedMicro,
+        usd_amount: failedMicro / 1_000_000,
+        status: 'refunded',
+        metadata: { source: 'trade_partial_refund', failedLegs },
+      }).catch(() => undefined);
+    }
+    settledInLedger = true;
+
+    const sb = getSupabaseClient();
+    let parentThesis: ThesisRecord | null = null;
+    if (params.thesisId) {
+      parentThesis = await getThesisById(params.thesisId);
+    }
+
+    const effectiveUsd = Number((succeededMicro / 1_000_000).toFixed(6));
+    const stakeMicroStr = String(succeededMicro);
+    let targetThesis: ThesisRecord;
+
+    if (
+      parentThesis &&
+      parentThesis.status === 'open' &&
+      params.action === 'ORIGINAL' &&
+      parentThesis.user_address === params.userAddress
+    ) {
+      await updateThesis(parentThesis.id, {
+        status: 'active',
+        trade_tx_sig: primarySig,
+        legs_blueprint: orientedLegs,
+        counter_take: params.counterTake ?? parentThesis.counter_take ?? null,
+      });
+      await sb
+        .from('sol_theses')
+        .update({
+          amount_usd: effectiveUsd,
+          stake_usdc_raw: stakeMicroStr,
+          deposit_amount_raw: stakeMicroStr,
+          funding_source: 'deposit_balance',
+          swap_tx_hash: primarySig,
+          position_tx_hash: primarySig,
+          ...(typeof params.isPublic === 'boolean' ? { is_public: params.isPublic } : {}),
+        })
+        .eq('id', parentThesis.id);
+      targetThesis = (await getThesisById(parentThesis.id)) ?? parentThesis;
+    } else {
+      const effectiveStance: ThesisStance =
+        params.action === 'FADE'
+          ? (parentThesis?.stance ?? params.stance) === 'doom'
+            ? 'bloom'
+            : 'doom'
+          : params.stance;
+
+      targetThesis = await upsertThesis({
+        onchain_thesis_id: `sol:${primarySig.slice(0, 24)}`,
+        user_address: params.userAddress,
+        topic: parentThesis?.topic ?? params.topic,
+        stance: effectiveStance,
+        entry_mode: params.entryMode,
+        raw_text: params.rawText ?? parentThesis?.raw_text ?? null,
+        is_public: params.action === 'ORIGINAL' ? (params.isPublic ?? true) : false,
+        parent_thesis_id: parentThesis?.id ?? null,
+        trade_action: params.action,
+        counter_take: params.counterTake ?? parentThesis?.counter_take ?? null,
+        legs_blueprint: orientedLegs,
+        amount_usd: effectiveUsd,
+        stake_usdc_raw: stakeMicroStr,
+        funding_source: 'deposit_balance',
+        trade_tx_sig: primarySig,
+        status: 'active',
+      });
+    }
+
+    await insertSolWalletTransaction({
+      user_address: params.userAddress,
+      type: 'bet_debit',
+      token_address: params.warden.readClient.collateralMint.toBase58(),
+      token_symbol: 'USDC',
+      usdc_amount_raw: succeededMicro,
+      usd_amount: effectiveUsd,
+      tx_hash: primarySig,
+      reference_id: targetThesis.id,
+      status: 'completed',
+      metadata: {
+        source: 'trade_entry',
+        thesisId: targetThesis.id,
+        action: params.action,
+        legCount: succeededLegs.length,
+        signatures: succeededLegs.map((l) => l.sig),
+      },
+    }).catch(() => undefined);
+
+    const marketPdas = succeededLegs.map((l) => new PublicKey(l.marketPda));
+    const freshAccounts = await fetchMarkets(params.warden.readClient, marketPdas).catch(
+      () => [],
+    );
+
+    const positionInputs = await Promise.all(
+      succeededLegs.map(async (leg, idx) => {
+        const fresh = freshAccounts[idx];
+        const pda = new PublicKey(leg.marketPda);
+        let currentPrice = leg.entryPrice;
+
+        if (fresh) {
+          const decoded = toDevnetPmAmmMarket(params.warden.readClient, pda, fresh);
+          currentPrice = leg.bp.side === 'YES' ? decoded.yesPrice : decoded.noPrice;
+          await sb
+            .from('sol_markets')
+            .update({
+              yes_price: decoded.yesPrice,
+              reserve_yes: decoded.reserveYes,
+              reserve_no: decoded.reserveNo,
+              liquidity_l0: decoded.lZero,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('market_pda', decoded.marketPda);
+        }
+
+        const effectiveCreator = fresh?.authority.toBase58() ?? leg.creatorAuthority;
+        if (effectiveCreator === wardenPubStr && leg.feeUsdc > 0) {
+          const creatorFeeUsdc = Number((leg.feeUsdc * 0.5).toFixed(6));
+          const dist = await recordStanFeeDistribution({
+            marketPda: leg.marketPda,
+            marketIdHex: leg.marketIdHex,
+            topic: targetThesis.topic,
+            tradeTxSig: leg.sig,
+            tradeAction: params.action,
+            swapVolumeUsdc: leg.legMicro / 1_000_000,
+            creatorFeeUsdc,
+          }).catch(() => ({ distributedUsdc: 0, stanCount: 0 }));
+
+          if (dist.distributedUsdc > 0) {
+            await appendAgentLog({
+              thesisId: targetThesis.id,
+              agentRole: 'warden',
+              eventType: 'stan_fee',
+              message: `Boomer routed ${dist.distributedUsdc.toFixed(4)} mUSDC creator swap fees to ${dist.stanCount} ${targetThesis.topic} Stan LP(s).`,
+              txHash: leg.sig,
+              metadata: {
+                marketPda: leg.marketPda,
+                topic: targetThesis.topic,
+                distributedUsdc: dist.distributedUsdc,
+                stanCount: dist.stanCount,
+              },
+            });
+          }
+        }
+
+        return {
+          thesis_id: targetThesis.id,
+          onchain_position_id: leg.onchainMarketId,
+          condition_id: leg.bp.conditionId,
+          market_slug: leg.marketIdHex,
+          question: leg.bp.question,
+          side: leg.bp.side,
+          entry_price: leg.entryPrice,
+          current_price: currentPrice,
+          collateral_usdc: leg.legMicro / 1_000_000,
+          shares: leg.shares,
+          rationale: leg.bp.rationale,
+          status: 'OPEN' as const,
+          market_id_hex: leg.marketIdHex,
+          onchain_market_id: leg.onchainMarketId,
+          market_pda: leg.marketPda,
+          yes_mint: leg.yesMint,
+          no_mint: leg.noMint,
+          position_pda: leg.outcomeMint,
+          user_address: params.userAddress,
+          source_type: leg.sourceType,
+          trade_tx_sig: leg.sig,
+        };
+      }),
+    );
+
+    const positions = await insertPositions(positionInputs);
+
+    await appendAgentLog({
+      thesisId: targetThesis.id,
+      agentRole: 'trader',
+      eventType: 'pm_amm_swap',
+      message: `Zoomer executed ${params.action} from Doblo balance ($${effectiveUsd.toFixed(
+        2,
+      )} mUSDC across ${positions.length} pm-AMM pools) for ${params.userAddress.slice(0, 6)}...`,
+      txHash: primarySig,
+      metadata: {
+        action: params.action,
+        amountUsd: effectiveUsd,
+        positionCount: positions.length,
+        signatures: succeededLegs.map((l) => l.sig),
+        marketPdas: succeededLegs.map((l) => l.marketPda),
+        partialRefundUsdc: failedMicro > 0 ? failedMicro / 1_000_000 : 0,
+      },
+    });
+
+    return {
+      ok: true,
+      thesis: targetThesis,
+      positions,
+      signatures: succeededLegs.map((l) => l.sig),
+      primarySignature: primarySig,
+      ...(failedMicro > 0 ? { partialRefundUsdc: failedMicro / 1_000_000 } : {}),
+      account: formatWalletAccountSummary(accountRow),
+    };
+  } catch (err) {
+    if (!settledInLedger) {
+      await refundSolWalletLocked(params.userAddress, totalMicro).catch((refundErr) => {
+        console.error('CRITICAL: Failed refunding locked bet balance:', refundErr);
+      });
+    }
+    throw err;
+  }
+}
+
+/**
+ * Zoomer (`trader`):
+ * Sells an open deposit-funded position on-chain via Boomer's Vault (`WARDEN_KEYPAIR`)
+ * and credits the exact mUSDC proceeds directly to the user's Doblo balance.
+ */
+export async function executeSellPosition(params: {
   warden: WardenService;
   positionId: string;
   userAddress: string;
   sellBps?: number;
   slippageBps?: number;
 }): Promise<{
-  positionId: string;
-  marketPda: string;
-  direction: 'yesToUsdc' | 'noToUsdc';
-  sharesSold: number;
-  estimatedUsdcOut: number;
-  minUsdcOut: number;
-  serializedTx: string;
-  recentBlockhash: string;
-  simulationOk: boolean;
-  simulationWarning: string | null;
+  ok: boolean;
+  position: PositionRecord;
+  payoutUsdc: number;
+  signature: string;
+  account: WalletAccountSummary;
 }> {
-  const pos = await getPositionById(params.positionId);
-  if (!pos) throw new Error(`Position ${params.positionId} not found.`);
-  if (!pos.market_pda) throw new Error(`Position ${params.positionId} has no market_pda.`);
-
-  const userPubkey = new PublicKey(params.userAddress);
-  const marketPda = new PublicKey(pos.market_pda);
-  const acct = await params.warden.readClient.fetchMarket(marketPda);
-  if (!acct) throw new Error(`Market ${pos.market_pda} not found on Devnet.`);
-
-  const st = marketState(acct);
-  if (st.resolved || st.expired) {
-    throw new Error('Market is already expired or resolved; use claim winnings instead of early sell.');
+  if (inFlightPositionIds.has(params.positionId)) {
+    throw new HttpError(409, 'Position sell already in progress.');
   }
+  inFlightPositionIds.add(params.positionId);
 
-  const sellBps = Math.max(100, Math.min(10_000, params.sellBps ?? 10_000));
-  const slippageBps = params.slippageBps ?? 200;
-
-  const yesMint = params.warden.readClient.yesMint(marketPda);
-  const noMint = params.warden.readClient.noMint(marketPda);
-  const outcomeMint = pos.side === 'YES' ? yesMint : noMint;
-  const userOutcomeAta = getAssociatedTokenAddressSync(
-    outcomeMint,
-    userPubkey,
-    false,
-    TOKEN_PROGRAM_ID,
-    ASSOCIATED_TOKEN_PROGRAM_ID,
-  );
-
-  let sellMicro = Math.floor((pos.shares * 1_000_000 * sellBps) / 10_000);
-  const ataInfo = await params.warden.connection.getAccountInfo(userOutcomeAta, 'confirmed');
-  if (ataInfo && ataInfo.data.length >= 72) {
-    const onchainRaw = Number(ataInfo.data.readBigUInt64LE(64));
-    if (onchainRaw > 0) {
-      sellMicro = Math.min(sellMicro, Math.floor((onchainRaw * sellBps) / 10_000));
-    }
-  }
-  if (sellMicro <= 0) {
-    throw new Error('No outcome shares available to sell on-chain.');
-  }
-
-  const direction: 'yesToUsdc' | 'noToUsdc' = pos.side === 'YES' ? 'yesToUsdc' : 'noToUsdc';
-  const q = quoteSwap(acct, direction, sellMicro);
-  const minUsdcOutMicro = Math.max(1, minOutput(q, slippageBps));
-
-  const feeAtas = await params.warden.getMissingFeeAtaInstructions(userPubkey, [acct.authority]);
-  const usdcAta = getAssociatedTokenAddressSync(
-    acct.collateralMint,
-    userPubkey,
-    false,
-    TOKEN_PROGRAM_ID,
-    ASSOCIATED_TOKEN_PROGRAM_ID,
-  );
-  const userUsdcAtaIx = createAssociatedTokenAccountIdempotentInstruction(
-    userPubkey,
-    usdcAta,
-    userPubkey,
-    acct.collateralMint,
-    TOKEN_PROGRAM_ID,
-    ASSOCIATED_TOKEN_PROGRAM_ID,
-  );
-
-  const built = await buildMultiLegSwapVersionedTx({
-    connection: params.warden.connection,
-    client: params.warden.readClient,
-    userPubkey,
-    legs: [
-      {
-        marketPda,
-        creatorAuthority: acct.authority,
-        direction,
-        amountInMicro: sellMicro,
-        minOutputMicro: minUsdcOutMicro,
-      },
-    ],
-    prependInstructions: [userUsdcAtaIx, ...feeAtas],
-  });
-
-  let simulationOk = false;
-  let simulationWarning: string | null = null;
   try {
-    const sim = await params.warden.connection.simulateTransaction(built.tx, {
-      sigVerify: false,
-      replaceRecentBlockhash: true,
-    });
-    if (sim.value.err) {
-      simulationWarning = `Sell simulation note: ${JSON.stringify(sim.value.err)}`;
-    } else {
-      simulationOk = true;
+    const wardenKeypair = params.warden.getWardenKeypair();
+    if (!wardenKeypair) {
+      throw new HttpError(500, 'Doblo Vault (WARDEN_KEYPAIR) is not configured on backend.');
     }
-  } catch (err) {
-    simulationWarning = `Sell simulation skipped: ${err instanceof Error ? err.message : String(err)}`;
-  }
 
-  return {
-    positionId: pos.id,
-    marketPda: pos.market_pda,
-    direction,
-    sharesSold: sellMicro / 1_000_000,
-    estimatedUsdcOut: q.out / 1_000_000,
-    minUsdcOut: minUsdcOutMicro / 1_000_000,
-    serializedTx: Buffer.from(built.tx.serialize()).toString('base64'),
-    recentBlockhash: built.recentBlockhash,
-    simulationOk,
-    simulationWarning,
-  };
-}
+    const pos = await getPositionById(params.positionId);
+    if (!pos) throw new HttpError(404, `Position ${params.positionId} not found.`);
+    if (pos.status !== 'OPEN') {
+      throw new HttpError(400, `Position is ${pos.status}, not OPEN.`);
+    }
+    if (!pos.market_pda) {
+      throw new HttpError(400, `Position ${params.positionId} has no market_pda.`);
+    }
 
-/**
- * Prepares a 1-click `claimWinnings` VersionedTransaction for a resolved winning position.
- */
-export async function prepareClaimPositionTx(params: {
-  warden: WardenService;
-  positionId: string;
-  userAddress: string;
-}): Promise<{
-  positionId: string;
-  marketPda: string;
-  estimatedPayoutUsdc: number;
-  serializedTx: string;
-  recentBlockhash: string;
-  simulationOk: boolean;
-  simulationWarning: string | null;
-}> {
-  const pos = await getPositionById(params.positionId);
-  if (!pos) throw new Error(`Position ${params.positionId} not found.`);
-  if (!pos.market_pda) throw new Error(`Position ${params.positionId} has no market_pda.`);
+    const parentThesis = await getThesisById(pos.thesis_id);
+    const ownerAddress = pos.user_address || parentThesis?.user_address || null;
+    if (ownerAddress !== params.userAddress) {
+      throw new HttpError(403, 'You do not own this position.');
+    }
+    if (parentThesis?.funding_source && parentThesis.funding_source !== 'deposit_balance') {
+      throw new HttpError(
+        400,
+        'Legacy on-wallet positions are held in your external wallet, not the Doblo vault.',
+      );
+    }
 
-  const userPubkey = new PublicKey(params.userAddress);
-  const marketPda = new PublicKey(pos.market_pda);
-  const acct = await params.warden.readClient.fetchMarket(marketPda);
-  if (!acct) throw new Error(`Market ${pos.market_pda} not found on Devnet.`);
+    const marketPda = new PublicKey(pos.market_pda);
+    const acct = await params.warden.readClient.fetchMarket(marketPda);
+    if (!acct) {
+      throw new HttpError(404, `Market ${pos.market_pda} not found on Devnet.`);
+    }
 
-  const st = marketState(acct);
-  if (!st.resolved || !st.winner) {
-    throw new Error(`Market ${pos.market_pda} is not resolved on-chain yet.`);
-  }
-  const winningSide = st.winner === 'yes' ? 'YES' : 'NO';
-  if (winningSide !== pos.side) {
-    throw new Error(`Position side ${pos.side} lost (winning side is ${winningSide}).`);
-  }
+    const st = marketState(acct);
+    if (st.resolved || st.expired) {
+      throw new HttpError(
+        400,
+        'Market is already expired or resolved; claim winnings instead of early sell.',
+      );
+    }
 
-  const yesMint = params.warden.readClient.yesMint(marketPda);
-  const noMint = params.warden.readClient.noMint(marketPda);
-  const preIxs: TransactionInstruction[] = [
-    acct.collateralMint,
-    yesMint,
-    noMint,
-  ].map((mint) => {
-    const ata = getAssociatedTokenAddressSync(
-      mint,
-      userPubkey,
+    const wardenPub = wardenKeypair.publicKey;
+    const wardenPubStr = wardenPub.toBase58();
+    const sellBps = Math.max(100, Math.min(10_000, params.sellBps ?? 10_000));
+    const slippageBps = Math.max(params.slippageBps ?? 300, 300);
+
+    const yesMint = params.warden.readClient.yesMint(marketPda);
+    const noMint = params.warden.readClient.noMint(marketPda);
+    const outcomeMint = pos.side === 'YES' ? yesMint : noMint;
+    const wardenOutcomeAta = getAssociatedTokenAddressSync(
+      outcomeMint,
+      wardenPub,
       false,
       TOKEN_PROGRAM_ID,
       ASSOCIATED_TOKEN_PROGRAM_ID,
     );
-    return createAssociatedTokenAccountIdempotentInstruction(
-      userPubkey,
-      ata,
-      userPubkey,
-      mint,
+
+    const ataInfo = await params.warden.connection.getAccountInfo(wardenOutcomeAta, 'confirmed');
+    const wardenAtaRaw =
+      ataInfo && ataInfo.data.length >= 72 ? Number(ataInfo.data.readBigUInt64LE(64)) : 0;
+
+    if (wardenAtaRaw < 1000) {
+      throw new HttpError(
+        400,
+        'No outcome shares available in the Doblo vault for this position.',
+      );
+    }
+
+    // Cap strictly by this user's tracked shares so pooled ATAs never oversell other users' shares.
+    const userShareMicro = Math.floor((pos.shares * 1_000_000 * sellBps) / 10_000);
+    const sellMicro = Math.min(userShareMicro, wardenAtaRaw);
+    if (sellMicro <= 0) {
+      throw new HttpError(400, 'Position share amount is too small to sell.');
+    }
+
+    const direction: 'yesToUsdc' | 'noToUsdc' = pos.side === 'YES' ? 'yesToUsdc' : 'noToUsdc';
+    const q = quoteSwap(acct, direction, sellMicro);
+    const minUsdcOutMicro = Math.max(1, minOutput(q, slippageBps));
+
+    const feeAtas = await params.warden.getMissingFeeAtaInstructions(wardenPub, [acct.authority]);
+    const usdcAta = getAssociatedTokenAddressSync(
+      acct.collateralMint,
+      wardenPub,
+      false,
       TOKEN_PROGRAM_ID,
       ASSOCIATED_TOKEN_PROGRAM_ID,
     );
-  });
+    const userUsdcAtaIx = createAssociatedTokenAccountIdempotentInstruction(
+      wardenPub,
+      usdcAta,
+      wardenPub,
+      acct.collateralMint,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID,
+    );
 
-  const claimIx = await params.warden.readClient.ix.claimWinnings({
-    signer: userPubkey,
-    market: marketPda,
-    collateralMint: acct.collateralMint,
-  });
-
-  const built = await compileInstructionsToV0Tx({
-    connection: params.warden.connection,
-    payer: userPubkey,
-    instructions: [...preIxs, claimIx],
-    computeUnitLimit: PM_AMM_HEAVY_COMPUTE_UNITS,
-  });
-
-  let simulationOk = false;
-  let simulationWarning: string | null = null;
-  try {
-    const sim = await params.warden.connection.simulateTransaction(built.tx, {
-      sigVerify: false,
-      replaceRecentBlockhash: true,
+    const built = await buildMultiLegSwapVersionedTx({
+      connection: params.warden.connection,
+      client: params.warden.readClient,
+      userPubkey: wardenPub,
+      legs: [
+        {
+          marketPda,
+          creatorAuthority: acct.authority,
+          direction,
+          amountInMicro: sellMicro,
+          minOutputMicro: minUsdcOutMicro,
+        },
+      ],
+      prependInstructions: [userUsdcAtaIx, ...feeAtas],
+      computeUnitLimit: PM_AMM_HEAVY_COMPUTE_UNITS,
     });
-    if (sim.value.err) {
-      simulationWarning = `Claim simulation note: ${JSON.stringify(sim.value.err)}`;
-    } else {
-      simulationOk = true;
-    }
-  } catch (err) {
-    simulationWarning = `Claim simulation skipped: ${err instanceof Error ? err.message : String(err)}`;
-  }
+    built.tx.sign([wardenKeypair]);
+    const sig = await sendSignedV0TxWithLogs(params.warden.connection, built.tx);
+    await params.warden.connection.confirmTransaction(sig, 'confirmed');
 
-  return {
-    positionId: pos.id,
-    marketPda: pos.market_pda,
-    estimatedPayoutUsdc: pos.shares,
-    serializedTx: Buffer.from(built.tx.serialize()).toString('base64'),
-    recentBlockhash: built.recentBlockhash,
-    simulationOk,
-    simulationWarning,
-  };
+    const confirmedTx = await params.warden.waitForConfirmedTransaction(sig);
+    const usdcMint = params.warden.readClient.collateralMint.toBase58();
+    const preByIdx = new Map<number, number>();
+    for (const pre of confirmedTx?.meta?.preTokenBalances ?? []) {
+      if (pre.owner === wardenPubStr && pre.mint === usdcMint) {
+        preByIdx.set(pre.accountIndex, Number(pre.uiTokenAmount.uiAmountString ?? 0));
+      }
+    }
+    let usdcDelta = 0;
+    for (const post of confirmedTx?.meta?.postTokenBalances ?? []) {
+      if (post.owner === wardenPubStr && post.mint === usdcMint) {
+        const before = preByIdx.get(post.accountIndex) ?? 0;
+        const after = Number(post.uiTokenAmount.uiAmountString ?? 0);
+        usdcDelta += Math.max(0, after - before);
+      }
+    }
+
+    const payoutUsdc = Number(
+      (usdcDelta > 0 ? usdcDelta : q.out / 1_000_000).toFixed(6),
+    );
+    const payoutRaw = Math.floor(payoutUsdc * 1_000_000);
+
+    const sb = getSupabaseClient();
+    const { data: updatedPos, error: updErr } = await sb
+      .from('sol_positions')
+      .update({
+        status: 'CLOSED',
+        payout_usdc: payoutUsdc,
+        settlement_tx_hash: sig,
+        claim_tx_sig: sig,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', pos.id)
+      .select('*')
+      .single();
+    if (updErr) throw new Error(`Failed updating position ${pos.id}: ${updErr.message}`);
+
+    const siblingPositions = await getPositionsByThesisId(pos.thesis_id);
+    if (siblingPositions.length > 0 && siblingPositions.every((p) => p.status !== 'OPEN')) {
+      await updateThesis(pos.thesis_id, { status: 'settled' }).catch(() => undefined);
+    }
+
+    const accountRow = await creditSolWalletBalance(params.userAddress, payoutRaw);
+    await insertSolWalletTransaction({
+      user_address: params.userAddress,
+      type: 'winnings_credit',
+      token_address: usdcMint,
+      token_symbol: 'USDC',
+      usdc_amount_raw: payoutRaw,
+      usd_amount: payoutUsdc,
+      tx_hash: sig,
+      reference_id: pos.id,
+      status: 'completed',
+      metadata: { source: 'trade_sell', positionId: pos.id, marketPda: pos.market_pda },
+    }).catch(() => undefined);
+
+    // Update market snapshot & Stan creator fee distribution
+    const freshAfter = await params.warden.readClient.fetchMarket(marketPda).catch(() => null);
+    if (freshAfter) {
+      const decoded = toDevnetPmAmmMarket(params.warden.readClient, marketPda, freshAfter);
+      await sb
+        .from('sol_markets')
+        .update({
+          yes_price: decoded.yesPrice,
+          reserve_yes: decoded.reserveYes,
+          reserve_no: decoded.reserveNo,
+          liquidity_l0: decoded.lZero,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('market_pda', decoded.marketPda);
+    }
+
+    if (acct.authority.toBase58() === wardenPubStr && payoutUsdc > 0) {
+      const { data: mktRow } = await sb
+        .from('sol_markets')
+        .select('market_id_hex, topic')
+        .eq('market_pda', pos.market_pda)
+        .maybeSingle();
+      const grossUsdc = payoutUsdc / 0.98;
+      const creatorFeeUsdc = Number((grossUsdc * 0.01).toFixed(6));
+      await recordStanFeeDistribution({
+        marketPda: pos.market_pda,
+        marketIdHex:
+          (mktRow as { market_id_hex?: string } | null)?.market_id_hex ||
+          pos.market_id_hex ||
+          pos.market_slug,
+        topic: (mktRow as { topic?: string | null } | null)?.topic ?? null,
+        tradeTxSig: sig,
+        tradeAction: 'SELL',
+        swapVolumeUsdc: grossUsdc,
+        creatorFeeUsdc,
+      }).catch(() => undefined);
+    }
+
+    await appendAgentLog({
+      thesisId: pos.thesis_id,
+      agentRole: 'trader',
+      eventType: 'pm_amm_sell',
+      message: `Zoomer sold "${pos.question}" for $${payoutUsdc.toFixed(2)} mUSDC (credited to Doblo balance).`,
+      txHash: sig,
+      metadata: { positionId: pos.id, payoutUsdc, userAddress: params.userAddress },
+    });
+
+    return {
+      ok: true,
+      position: updatedPos as PositionRecord,
+      payoutUsdc,
+      signature: sig,
+      account: formatWalletAccountSummary(accountRow),
+    };
+  } finally {
+    inFlightPositionIds.delete(params.positionId);
+  }
 }

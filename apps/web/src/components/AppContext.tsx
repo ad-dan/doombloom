@@ -8,9 +8,11 @@ import type {
   ResolverReputationRecord,
   ResolversFeedResponse,
   SolMarketRecord,
+  SolWalletTransactionRecord,
   StanPositionRecord,
   ThesisRecord,
   TopicsFeedResponse,
+  WalletAccountOverviewResponse,
 } from '@doomorbloom/shared';
 import { FALLBACK_TOPICS, TOP_TOPIC_BUTTON_COUNT } from '@doomorbloom/shared';
 import type { SendTransactionOptions } from '@solana/wallet-adapter-base';
@@ -32,6 +34,7 @@ import {
   getStandardWalletAdapter,
   getWalletDevnetStatus,
   sendVersionedTxOnDevnet,
+  signWalletMessage,
   type WalletDevnetStatus,
 } from '@/lib/solana';
 import {
@@ -87,7 +90,14 @@ interface AppContextValue {
   walletDialogOpen: boolean;
   setWalletDialogOpen: (open: boolean) => void;
   solBalance: number | null;
-  usdcBalance: number | null;
+  onchainUsdcBalance: number | null;
+  depositBalance: number | null;
+  lockedBalance: number | null;
+  vaultAddress: string | null;
+  walletTransactions: SolWalletTransactionRecord[];
+  sessionAuthenticated: boolean;
+  ensureSession: () => Promise<string>;
+  authorizedFetch: (url: string, init?: RequestInit) => Promise<Response>;
   isLoadingBalances: boolean;
   refreshBalances: () => Promise<void>;
   isFundingWallet: boolean;
@@ -124,12 +134,53 @@ interface AppContextValue {
 }
 
 const ADMIN_STORAGE_KEY = 'doomorbloom_admin_mode';
+const SESSION_STORAGE_KEY = 'doomorbloom_session_v1';
+
+interface StoredWalletSession {
+  walletAddress: string;
+  token: string;
+  expiresAt: number;
+}
+
+function loadStoredSession(walletAddress: string | null): StoredWalletSession | null {
+  if (typeof window === 'undefined' || !walletAddress) return null;
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredWalletSession>;
+    if (
+      parsed.walletAddress === walletAddress &&
+      typeof parsed.token === 'string' &&
+      parsed.token.length > 0 &&
+      typeof parsed.expiresAt === 'number' &&
+      parsed.expiresAt > Date.now() + 30_000
+    ) {
+      return parsed as StoredWalletSession;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function saveStoredSession(session: StoredWalletSession | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!session) {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const { connection } = useConnection();
-  const { publicKey, wallet, sendTransaction } = useWallet();
+  const { publicKey, wallet, sendTransaction, signMessage } = useWallet();
 
   const walletAddress = useMemo(
     () => (publicKey ? publicKey.toBase58() : null),
@@ -183,10 +234,115 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const [walletDialogOpen, setWalletDialogOpen] = useState(false);
   const [solBalance, setSolBalance] = useState<number | null>(null);
-  const [usdcBalance, setUsdcBalance] = useState<number | null>(null);
+  const [onchainUsdcBalance, setOnchainUsdcBalance] = useState<number | null>(null);
+  const [depositBalance, setDepositBalance] = useState<number | null>(null);
+  const [lockedBalance, setLockedBalance] = useState<number | null>(null);
+  const [vaultAddress, setVaultAddress] = useState<string | null>(null);
+  const [walletTransactions, setWalletTransactions] = useState<SolWalletTransactionRecord[]>([]);
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const sessionInFlightRef = useRef<Promise<string> | null>(null);
   const [isLoadingBalances, setIsLoadingBalances] = useState(false);
   const [isFundingWallet, setIsFundingWallet] = useState(false);
   const [fundingNotice, setFundingNotice] = useState<FaucetNotice | null>(null);
+
+  useEffect(() => {
+    const stored = loadStoredSession(walletAddress);
+    setSessionToken(stored ? stored.token : null);
+    sessionInFlightRef.current = null;
+  }, [walletAddress]);
+
+  const clearSession = useCallback(() => {
+    setSessionToken(null);
+    saveStoredSession(null);
+  }, []);
+
+  const ensureSession = useCallback(async (): Promise<string> => {
+    if (!walletAddress) {
+      throw new Error('Connect your wallet first.');
+    }
+    const existing = loadStoredSession(walletAddress);
+    if (existing) {
+      setSessionToken(existing.token);
+      return existing.token;
+    }
+    if (sessionInFlightRef.current) {
+      return sessionInFlightRef.current;
+    }
+
+    const promise = (async () => {
+      const challengeRes = await fetch('/api/backend/api/auth/challenge', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userAddress: walletAddress }),
+      });
+      const challengeJson = (await challengeRes.json().catch(() => ({}))) as {
+        message?: string;
+        error?: string;
+      };
+      if (!challengeRes.ok || !challengeJson.message) {
+        throw new Error(challengeJson.error || 'Could not start wallet sign-in.');
+      }
+
+      const signature = await signWalletMessage({
+        message: challengeJson.message,
+        adapter: wallet?.adapter,
+        walletAddress,
+        fallbackSignMessage: signMessage,
+      });
+
+      const verifyRes = await fetch('/api/backend/api/auth/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          userAddress: walletAddress,
+          message: challengeJson.message,
+          signature,
+        }),
+      });
+      const verifyJson = (await verifyRes.json().catch(() => ({}))) as {
+        token?: string;
+        expiresAt?: number;
+        error?: string;
+      };
+      if (!verifyRes.ok || !verifyJson.token || !verifyJson.expiresAt) {
+        throw new Error(verifyJson.error || 'Wallet sign-in verification failed.');
+      }
+
+      const nextSession: StoredWalletSession = {
+        walletAddress,
+        token: verifyJson.token,
+        expiresAt: verifyJson.expiresAt,
+      };
+      saveStoredSession(nextSession);
+      setSessionToken(verifyJson.token);
+      return verifyJson.token;
+    })().finally(() => {
+      sessionInFlightRef.current = null;
+    });
+
+    sessionInFlightRef.current = promise;
+    return promise;
+  }, [signMessage, wallet, walletAddress]);
+
+  const authorizedFetch = useCallback(
+    async (url: string, init?: RequestInit): Promise<Response> => {
+      const token = await ensureSession();
+      const headers = new Headers(init?.headers);
+      headers.set('Authorization', `Bearer ${token}`);
+      const res = await fetch(url, { ...init, headers });
+      if (res.status === 401) {
+        clearSession();
+        if (isDemoWallet) {
+          const refreshed = await ensureSession();
+          const retryHeaders = new Headers(init?.headers);
+          retryHeaders.set('Authorization', `Bearer ${refreshed}`);
+          return fetch(url, { ...init, headers: retryHeaders });
+        }
+      }
+      return res;
+    },
+    [clearSession, ensureSession, isDemoWallet],
+  );
 
   const [adminMode, setAdminModeState] = useState(false);
   const [theses, setTheses] = useState<ThesisRecord[]>([]);
@@ -243,22 +399,41 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [adminMode, setAdminMode]);
 
   const refreshBalances = useCallback(async () => {
-    if (!publicKey) {
+    if (!publicKey || !walletAddress) {
       setSolBalance(null);
-      setUsdcBalance(null);
+      setOnchainUsdcBalance(null);
+      setDepositBalance(null);
+      setLockedBalance(null);
+      setWalletTransactions([]);
       return;
     }
     setIsLoadingBalances(true);
     try {
-      const bal = await fetchDevnetBalances(connection, publicKey);
-      setSolBalance(bal.sol);
-      setUsdcBalance(bal.usdc);
+      const [onchainRes, accountRes] = await Promise.all([
+        fetchDevnetBalances(connection, publicKey).catch(() => null),
+        fetch(`/api/backend/api/wallet/account?wallet=${encodeURIComponent(walletAddress)}`, {
+          cache: 'no-store',
+        })
+          .then((r) => (r.ok ? (r.json() as Promise<WalletAccountOverviewResponse>) : null))
+          .catch(() => null),
+      ]);
+
+      if (onchainRes) {
+        setSolBalance(onchainRes.sol);
+        setOnchainUsdcBalance(onchainRes.usdc);
+      }
+      if (accountRes) {
+        setDepositBalance(accountRes.account.availableUsdc);
+        setLockedBalance(accountRes.account.lockedUsdc);
+        setVaultAddress(accountRes.vaultAddress);
+        setWalletTransactions(accountRes.transactions);
+      }
     } catch {
-      // Keep previous balances on transient RPC failure
+      // Keep previous balances on transient failures
     } finally {
       setIsLoadingBalances(false);
     }
-  }, [connection, publicKey]);
+  }, [connection, publicKey, walletAddress]);
 
   useEffect(() => {
     void refreshBalances();
@@ -282,24 +457,20 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const json = (await res.json().catch(() => ({}))) as {
         error?: string;
         amount?: number;
-        solAmount?: number;
         alreadyFunded?: boolean;
         signature?: string | null;
       };
       if (!res.ok) {
         throw new Error(json.error || `Faucet failed (HTTP ${res.status})`);
       }
-      if (!json.alreadyFunded && (json.amount || json.solAmount)) {
-        const parts: string[] = [];
-        if (json.amount && json.amount > 0) parts.push(`${json.amount.toFixed(2)} mUSDC`);
-        if (json.solAmount && json.solAmount > 0) parts.push(`${json.solAmount.toFixed(3)} SOL`);
+      if (!json.alreadyFunded && json.amount) {
         setFundingNotice({
-          text: `Warden funded ${parts.join(' + ')} for Devnet trades.`,
+          text: `Added $${json.amount.toFixed(2)} Test USDC to your Doblo balance.`,
           txSig: json.signature ?? null,
         });
       } else {
         setFundingNotice({
-          text: 'Wallet already has Devnet mUSDC & SOL.',
+          text: 'Doblo balance already has at least $25.00 Test USDC.',
           txSig: null,
         });
       }
@@ -318,8 +489,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     if (!isDemoWallet || !walletAddress) return;
     if (autoFundedDemoRef.current.has(walletAddress)) return;
     autoFundedDemoRef.current.add(walletAddress);
+    void ensureSession().catch(() => undefined);
     void requestTestFunds();
-  }, [isDemoWallet, requestTestFunds, walletAddress]);
+  }, [ensureSession, isDemoWallet, requestTestFunds, walletAddress]);
 
   const refreshSnapshot = useCallback(async () => {
     try {
@@ -462,6 +634,21 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           return [record, ...prev].slice(0, 150);
         });
       },
+      onWalletAccountChange: (record) => {
+        if (record.user_address !== walletRef.current) return;
+        setDepositBalance(Number((Number(record.available_usdc_raw ?? 0) / 1_000_000).toFixed(6)));
+        setLockedBalance(Number((Number(record.locked_usdc_raw ?? 0) / 1_000_000).toFixed(6)));
+      },
+      onWalletTransactionChange: (record) => {
+        if (record.user_address !== walletRef.current) return;
+        setWalletTransactions((prev) => {
+          const idx = prev.findIndex((item) => item.id === record.id);
+          if (idx === -1) return [record, ...prev].slice(0, 30);
+          const next = [...prev];
+          next[idx] = record;
+          return next;
+        });
+      },
     });
 
     const healthTimer = setInterval(() => {
@@ -579,7 +766,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       walletDialogOpen,
       setWalletDialogOpen,
       solBalance,
-      usdcBalance,
+      onchainUsdcBalance,
+      depositBalance,
+      lockedBalance,
+      vaultAddress,
+      walletTransactions,
+      sessionAuthenticated: Boolean(sessionToken),
+      ensureSession,
+      authorizedFetch,
       isLoadingBalances,
       refreshBalances,
       isFundingWallet,
@@ -623,9 +817,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       sendDevnetTransaction,
       walletDialogOpen,
       solBalance,
-      usdcBalance,
+      onchainUsdcBalance,
+      depositBalance,
+      lockedBalance,
+      vaultAddress,
+      walletTransactions,
+      sessionToken,
+      ensureSession,
+      authorizedFetch,
       isLoadingBalances,
       refreshBalances,
+      isFundingWallet,
+      fundingNotice,
       theses,
       positions,
       markets,
