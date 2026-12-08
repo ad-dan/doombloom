@@ -50,6 +50,7 @@ import { isJupiterPredictConfigured } from './lib/jupiter-predict.js';
 import { getPriceOracleMode, isPythHermesKeyConfigured } from './lib/price-oracle.js';
 import { getDailyThesisPrompts } from './lib/thesis-prompts.js';
 import { appendAgentLog, getThesisById, updateThesis } from './lib/supabase.js';
+import { yapsRouter } from './routes/yaps.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
@@ -63,6 +64,7 @@ app.use(
     allowHeaders: ['Content-Type', 'Authorization'],
   }),
 );
+app.route('/api/yaps', yapsRouter);
 
 const warden = new WardenService();
 

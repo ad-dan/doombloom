@@ -42,6 +42,12 @@ function formatWalletTxLabel(tx: SolWalletTransactionRecord): string {
   if (source === 'stan_deposit') return 'Backed Topic';
   if (source === 'stan_claim') return 'Topic Fees';
   if (source === 'stan_exit') return 'Withdrew Topic';
+  if (source === 'yap_seed') return 'Seeded Yap';
+  if (source === 'yap_trade') return 'Yap Trade';
+  if (source === 'yap_sell') return 'Sold Yap';
+  if (source === 'yap_payout') return 'Yap Payout';
+  if (source === 'yap_lp_return') return 'Yap LP Return';
+  if (source === 'yap_refund') return 'Yap Refund';
   if (source === 'trade_partial_refund' || source === 'trade_failed_refund' || source === 'stan_deposit_failed_refund') {
     return 'Refund';
   }

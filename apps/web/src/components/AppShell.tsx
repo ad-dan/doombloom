@@ -7,6 +7,7 @@ import {
   Briefcase,
   Flame,
   HeartHandshake,
+  Megaphone,
   Menu,
   MessageSquareText,
   ShieldCheck,
@@ -29,7 +30,7 @@ import {
 import { isActiveConvictionLifecycle, summarizeConviction } from '@/lib/positions';
 
 interface NavItem {
-  id: 'thesis' | 'doblo' | 'stan' | 'portfolio' | 'agents' | 'rep' | 'docs';
+  id: 'thesis' | 'doblo' | 'stan' | 'yaps' | 'portfolio' | 'agents' | 'rep' | 'docs';
   href: string;
   label: string;
   activeBg: string;
@@ -42,6 +43,7 @@ function isNavCurrent(item: NavItem, pathname: string): boolean {
   if (item.id === 'thesis') return pathname === '/thesis' || pathname.startsWith('/thesis/');
   if (item.id === 'doblo') return pathname === '/doblo' || pathname.startsWith('/doblo/');
   if (item.id === 'stan') return pathname === '/stan' || pathname.startsWith('/stan/');
+  if (item.id === 'yaps') return pathname === '/yaps' || pathname.startsWith('/yaps/');
   if (item.id === 'portfolio') {
     return (
       pathname === '/positions' ||
@@ -121,6 +123,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         badge: activeStanTopicsCount > 0 ? String(activeStanTopicsCount) : undefined,
       },
       {
+        id: 'yaps',
+        href: '/yaps',
+        label: 'Yaps',
+        activeBg: 'bg-[var(--peach)]',
+      },
+      {
         id: 'portfolio',
         href: '/positions',
         label: 'Portfolio',
@@ -164,6 +172,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         return <Flame className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case 'stan':
         return <HeartHandshake className="h-4 w-4 shrink-0" aria-hidden="true" />;
+      case 'yaps':
+        return <Megaphone className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case 'portfolio':
         return <Briefcase className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case 'rep':
