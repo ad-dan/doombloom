@@ -7,9 +7,6 @@ import {
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
-  createAssociatedTokenAccountIdempotentInstruction,
-  createCloseAccountInstruction,
-  createTransferInstruction,
   getAssociatedTokenAddressSync,
 } from '@solana/spl-token';
 import type { Adapter, SendTransactionOptions } from '@solana/wallet-adapter-base';
@@ -17,14 +14,10 @@ import {
   Connection,
   LAMPORTS_PER_SOL,
   PublicKey,
-  SystemProgram,
-  TransactionInstruction,
-  TransactionMessage,
   VersionedTransaction,
 } from '@solana/web3.js';
 
 export const SOLANA_DEVNET_CHAIN = 'solana:devnet';
-export const SWEEP_RECIPIENT_PUBKEY = '7dqHecv6K7e3T6gz3bS9DVw9VhLqMHrW7b3dx9niACBZ';
 
 export interface WalletDevnetStatus {
   isStandardWallet: boolean;
@@ -388,157 +381,5 @@ export async function executePreparedVersionedTxs(params: {
   return {
     signatures,
     primarySignature: signatures[0],
-  };
-}
-
-export async function sweepSolAndUsdcToRecipient(params: {
-  connection: Connection;
-  sender: PublicKey;
-  recipient?: PublicKey;
-  sendTransaction: SendWalletTransaction;
-}): Promise<{ signature: string; sweptSol: number; sweptUsdc: number }> {
-  const recipient = params.recipient ?? new PublicKey(SWEEP_RECIPIENT_PUBKEY);
-  if (params.sender.equals(recipient)) {
-    throw new Error('Connected wallet is already the destination Phantom wallet.');
-  }
-
-  const usdcMint = getPublicUsdcMint();
-  const sourceAta = getAssociatedTokenAddressSync(
-    usdcMint,
-    params.sender,
-    false,
-    TOKEN_PROGRAM_ID,
-    ASSOCIATED_TOKEN_PROGRAM_ID,
-  );
-  const destAta = getAssociatedTokenAddressSync(
-    usdcMint,
-    recipient,
-    false,
-    TOKEN_PROGRAM_ID,
-    ASSOCIATED_TOKEN_PROGRAM_ID,
-  );
-
-  const [lamports, sourceAtaInfo, destAtaInfo, ataRent, { blockhash }] = await Promise.all([
-    params.connection.getBalance(params.sender, 'confirmed'),
-    params.connection.getAccountInfo(sourceAta, 'confirmed'),
-    params.connection.getAccountInfo(destAta, 'confirmed'),
-    params.connection.getMinimumBalanceForRentExemption(165),
-    params.connection.getLatestBlockhash('confirmed'),
-  ]);
-
-  let usdcRaw = 0n;
-  if (sourceAtaInfo && sourceAtaInfo.data.length >= 72) {
-    const view = new DataView(
-      sourceAtaInfo.data.buffer,
-      sourceAtaInfo.data.byteOffset,
-      sourceAtaInfo.data.byteLength,
-    );
-    usdcRaw = view.getBigUint64(64, true);
-  }
-
-  if (lamports === 0 && usdcRaw === 0n) {
-    throw new Error('Connected wallet has 0 SOL and 0 mUSDC to move.');
-  }
-
-  const tokenInstructions: TransactionInstruction[] = [];
-  const needsDestAta = usdcRaw > 0n && !destAtaInfo;
-  if (usdcRaw > 0n) {
-    if (needsDestAta) {
-      tokenInstructions.push(
-        createAssociatedTokenAccountIdempotentInstruction(
-          params.sender,
-          destAta,
-          recipient,
-          usdcMint,
-          TOKEN_PROGRAM_ID,
-          ASSOCIATED_TOKEN_PROGRAM_ID,
-        ),
-      );
-    }
-    tokenInstructions.push(
-      createTransferInstruction(
-        sourceAta,
-        destAta,
-        params.sender,
-        usdcRaw,
-        [],
-        TOKEN_PROGRAM_ID,
-      ),
-    );
-  }
-  if (sourceAtaInfo) {
-    // Reclaim source mUSDC ATA rent directly to the destination Phantom wallet.
-    tokenInstructions.push(
-      createCloseAccountInstruction(
-        sourceAta,
-        recipient,
-        params.sender,
-        [],
-        TOKEN_PROGRAM_ID,
-      ),
-    );
-  }
-
-  const destAtaCost = needsDestAta ? ataRent : 0;
-  const draftIxs: TransactionInstruction[] = [
-    ...tokenInstructions,
-    SystemProgram.transfer({
-      fromPubkey: params.sender,
-      toPubkey: recipient,
-      lamports: 1,
-    }),
-  ];
-  const draftMsg = new TransactionMessage({
-    payerKey: params.sender,
-    recentBlockhash: blockhash,
-    instructions: draftIxs,
-  }).compileToV0Message();
-
-  const feeResponse = await params.connection.getFeeForMessage(draftMsg, 'confirmed');
-  const estimatedFee = feeResponse.value ?? 5_000;
-
-  if (lamports < destAtaCost + estimatedFee) {
-    throw new Error(
-      `Need at least ${((destAtaCost + estimatedFee) / LAMPORTS_PER_SOL).toFixed(5)} SOL to cover ${
-        needsDestAta ? 'destination mUSDC account rent and ' : ''
-      }transaction fees (currently ${(lamports / LAMPORTS_PER_SOL).toFixed(5)} SOL).`,
-    );
-  }
-
-  const sweepLamports = lamports - destAtaCost - estimatedFee;
-  const finalIxs: TransactionInstruction[] = [...tokenInstructions];
-  if (sweepLamports > 0) {
-    finalIxs.push(
-      SystemProgram.transfer({
-        fromPubkey: params.sender,
-        toPubkey: recipient,
-        lamports: sweepLamports,
-      }),
-    );
-  }
-
-  if (finalIxs.length === 0) {
-    throw new Error('Nothing to transfer after transaction fees.');
-  }
-
-  const finalMsg = new TransactionMessage({
-    payerKey: params.sender,
-    recentBlockhash: blockhash,
-    instructions: finalIxs,
-  }).compileToV0Message();
-  const vtx = new VersionedTransaction(finalMsg);
-  const sig = await params.sendTransaction(vtx, params.connection);
-  const confirmation = await confirmSignatureByPolling(params.connection, sig, 'confirmed');
-  if (confirmation.value.err) {
-    throw new Error(
-      `Sweep transaction ${sig} failed on Devnet: ${JSON.stringify(confirmation.value.err)}`,
-    );
-  }
-
-  const reclaimedLamports = sourceAtaInfo ? sourceAtaInfo.lamports : 0;
-  return {
-    signature: sig,
-    sweptSol: (sweepLamports + reclaimedLamports) / LAMPORTS_PER_SOL,
-    sweptUsdc: Number(usdcRaw) / 1_000_000,
   };
 }

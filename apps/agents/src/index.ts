@@ -5,7 +5,6 @@ import dotenv from 'dotenv';
 import { serve } from '@hono/node-server';
 import {
   AGENT_DISPLAY_NAMES,
-  PREDICT_DEVNET_FAUCET_URL,
   PROTOCOL_MAX_BET_USD,
   PROTOCOL_MAX_STAN_USD,
   PROTOCOL_MIN_BET_USD,
@@ -294,6 +293,9 @@ app.get('/api/resolvers', async (c) => {
   }
 });
 
+const FAUCET_COOLDOWN_MS = 60_000;
+const faucetCooldownByWallet = new Map<string, number>();
+
 app.post('/api/faucet', async (c) => {
   try {
     const body = await c.req.json().catch(() => ({}));
@@ -308,28 +310,43 @@ app.post('/api/faucet', async (c) => {
       return c.json({ error: 'Provide wallet address' }, 400);
     }
 
-    const upstream = await fetch(PREDICT_DEVNET_FAUCET_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ wallet, role: 'player' }),
-      signal: AbortSignal.timeout(15_000),
-    });
-    const payload = (await upstream.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!upstream.ok) {
-      return c.json(payload, upstream.status as 400 | 429 | 500 | 503);
+    const lastDripAt = faucetCooldownByWallet.get(wallet) ?? 0;
+    const elapsedMs = Date.now() - lastDripAt;
+    if (elapsedMs < FAUCET_COOLDOWN_MS) {
+      const waitSecs = Math.ceil((FAUCET_COOLDOWN_MS - elapsedMs) / 1000);
+      return c.json(
+        { error: `Faucet cooldown active for this wallet. Try again in ${waitSecs}s.` },
+        429,
+      );
     }
 
-    await appendAgentLog({
-      agentRole: 'warden',
-      eventType: 'faucet_mint',
-      message: `Predict Devnet faucet funded ${wallet.slice(0, 6)}... with ${
-        payload.amount ?? 1000
-      } mUSDC.`,
-      txHash: typeof payload.signature === 'string' ? payload.signature : null,
-      metadata: payload,
+    const result = await warden.fundOnboardingWallet(new PublicKey(wallet), {
+      targetUsdc: 25,
+      minSol: 0.01,
+      topUpSol: 0.015,
     });
 
-    return c.json(payload);
+    if (!result.alreadyFunded && result.signature) {
+      faucetCooldownByWallet.set(wallet, Date.now());
+      await appendAgentLog({
+        agentRole: 'warden',
+        eventType: 'faucet_mint',
+        message: `Boomer funded ${wallet.slice(0, 6)}... with ${result.amount.toFixed(2)} mUSDC${
+          result.solAmount > 0 ? ` + ${result.solAmount.toFixed(3)} SOL` : ''
+        }.`,
+        txHash: result.signature,
+        metadata: result,
+      });
+    }
+
+    return c.json({
+      ok: true,
+      wallet,
+      amount: result.amount,
+      solAmount: result.solAmount,
+      alreadyFunded: result.alreadyFunded,
+      signature: result.signature,
+    });
   } catch (err) {
     return c.json(
       { error: err instanceof Error ? err.message : String(err) },

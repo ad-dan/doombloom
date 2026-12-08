@@ -38,8 +38,6 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
     walletAddress,
     setWalletDialogOpen,
     usdcBalance,
-    isMintingFaucet,
-    mintTestUsdc,
     refreshSnapshot,
     setSelectedThesisId,
   } = useAppState();
@@ -305,8 +303,6 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
               walletConnected={Boolean(walletAddress)}
               invalid={draftStakeInvalid}
               accentColor="var(--bloom)"
-              isMintingFaucet={isMintingFaucet}
-              onMintFaucet={() => void mintTestUsdc()}
             />
 
             <button

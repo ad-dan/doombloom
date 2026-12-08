@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, Coins, Loader2 } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { useId, type CSSProperties } from 'react';
 import { TokenIcon } from '@/components/Mascots';
 import { formatUsd } from '@/lib/format';
@@ -21,8 +21,6 @@ interface UsdcAmountInputProps {
   disabled?: boolean;
   accentColor?: string;
   insufficientBalance?: boolean;
-  isMintingFaucet?: boolean;
-  onMintFaucet?: () => void;
 }
 
 export function UsdcAmountInput({
@@ -41,8 +39,6 @@ export function UsdcAmountInput({
   disabled = false,
   accentColor = 'var(--solar)',
   insufficientBalance = false,
-  isMintingFaucet = false,
-  onMintFaucet,
 }: UsdcAmountInputProps) {
   const sliderId = useId();
   const internalErrorId = useId();
@@ -173,23 +169,8 @@ export function UsdcAmountInput({
       )}
 
       {insufficientBalance && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#141414] bg-[var(--solar-soft)] px-3 py-2 text-xs font-bold">
-          <span>Balance below {formatUsd(Number.isFinite(parsed) ? parsed : minUsd)}.</span>
-          {onMintFaucet && (
-            <button
-              type="button"
-              onClick={onMintFaucet}
-              disabled={isMintingFaucet}
-              className="nb-pill-chip min-h-[30px] bg-[var(--bloom)] px-2.5 text-[11px]"
-            >
-              {isMintingFaucet ? (
-                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-              ) : (
-                <Coins className="h-3 w-3" aria-hidden="true" />
-              )}
-              Get USDC
-            </button>
-          )}
+        <div className="rounded-xl border-2 border-[#141414] bg-[var(--solar-soft)] px-3 py-2 text-xs font-bold">
+          Balance below {formatUsd(Number.isFinite(parsed) ? parsed : minUsd)}.
         </div>
       )}
     </div>

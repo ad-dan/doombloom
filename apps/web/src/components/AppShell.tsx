@@ -5,10 +5,8 @@ import {
   ArrowUpRight,
   Bot,
   Briefcase,
-  Coins,
   Flame,
   HeartHandshake,
-  Loader2,
   Menu,
   MessageSquareText,
   ShieldCheck,
@@ -71,13 +69,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     adminMode,
     toggleAdminMode,
     walletAddress,
+    isDemoWallet,
     walletDevnetStatus,
     setWalletDialogOpen,
     usdcBalance,
-    isMintingFaucet,
-    faucetNotice,
-    clearFaucetNotice,
-    mintTestUsdc,
+    fundingNotice,
+    clearFundingNotice,
     theses,
     positions,
     stanPositions,
@@ -345,19 +342,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               {usdcBalance !== null ? formatUsd(usdcBalance) : '$—'}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => void mintTestUsdc()}
-            disabled={isMintingFaucet}
-            className="nb-pill-chip w-full bg-[var(--bloom)] text-xs font-extrabold hover:bg-[var(--solar)] disabled:opacity-60"
-          >
-            {isMintingFaucet ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              <Coins className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            <span>{isMintingFaucet ? 'Adding…' : '+1k USDC'}</span>
-          </button>
         </div>
       )}
     </div>
@@ -437,29 +421,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {walletAddress && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => void mintTestUsdc()}
-                    disabled={isMintingFaucet}
-                    title="Move all Devnet SOL & mUSDC to Phantom (7dqHec…)"
-                    className="nb-pill-chip hidden min-h-[36px] bg-[var(--bloom)] px-3 text-xs font-extrabold hover:bg-[var(--solar)] disabled:opacity-60 sm:inline-flex"
-                  >
-                    {isMintingFaucet ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Coins className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    <span>{isMintingFaucet ? 'Moving…' : 'Sweep → Phantom'}</span>
-                  </button>
-
-                  <span
-                    className="hidden px-2 font-mono text-xs font-extrabold tabular-nums sm:inline-flex"
-                    title="USDC balance"
-                  >
-                    {usdcBalance !== null ? formatUsd(usdcBalance) : '$—'}
-                  </span>
-                </>
+                <span
+                  className="hidden px-2 font-mono text-xs font-extrabold tabular-nums sm:inline-flex"
+                  title="USDC balance"
+                >
+                  {usdcBalance !== null ? formatUsd(usdcBalance) : '$—'}
+                </span>
               )}
 
               <button
@@ -477,7 +444,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
                 <span>
-                  {walletAddress ? truncateAddress(walletAddress, 4, 4) : 'Connect Wallet'}
+                  {walletAddress
+                    ? `${isDemoWallet ? 'Demo · ' : ''}${truncateAddress(walletAddress, 4, 4)}`
+                    : 'Connect Wallet'}
                 </span>
               </button>
             </div>
@@ -535,21 +504,21 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         )}
 
-        {faucetNotice && (
+        {fundingNotice && (
           <div className="mx-auto mt-3 w-full max-w-5xl px-4 sm:px-6">
             <div
               role="status"
               className={`nb-card-sm flex items-center justify-between gap-3 px-4 py-2.5 text-xs font-bold ${
-                faucetNotice.isError
+                fundingNotice.isError
                   ? 'bg-[var(--doom-soft)] text-[#7f1d1d]'
                   : 'bg-[var(--bloom-soft)] text-[#14532d]'
               }`}
             >
               <span className="flex flex-wrap items-center gap-2">
-                <span>{faucetNotice.text}</span>
-                {faucetNotice.txSig && (
+                <span>{fundingNotice.text}</span>
+                {fundingNotice.txSig && (
                   <a
-                    href={solanaExplorerTxUrl(faucetNotice.txSig)}
+                    href={solanaExplorerTxUrl(fundingNotice.txSig)}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-0.5 underline"
@@ -561,8 +530,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               </span>
               <button
                 type="button"
-                onClick={clearFaucetNotice}
-                aria-label="Dismiss faucet notice"
+                onClick={clearFundingNotice}
+                aria-label="Dismiss funding notice"
                 className="rounded-full p-1 hover:bg-black/10"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />

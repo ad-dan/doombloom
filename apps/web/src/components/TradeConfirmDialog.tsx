@@ -73,8 +73,6 @@ export function TradeConfirmDialog({
     sendDevnetTransaction,
     setWalletDialogOpen,
     usdcBalance,
-    mintTestUsdc,
-    isMintingFaucet,
     resolversByAuthority,
     refreshSnapshot,
     refreshBalances,
@@ -361,23 +359,8 @@ export function TradeConfirmDialog({
         )}
 
         {insufficientUsdc && !confirmedSig && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] p-3 text-xs font-bold text-[#7f1d1d]">
-            <span>
-              Need {formatUsd(activeAmountUsd)} USDC (have {formatUsd(usdcBalance ?? 0)}).
-            </span>
-            <button
-              type="button"
-              onClick={() => void mintTestUsdc()}
-              disabled={isMintingFaucet}
-              className="nb-pill-chip bg-[var(--bloom)] text-[var(--ink)]"
-            >
-              {isMintingFaucet ? (
-                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-              ) : (
-                <Coins className="h-3 w-3" aria-hidden="true" />
-              )}
-              Get 1,000 USDC
-            </button>
+          <div className="mt-3 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] p-3 text-xs font-bold text-[#7f1d1d]">
+            Need {formatUsd(activeAmountUsd)} USDC (have {formatUsd(usdcBalance ?? 0)}).
           </div>
         )}
 
@@ -627,23 +610,8 @@ export function TradeConfirmDialog({
       )}
 
       {insufficientUsdc && !confirmedSig && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] p-3 text-xs font-bold text-[#7f1d1d]">
-          <span>
-            Need {formatUsd(amountUsd)} USDC (have {formatUsd(usdcBalance ?? 0)}).
-          </span>
-          <button
-            type="button"
-            onClick={() => void mintTestUsdc()}
-            disabled={isMintingFaucet}
-            className="nb-pill-chip bg-[var(--bloom)] text-[var(--ink)]"
-          >
-            {isMintingFaucet ? (
-              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-            ) : (
-              <Coins className="h-3 w-3" aria-hidden="true" />
-            )}
-            Sweep → Phantom
-          </button>
+        <div className="mt-3 rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] p-3 text-xs font-bold text-[#7f1d1d]">
+          Need {formatUsd(amountUsd)} USDC (have {formatUsd(usdcBalance ?? 0)}).
         </div>
       )}
 

@@ -20,7 +20,16 @@ import {
   getPmAmmProgramId,
   getTestUsdcMint,
 } from '@doomorbloom/shared';
-import { AddressLookupTableAccount, Keypair, PublicKey, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
+import {
+  AddressLookupTableAccount,
+  Keypair,
+  LAMPORTS_PER_SOL,
+  PublicKey,
+  SystemProgram,
+  TransactionInstruction,
+  TransactionMessage,
+  VersionedTransaction,
+} from '@solana/web3.js';
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
@@ -1007,6 +1016,126 @@ export class WardenService {
       'confirmed',
     );
     return sig;
+  }
+
+  /**
+   * Sends up to 25 mUSDC + 0.015 Devnet SOL (when SOL < 0.01) from Boomer (Warden)
+   * in a single transaction so Demo Wallets and new users can trade immediately.
+   */
+  async fundOnboardingWallet(
+    userPubkey: PublicKey,
+    opts?: { targetUsdc?: number; minSol?: number; topUpSol?: number },
+  ): Promise<{
+    signature: string | null;
+    amount: number;
+    solAmount: number;
+    alreadyFunded: boolean;
+  }> {
+    if (!this.wardenKeypair) {
+      throw new Error('Warden keypair not configured for onboarding faucet.');
+    }
+
+    const targetUsdc = opts?.targetUsdc ?? 25;
+    const minSol = opts?.minSol ?? 0.01;
+    const topUpSol = opts?.topUpSol ?? 0.015;
+    const mint = this.readClient.collateralMint;
+
+    const [wardenBal, userBal] = await Promise.all([
+      this.getWardenBalances(),
+      getWalletBalances(this.connection, userPubkey, mint),
+    ]);
+
+    const needUsdc =
+      userBal.usdc < targetUsdc ? Number((targetUsdc - userBal.usdc).toFixed(6)) : 0;
+    const needSol = userBal.sol < minSol ? topUpSol : 0;
+
+    if (needUsdc <= 0 && needSol <= 0) {
+      return {
+        signature: null,
+        amount: 0,
+        solAmount: 0,
+        alreadyFunded: true,
+      };
+    }
+
+    if (needUsdc > 0 && wardenBal.usdc < needUsdc) {
+      throw new Error(
+        `Warden mUSDC balance (${wardenBal.usdc.toFixed(2)}) is below ${needUsdc.toFixed(2)} mUSDC.`,
+      );
+    }
+    if (wardenBal.sol < needSol + 0.02) {
+      throw new Error(
+        `Warden Devnet SOL balance (${wardenBal.sol.toFixed(3)}) is too low to fund onboarding.`,
+      );
+    }
+
+    const instructions: TransactionInstruction[] = [];
+    if (needSol > 0) {
+      instructions.push(
+        SystemProgram.transfer({
+          fromPubkey: this.wardenKeypair.publicKey,
+          toPubkey: userPubkey,
+          lamports: Math.round(needSol * LAMPORTS_PER_SOL),
+        }),
+      );
+    }
+
+    const microUsdc = Math.floor(needUsdc * 1_000_000);
+    if (microUsdc > 0) {
+      const wardenAta = getAssociatedTokenAddressSync(
+        mint,
+        this.wardenKeypair.publicKey,
+        false,
+        TOKEN_PROGRAM_ID,
+        ASSOCIATED_TOKEN_PROGRAM_ID,
+      );
+      const userAta = getAssociatedTokenAddressSync(
+        mint,
+        userPubkey,
+        false,
+        TOKEN_PROGRAM_ID,
+        ASSOCIATED_TOKEN_PROGRAM_ID,
+      );
+      instructions.push(
+        createAssociatedTokenAccountIdempotentInstruction(
+          this.wardenKeypair.publicKey,
+          userAta,
+          userPubkey,
+          mint,
+          TOKEN_PROGRAM_ID,
+          ASSOCIATED_TOKEN_PROGRAM_ID,
+        ),
+        createTransferInstruction(
+          wardenAta,
+          userAta,
+          this.wardenKeypair.publicKey,
+          BigInt(microUsdc),
+          [],
+          TOKEN_PROGRAM_ID,
+        ),
+      );
+    }
+
+    const { blockhash, lastValidBlockHeight } = await this.connection.getLatestBlockhash('confirmed');
+    const msg = new TransactionMessage({
+      payerKey: this.wardenKeypair.publicKey,
+      recentBlockhash: blockhash,
+      instructions,
+    }).compileToV0Message();
+    const tx = new VersionedTransaction(msg);
+    tx.sign([this.wardenKeypair]);
+    const sig = await this.connection.sendRawTransaction(tx.serialize(), { skipPreflight: false });
+    await this.connection.confirmTransaction(
+      { signature: sig, blockhash, lastValidBlockHeight },
+      'confirmed',
+    );
+
+    return {
+      signature: sig,
+      amount: microUsdc / 1_000_000,
+      solAmount: needSol,
+      alreadyFunded: false,
+    };
   }
 
   /**

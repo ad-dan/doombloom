@@ -7,6 +7,7 @@ import { SolflareWalletAdapter } from '@solana/wallet-adapter-solflare';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { AppStateProvider } from '@/components/AppContext';
+import { DemoWalletAdapter } from '@/lib/demo-wallet';
 import { getSolanaRpcUrl } from '@/lib/solana';
 
 export function Providers({ children }: { children: ReactNode }) {
@@ -28,7 +29,7 @@ export function Providers({ children }: { children: ReactNode }) {
     [endpoint],
   );
   const wallets = useMemo(
-    () => [new PhantomWalletAdapter(), new SolflareWalletAdapter()],
+    () => [new DemoWalletAdapter(), new PhantomWalletAdapter(), new SolflareWalletAdapter()],
     [],
   );
 

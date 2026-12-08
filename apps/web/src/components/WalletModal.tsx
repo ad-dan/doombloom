@@ -11,11 +11,13 @@ import {
   Loader2,
   LogOut,
   RefreshCw,
+  Sparkles,
   Wallet,
   X,
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAppState } from '@/components/AppContext';
+import { DEMO_WALLET_NAME } from '@/lib/demo-wallet';
 import { formatUsd, solanaExplorerAddressUrl, solanaExplorerTxUrl, truncateAddress } from '@/lib/format';
 import { formatDevnetMismatchMessage } from '@/lib/solana';
 
@@ -27,6 +29,7 @@ export function WalletModal() {
   const { wallets, select, connect, disconnect, connecting } = useWallet();
   const {
     walletAddress,
+    isDemoWallet,
     walletDevnetStatus,
     walletDialogOpen,
     setWalletDialogOpen,
@@ -34,9 +37,9 @@ export function WalletModal() {
     usdcBalance,
     isLoadingBalances,
     refreshBalances,
-    isMintingFaucet,
-    faucetNotice,
-    mintTestUsdc,
+    isFundingWallet,
+    fundingNotice,
+    requestTestFunds,
   } = useAppState();
 
   const [copied, setCopied] = useState(false);
@@ -127,6 +130,9 @@ export function WalletModal() {
           >
             {walletAddress && walletDevnetStatus.needsDevnetSetup ? 'Wrong Network' : 'Devnet'}
           </span>
+          {walletAddress && isDemoWallet && (
+            <span className="nb-badge bg-[var(--bloom)] uppercase">Demo</span>
+          )}
         </div>
         <button
           type="button"
@@ -202,20 +208,20 @@ export function WalletModal() {
             </div>
           </div>
 
-          {faucetNotice && (
+          {fundingNotice && (
             <div
               role="status"
               className={`nb-card-sm px-3.5 py-2.5 text-xs font-bold ${
-                faucetNotice.isError
+                fundingNotice.isError
                   ? 'bg-[var(--doom-soft)] text-[#7f1d1d]'
                   : 'bg-[var(--bloom-soft)] text-[#14532d]'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span>{faucetNotice.text}</span>
-                {faucetNotice.txSig && (
+                <span>{fundingNotice.text}</span>
+                {fundingNotice.txSig && (
                   <a
-                    href={solanaExplorerTxUrl(faucetNotice.txSig)}
+                    href={solanaExplorerTxUrl(fundingNotice.txSig)}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-0.5 underline"
@@ -231,16 +237,16 @@ export function WalletModal() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => void mintTestUsdc()}
-              disabled={isMintingFaucet}
+              onClick={() => void requestTestFunds()}
+              disabled={isFundingWallet}
               className="nb-btn flex-1 bg-[var(--bloom)] text-sm"
             >
-              {isMintingFaucet ? (
+              {isFundingWallet ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               ) : (
                 <Coins className="h-4 w-4" aria-hidden="true" />
               )}
-              {isMintingFaucet ? 'Moving…' : 'Move SOL & mUSDC → Phantom'}
+              {isFundingWallet ? 'Funding…' : 'Get 25 USDC'}
             </button>
 
             <button
@@ -282,6 +288,7 @@ export function WalletModal() {
 
           <ul className="space-y-2">
             {wallets.map((w) => {
+              const isDemo = w.adapter.name === DEMO_WALLET_NAME;
               const detected =
                 w.readyState === WalletReadyState.Installed ||
                 w.readyState === WalletReadyState.Loadable;
@@ -289,10 +296,14 @@ export function WalletModal() {
                 <li key={w.adapter.name}>
                   <button
                     type="button"
-                    autoFocus={w.adapter.name === 'Phantom'}
+                    autoFocus={isDemo}
                     disabled={connecting}
                     onClick={() => void handleSelectWallet(w.adapter.name)}
-                    className="nb-card-sm flex w-full cursor-pointer items-center justify-between gap-3 bg-[var(--surface)] px-4 py-3 text-left transition-colors hover:bg-[var(--solar-soft)] disabled:opacity-60"
+                    className={`nb-card-sm flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors disabled:opacity-60 ${
+                      isDemo
+                        ? 'bg-[var(--bloom-soft)] hover:bg-[var(--bloom)]'
+                        : 'bg-[var(--surface)] hover:bg-[var(--solar-soft)]'
+                    }`}
                   >
                     <span className="flex items-center gap-3">
                       {w.adapter.icon ? (
@@ -305,15 +316,37 @@ export function WalletModal() {
                       ) : (
                         <Wallet className="h-6 w-6" aria-hidden="true" />
                       )}
-                      <span className="text-sm font-extrabold">{w.adapter.name}</span>
+                      <span className="flex flex-col">
+                        <span className="text-sm font-extrabold">
+                          {isDemo ? 'Instant Demo Wallet' : w.adapter.name}
+                        </span>
+                        {isDemo && (
+                          <span className="text-[11px] font-semibold text-[#14532d]">
+                            No extension · auto-funded with 25 mUSDC + SOL
+                          </span>
+                        )}
+                      </span>
                     </span>
 
                     <span
-                      className={`rounded-full border border-[#141414] px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
-                        detected ? 'bg-[var(--bloom)]' : 'bg-[var(--surface-muted)]'
+                      className={`inline-flex items-center gap-1 rounded-full border border-[#141414] px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                        isDemo
+                          ? 'bg-[var(--solar)]'
+                          : detected
+                            ? 'bg-[var(--bloom)]'
+                            : 'bg-[var(--surface-muted)]'
                       }`}
                     >
-                      {detected ? 'Detected' : 'Install'}
+                      {isDemo ? (
+                        <>
+                          <Sparkles className="h-3 w-3" aria-hidden="true" />
+                          1-Click
+                        </>
+                      ) : detected ? (
+                        'Detected'
+                      ) : (
+                        'Install'
+                      )}
                     </span>
                   </button>
                 </li>

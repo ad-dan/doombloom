@@ -26,13 +26,12 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { DEMO_WALLET_NAME } from '@/lib/demo-wallet';
 import {
   fetchDevnetBalances,
   getStandardWalletAdapter,
   getWalletDevnetStatus,
   sendVersionedTxOnDevnet,
-  sweepSolAndUsdcToRecipient,
-  SWEEP_RECIPIENT_PUBKEY,
   type WalletDevnetStatus,
 } from '@/lib/solana';
 import {
@@ -78,6 +77,7 @@ interface AppContextValue {
   setAdminMode: (next: boolean) => void;
   toggleAdminMode: () => void;
   walletAddress: string | null;
+  isDemoWallet: boolean;
   walletDevnetStatus: WalletDevnetStatus;
   sendDevnetTransaction: (
     transaction: VersionedTransaction,
@@ -90,10 +90,10 @@ interface AppContextValue {
   usdcBalance: number | null;
   isLoadingBalances: boolean;
   refreshBalances: () => Promise<void>;
-  isMintingFaucet: boolean;
-  faucetNotice: FaucetNotice | null;
-  clearFaucetNotice: () => void;
-  mintTestUsdc: () => Promise<void>;
+  isFundingWallet: boolean;
+  fundingNotice: FaucetNotice | null;
+  clearFundingNotice: () => void;
+  requestTestFunds: () => Promise<void>;
   theses: ThesisRecord[];
   positions: PositionRecord[];
   markets: SolMarketRecord[];
@@ -135,8 +135,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     () => (publicKey ? publicKey.toBase58() : null),
     [publicKey],
   );
+  const isDemoWallet = wallet?.adapter.name === DEMO_WALLET_NAME;
   const walletRef = useRef<string | null>(walletAddress);
   walletRef.current = walletAddress;
+  const autoFundedDemoRef = useRef<Set<string>>(new Set());
 
   const [walletEventsTick, setWalletEventsTick] = useState(0);
   useEffect(() => {
@@ -183,8 +185,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [solBalance, setSolBalance] = useState<number | null>(null);
   const [usdcBalance, setUsdcBalance] = useState<number | null>(null);
   const [isLoadingBalances, setIsLoadingBalances] = useState(false);
-  const [isMintingFaucet, setIsMintingFaucet] = useState(false);
-  const [faucetNotice, setFaucetNotice] = useState<FaucetNotice | null>(null);
+  const [isFundingWallet, setIsFundingWallet] = useState(false);
+  const [fundingNotice, setFundingNotice] = useState<FaucetNotice | null>(null);
 
   const [adminMode, setAdminModeState] = useState(false);
   const [theses, setTheses] = useState<ThesisRecord[]>([]);
@@ -262,35 +264,62 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     void refreshBalances();
   }, [refreshBalances]);
 
-  const clearFaucetNotice = useCallback(() => setFaucetNotice(null), []);
+  const clearFundingNotice = useCallback(() => setFundingNotice(null), []);
 
-  const mintTestUsdc = useCallback(async () => {
-    if (!publicKey || !walletAddress) {
+  const requestTestFunds = useCallback(async () => {
+    if (!walletAddress) {
       setWalletDialogOpen(true);
       return;
     }
-    setIsMintingFaucet(true);
-    setFaucetNotice(null);
+    setIsFundingWallet(true);
+    setFundingNotice(null);
     try {
-      const { signature, sweptSol, sweptUsdc } = await sweepSolAndUsdcToRecipient({
-        connection,
-        sender: publicKey,
-        sendTransaction: (tx, conn) => sendDevnetTransaction(tx, conn),
+      const res = await fetch('/api/backend/api/faucet', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ wallet: walletAddress }),
       });
-      setFaucetNotice({
-        text: `Moved ${sweptSol.toFixed(4)} SOL & ${sweptUsdc.toFixed(2)} mUSDC to ${SWEEP_RECIPIENT_PUBKEY.slice(0, 6)}…`,
-        txSig: signature,
-      });
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        amount?: number;
+        solAmount?: number;
+        alreadyFunded?: boolean;
+        signature?: string | null;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || `Faucet failed (HTTP ${res.status})`);
+      }
+      if (!json.alreadyFunded && (json.amount || json.solAmount)) {
+        const parts: string[] = [];
+        if (json.amount && json.amount > 0) parts.push(`${json.amount.toFixed(2)} mUSDC`);
+        if (json.solAmount && json.solAmount > 0) parts.push(`${json.solAmount.toFixed(3)} SOL`);
+        setFundingNotice({
+          text: `Warden funded ${parts.join(' + ')} for Devnet trades.`,
+          txSig: json.signature ?? null,
+        });
+      } else {
+        setFundingNotice({
+          text: 'Wallet already has Devnet mUSDC & SOL.',
+          txSig: null,
+        });
+      }
       await refreshBalances();
     } catch (err) {
-      setFaucetNotice({
-        text: err instanceof Error ? err.message : 'Sweep transaction failed.',
+      setFundingNotice({
+        text: err instanceof Error ? err.message : 'Faucet request failed.',
         isError: true,
       });
     } finally {
-      setIsMintingFaucet(false);
+      setIsFundingWallet(false);
     }
-  }, [connection, publicKey, refreshBalances, sendDevnetTransaction, walletAddress]);
+  }, [refreshBalances, walletAddress]);
+
+  useEffect(() => {
+    if (!isDemoWallet || !walletAddress) return;
+    if (autoFundedDemoRef.current.has(walletAddress)) return;
+    autoFundedDemoRef.current.add(walletAddress);
+    void requestTestFunds();
+  }, [isDemoWallet, requestTestFunds, walletAddress]);
 
   const refreshSnapshot = useCallback(async () => {
     try {
@@ -544,6 +573,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setAdminMode,
       toggleAdminMode,
       walletAddress,
+      isDemoWallet,
       walletDevnetStatus,
       sendDevnetTransaction,
       walletDialogOpen,
@@ -552,10 +582,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       usdcBalance,
       isLoadingBalances,
       refreshBalances,
-      isMintingFaucet,
-      faucetNotice,
-      clearFaucetNotice,
-      mintTestUsdc,
+      isFundingWallet,
+      fundingNotice,
+      clearFundingNotice,
+      requestTestFunds,
       theses,
       positions,
       markets,
@@ -596,10 +626,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       usdcBalance,
       isLoadingBalances,
       refreshBalances,
-      isMintingFaucet,
-      faucetNotice,
-      clearFaucetNotice,
-      mintTestUsdc,
       theses,
       positions,
       markets,

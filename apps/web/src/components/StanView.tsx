@@ -78,8 +78,6 @@ export function StanView() {
     sendDevnetTransaction,
     setWalletDialogOpen,
     usdcBalance,
-    isMintingFaucet,
-    mintTestUsdc,
     refreshBalances,
     refreshSnapshot,
     topics,
@@ -590,8 +588,6 @@ export function StanView() {
               invalid={stakeInvalid}
               accentColor="var(--pink)"
               insufficientBalance={insufficientBalance}
-              isMintingFaucet={isMintingFaucet}
-              onMintFaucet={() => void mintTestUsdc()}
             />
 
             {previewError && (

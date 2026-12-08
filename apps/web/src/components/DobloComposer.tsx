@@ -24,8 +24,6 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
     walletAddress,
     setWalletDialogOpen,
     usdcBalance,
-    isMintingFaucet,
-    mintTestUsdc,
     topics,
     topTopics,
     topicsFeed,
@@ -221,8 +219,6 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
           errorId={stakeErrorId}
           accentColor={stance === 'doom' ? 'var(--doom)' : 'var(--bloom)'}
           insufficientBalance={insufficientBalance}
-          isMintingFaucet={isMintingFaucet}
-          onMintFaucet={() => void mintTestUsdc()}
         />
 
         {quickError && (
