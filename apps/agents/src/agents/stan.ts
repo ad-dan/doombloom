@@ -38,10 +38,12 @@ import {
 } from '@solana/web3.js';
 import { tryCallDecisions } from '../lib/decisions.js';
 import {
+  PM_AMM_HEAVY_COMPUTE_UNITS,
   buildSwapInstructionsForLeg,
   compileInstructionsToV0Tx,
   deriveLpPosition,
   safeBnToNumber,
+  sendSignedV0TxWithLogs,
   toDevnetPmAmmMarket,
 } from '../lib/pm-amm.js';
 import {
@@ -391,12 +393,10 @@ async function executeWardenDepositToPool(params: {
     connection: params.warden.connection,
     payer: kp.publicKey,
     instructions: [ix],
-    computeUnitLimit: 320_000,
+    computeUnitLimit: PM_AMM_HEAVY_COMPUTE_UNITS,
   });
   built.tx.sign([kp]);
-  const sig = await params.warden.connection.sendRawTransaction(built.tx.serialize(), {
-    skipPreflight: false,
-  });
+  const sig = await sendSignedV0TxWithLogs(params.warden.connection, built.tx);
   await params.warden.waitForConfirmedTransaction(sig);
 
   const lpAfter = await params.warden.readClient.fetchLpPosition(params.marketPda, kp.publicKey).catch(() => null);
@@ -568,12 +568,10 @@ async function executeWardenWithdrawToUsdc(params: {
     connection: params.warden.connection,
     payer: kp.publicKey,
     instructions: ixs,
-    computeUnitLimit: 500_000,
+    computeUnitLimit: PM_AMM_HEAVY_COMPUTE_UNITS,
   });
   built.tx.sign([kp]);
-  const sig = await params.warden.connection.sendRawTransaction(built.tx.serialize(), {
-    skipPreflight: false,
-  });
+  const sig = await sendSignedV0TxWithLogs(params.warden.connection, built.tx);
   const tx = await params.warden.waitForConfirmedTransaction(sig);
 
   const usdcMintStr = m.collateralMint.toBase58();

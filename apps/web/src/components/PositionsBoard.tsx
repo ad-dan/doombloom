@@ -267,6 +267,8 @@ export function PositionsBoard({
       });
       const prepJson = (await prepRes.json().catch(() => ({}))) as {
         serializedTx?: string;
+        simulationOk?: boolean;
+        simulationWarning?: string | null;
         error?: string;
       };
       if (!prepRes.ok || !prepJson.serializedTx) {
@@ -277,6 +279,8 @@ export function PositionsBoard({
         connection,
         serializedTxs: [prepJson.serializedTx],
         sendTransaction: (tx, conn) => sendDevnetTransaction(tx, conn),
+        simulationOk: prepJson.simulationOk,
+        simulationWarning: prepJson.simulationWarning,
       });
 
       const confirmEndpoint =

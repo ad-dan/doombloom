@@ -32,6 +32,7 @@ import {
   Keypair,
   LAMPORTS_PER_SOL,
   PublicKey,
+  SendTransactionError,
   TransactionInstruction,
   TransactionMessage,
   VersionedTransaction,
@@ -443,6 +444,26 @@ export async function buildDepositAndSwapInstructionsForLeg(params: {
   return [depositIx, ...swapIxs];
 }
 
+export const PM_AMM_HEAVY_COMPUTE_UNITS = 1_400_000;
+
+export async function sendSignedV0TxWithLogs(
+  connection: Connection,
+  tx: VersionedTransaction,
+): Promise<string> {
+  try {
+    return await connection.sendRawTransaction(tx.serialize(), {
+      skipPreflight: false,
+    });
+  } catch (err) {
+    if (err instanceof SendTransactionError) {
+      const logs = await err.getLogs(connection).catch(() => null);
+      const logTail = logs?.length ? ` Logs: ${logs.slice(-8).join(' | ')}` : '';
+      throw new Error(`${err.message}${logTail}`);
+    }
+    throw err;
+  }
+}
+
 export async function buildMultiLegSwapVersionedTx(params: {
   connection: Connection;
   client: PmAmmSdkTypes.PmAmmClient;
@@ -461,9 +482,7 @@ export async function buildMultiLegSwapVersionedTx(params: {
 }): Promise<{ tx: VersionedTransaction; recentBlockhash: string }> {
   const instructions: TransactionInstruction[] = [
     ComputeBudgetProgram.setComputeUnitLimit({
-      units:
-        params.computeUnitLimit ??
-        Math.min(1_400_000, 380_000 * Math.max(1, params.legs.length)),
+      units: params.computeUnitLimit ?? PM_AMM_HEAVY_COMPUTE_UNITS,
     }),
     ...(params.prependInstructions ?? []),
   ];
@@ -523,9 +542,7 @@ export async function buildDepositOnlyVersionedTx(params: {
 }): Promise<{ tx: VersionedTransaction; recentBlockhash: string }> {
   const instructions: TransactionInstruction[] = [
     ComputeBudgetProgram.setComputeUnitLimit({
-      units:
-        params.computeUnitLimit ??
-        Math.min(1_400_000, 260_000 * Math.max(1, params.deposits.length)),
+      units: params.computeUnitLimit ?? PM_AMM_HEAVY_COMPUTE_UNITS,
     }),
   ];
 
@@ -597,7 +614,7 @@ export async function compileInstructionsToV0Tx(params: {
 }): Promise<{ tx: VersionedTransaction; recentBlockhash: string }> {
   const fullIxs: TransactionInstruction[] = [
     ComputeBudgetProgram.setComputeUnitLimit({
-      units: params.computeUnitLimit ?? 600_000,
+      units: params.computeUnitLimit ?? PM_AMM_HEAVY_COMPUTE_UNITS,
     }),
     ...params.instructions,
   ];

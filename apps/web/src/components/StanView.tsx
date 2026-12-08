@@ -239,6 +239,8 @@ export function StanView() {
         serializedTxs:
           prepared.serializedTxs.length > 0 ? prepared.serializedTxs : [prepared.serializedTx],
         sendTransaction: (tx, conn) => sendDevnetTransaction(tx, conn),
+        simulationOk: prepared.simulationOk,
+        simulationWarning: prepared.simulationWarning,
       });
 
       setActionStatus('Adding liquidity…');

@@ -144,6 +144,8 @@ export function TradeConfirmDialog({
           ? params.prepared.serializedTxs
           : [params.prepared.serializedTx],
       sendTransaction: (tx, conn) => sendDevnetTransaction(tx, conn),
+      simulationOk: params.prepared.simulationOk,
+      simulationWarning: params.prepared.simulationWarning,
     });
 
     setStatusStep('Finalizing…');
@@ -640,7 +642,7 @@ export function TradeConfirmDialog({
             ) : (
               <Coins className="h-3 w-3" aria-hidden="true" />
             )}
-            Get 1,000 USDC
+            Sweep → Phantom
           </button>
         </div>
       )}

@@ -31,6 +31,8 @@ import {
   getStandardWalletAdapter,
   getWalletDevnetStatus,
   sendVersionedTxOnDevnet,
+  sweepSolAndUsdcToRecipient,
+  SWEEP_RECIPIENT_PUBKEY,
   type WalletDevnetStatus,
 } from '@/lib/solana';
 import {
@@ -263,40 +265,32 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const clearFaucetNotice = useCallback(() => setFaucetNotice(null), []);
 
   const mintTestUsdc = useCallback(async () => {
-    if (!walletAddress) {
+    if (!publicKey || !walletAddress) {
       setWalletDialogOpen(true);
       return;
     }
     setIsMintingFaucet(true);
     setFaucetNotice(null);
     try {
-      const res = await fetch('/api/backend/api/faucet', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ wallet: walletAddress }),
+      const { signature, sweptSol, sweptUsdc } = await sweepSolAndUsdcToRecipient({
+        connection,
+        sender: publicKey,
+        sendTransaction: (tx, conn) => sendDevnetTransaction(tx, conn),
       });
-      const json = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        amount?: number;
-        signature?: string;
-      };
-      if (!res.ok) {
-        throw new Error(json.error || `Faucet failed (HTTP ${res.status})`);
-      }
       setFaucetNotice({
-        text: `Added ${json.amount ?? 1000} test USDC.`,
-        txSig: json.signature ?? null,
+        text: `Moved ${sweptSol.toFixed(4)} SOL & ${sweptUsdc.toFixed(2)} mUSDC to ${SWEEP_RECIPIENT_PUBKEY.slice(0, 6)}…`,
+        txSig: signature,
       });
       await refreshBalances();
     } catch (err) {
       setFaucetNotice({
-        text: err instanceof Error ? err.message : 'Faucet request failed.',
+        text: err instanceof Error ? err.message : 'Sweep transaction failed.',
         isError: true,
       });
     } finally {
       setIsMintingFaucet(false);
     }
-  }, [refreshBalances, walletAddress]);
+  }, [connection, publicKey, refreshBalances, sendDevnetTransaction, walletAddress]);
 
   const refreshSnapshot = useCallback(async () => {
     try {

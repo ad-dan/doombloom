@@ -442,7 +442,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     type="button"
                     onClick={() => void mintTestUsdc()}
                     disabled={isMintingFaucet}
-                    title="Get 1,000 test USDC"
+                    title="Move all Devnet SOL & mUSDC to Phantom (7dqHec…)"
                     className="nb-pill-chip hidden min-h-[36px] bg-[var(--bloom)] px-3 text-xs font-extrabold hover:bg-[var(--solar)] disabled:opacity-60 sm:inline-flex"
                   >
                     {isMintingFaucet ? (
@@ -450,7 +450,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     ) : (
                       <Coins className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
-                    <span>{isMintingFaucet ? 'Adding…' : '+1k USDC'}</span>
+                    <span>{isMintingFaucet ? 'Moving…' : 'Sweep → Phantom'}</span>
                   </button>
 
                   <span

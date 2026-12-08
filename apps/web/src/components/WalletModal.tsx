@@ -240,7 +240,7 @@ export function WalletModal() {
               ) : (
                 <Coins className="h-4 w-4" aria-hidden="true" />
               )}
-              {isMintingFaucet ? 'Adding…' : 'Get 1,000 USDC'}
+              {isMintingFaucet ? 'Moving…' : 'Move SOL & mUSDC → Phantom'}
             </button>
 
             <button

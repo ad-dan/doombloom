@@ -13,6 +13,7 @@ import {
 } from '@solana/spl-token';
 import { AddressLookupTableAccount, PublicKey, TransactionInstruction } from '@solana/web3.js';
 import {
+  PM_AMM_HEAVY_COMPUTE_UNITS,
   buildMultiLegSwapVersionedTx,
   compileInstructionsToV0Tx,
   estimatePostSeedSwapOutputMicro,
@@ -462,6 +463,7 @@ export async function prepareClaimPositionTx(params: {
     connection: params.warden.connection,
     payer: userPubkey,
     instructions: [...preIxs, claimIx],
+    computeUnitLimit: PM_AMM_HEAVY_COMPUTE_UNITS,
   });
 
   let simulationOk = false;
