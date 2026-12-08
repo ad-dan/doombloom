@@ -14,6 +14,7 @@ import { evaluateAuthorityTrust } from '../lib/resolver-reputation.js';
 import { searchJupiterPredictMarkets, type JupiterPredictNormalizedMarket } from '../lib/jupiter-predict.js';
 import { searchKalshiMarkets, type KalshiNormalizedMarket } from '../lib/kalshi.js';
 import {
+  matchCatalogMarkets,
   searchPolymarketMarketsBatch,
   type GammaMarket,
 } from '../lib/polymarket.js';
@@ -559,6 +560,11 @@ export interface RunScoutInput {
   allowPythThresholds?: boolean;
   wardenAuthority?: string;
   resolverReputations?: Map<string, ResolverReputationRecord>;
+  /**
+   * Background/index mode: rank only the supplied `catalogMarkets` (already-indexed topic markets)
+   * instead of fanning out to live Polymarket / Kalshi / Jupiter search APIs.
+   */
+  offlineCatalogOnly?: boolean;
 }
 
 export interface RunScoutOutput {
@@ -631,18 +637,30 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
 
   if (candidates.length < 6 || directDevnetMatchCount < 3 || input.allowCustomMarkets) {
     const [gammaRes, kalshiRes, jupiterRes, pythRes] = await Promise.all([
-      searchPolymarketMarketsBatch(expansion.searchQueries, {
-        minLiquidity: 500,
-        limit: 24,
-        catalogMarkets: input.catalogMarkets,
-      }).catch(() => ({ markets: [] as GammaMarket[], usedFallback: true })),
-      searchKalshiMarkets(expansion.searchQueries, {
-        limit: 10,
-        minLiquidity: 25,
-      }).catch(() => [] as KalshiNormalizedMarket[]),
-      searchJupiterPredictMarkets(expansion.searchQueries, { limit: 8 }).catch(
-        () => [] as JupiterPredictNormalizedMarket[],
-      ),
+      input.offlineCatalogOnly
+        ? Promise.resolve({
+            markets: matchCatalogMarkets(input.catalogMarkets ?? [], expansion.searchQueries, {
+              minLiquidity: 250,
+              limit: 24,
+            }),
+            usedFallback: false,
+          })
+        : searchPolymarketMarketsBatch(expansion.searchQueries, {
+            minLiquidity: 500,
+            limit: 24,
+            catalogMarkets: input.catalogMarkets,
+          }).catch(() => ({ markets: [] as GammaMarket[], usedFallback: true })),
+      input.offlineCatalogOnly
+        ? Promise.resolve([] as KalshiNormalizedMarket[])
+        : searchKalshiMarkets(expansion.searchQueries, {
+            limit: 10,
+            minLiquidity: 25,
+          }).catch(() => [] as KalshiNormalizedMarket[]),
+      input.offlineCatalogOnly
+        ? Promise.resolve([] as JupiterPredictNormalizedMarket[])
+        : searchJupiterPredictMarkets(expansion.searchQueries, { limit: 8 }).catch(
+            () => [] as JupiterPredictNormalizedMarket[],
+          ),
       includePythThresholds
         ? generatePythThresholdCandidates(expansion.searchQueries, expansion.stance).catch(
             () => [] as PythThresholdCandidate[],

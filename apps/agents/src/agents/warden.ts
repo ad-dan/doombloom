@@ -99,6 +99,7 @@ import {
   type RawMarketEntry,
 } from '../lib/resolver-reputation.js';
 import { TopicCatalogService, getTopicRefreshIntervalMs } from '../lib/topics.js';
+import { TopicMarketIndex } from '../lib/topic-index.js';
 import {
   getThesisSeedIntervalMs,
   isThesisSeedingEnabled,
@@ -137,6 +138,8 @@ export class WardenService {
   readonly wardenKeypair: Keypair | null;
   readonly wardenClient;
   readonly topicCatalog = new TopicCatalogService();
+  /** Shared Doblo + Stan topic → markets / prebuilt-thesis index. */
+  readonly topicIndex: TopicMarketIndex = new TopicMarketIndex(this);
 
   private topicTimer: NodeJS.Timeout | null = null;
   private positionSyncTimer: NodeJS.Timeout | null = null;
@@ -264,6 +267,11 @@ export class WardenService {
     })();
 
     return this.marketsInFlight;
+  }
+
+  /** Last scanned active Devnet markets (no RPC; may be up to MARKET_CACHE_TTL_MS stale). */
+  getCachedDevnetMarkets(): DevnetPmAmmMarket[] {
+    return this.cachedMarkets;
   }
 
   getResolverPolicyConfig(): { policyMode: ResolverPolicyMode; minTrustScore: number } {
@@ -1846,13 +1854,24 @@ export class WardenService {
   }
 
   async startBackgroundLoops(): Promise<void> {
+    // Warm the shared topic index from Supabase so restarts serve cached theses immediately.
+    void this.topicIndex.loadFromStore();
+
     const initialTopics = this.topicCatalog.refreshTopics().catch((err) => {
       console.error('Initial topic catalog refresh error:', err);
       return null;
     });
-    void this.getActiveDevnetMarkets(true).catch((err) => {
+    const initialDevnet = this.getActiveDevnetMarkets(true).catch((err) => {
       console.error('Initial Devnet pm-AMM market scan error:', err);
+      return [];
     });
+
+    void Promise.all([initialTopics, initialDevnet])
+      .then(() => this.topicIndex.loadFromStore())
+      .then(() => this.topicIndex.refresh())
+      .catch((err) => {
+        console.error('Initial topic index build error:', err);
+      });
 
     if (isThesisSeedingEnabled()) {
       void initialTopics
@@ -1886,9 +1905,12 @@ export class WardenService {
 
     const topicIntervalMs = getTopicRefreshIntervalMs();
     this.topicTimer = setInterval(() => {
-      void this.topicCatalog.refreshTopics().catch((err) => {
-        console.error('Periodic topic catalog refresh error:', err);
-      });
+      void this.topicCatalog
+        .refreshTopics()
+        .then(() => this.topicIndex.refresh())
+        .catch((err) => {
+          console.error('Periodic topic catalog / index refresh error:', err);
+        });
     }, topicIntervalMs);
 
     this.positionSyncTimer = setInterval(() => {

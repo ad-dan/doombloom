@@ -6,6 +6,7 @@ export const maxDuration = 60;
 const ALLOWED_GET_PATTERNS = [
   /^health$/,
   /^api\/topics$/,
+  /^api\/topics\/index$/,
   /^api\/markets$/,
   /^api\/resolvers$/,
   /^api\/oracles\/status$/,
@@ -20,6 +21,7 @@ const ALLOWED_POST_PATTERNS = [
   /^api\/wallet\/deposit\/confirm$/,
   /^api\/wallet\/withdraw$/,
   /^api\/topics\/refresh$/,
+  /^api\/topics\/index\/refresh$/,
   /^api\/faucet$/,
   /^api\/theses\/draft$/,
   /^api\/theses\/seed$/,

@@ -3,7 +3,7 @@
 import type { DraftThesisResponse, PrepareTradeResponse } from '@doomorbloom/shared';
 import { PROTOCOL_MAX_BET_USD, PROTOCOL_MIN_BET_USD } from '@doomorbloom/shared';
 import { AlertTriangle, Flame, Loader2, X } from 'lucide-react';
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useAppState } from '@/components/AppContext';
 import type { PendingPreparedTrade } from '@/components/TradeConfirmDialog';
 import { UsdcAmountInput } from '@/components/UsdcAmountInput';
@@ -43,6 +43,13 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
   } = useAppState();
 
   const [rawText, setRawText] = useState('');
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get('q')?.trim();
+    if (q) {
+      setRawText(q);
+    }
+  }, []);
   const [tweetTouched, setTweetTouched] = useState(false);
   const [tweetPublic, setTweetPublic] = useState(true);
   const [isDrafting, setIsDrafting] = useState(false);

@@ -3,7 +3,7 @@
 import type { PrepareTradeResponse, ThesisStance } from '@doomorbloom/shared';
 import { PROTOCOL_MAX_BET_USD, PROTOCOL_MIN_BET_USD } from '@doomorbloom/shared';
 import { Loader2, Wallet } from 'lucide-react';
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useAppState } from '@/components/AppContext';
 import { BloomMascot, DoomMascot } from '@/components/Mascots';
 import { TopicCombobox } from '@/components/TopicCombobox';
@@ -36,6 +36,18 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
   const [topic, setTopic] = useState('');
   const [topicTouched, setTopicTouched] = useState(false);
   const [stance, setStance] = useState<ThesisStance>('bloom');
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const paramTopic = params.get('topic')?.trim();
+    const paramStance = params.get('stance')?.trim().toLowerCase();
+    if (paramTopic) {
+      setTopic(paramTopic);
+    }
+    if (paramStance === 'doom' || paramStance === 'bloom') {
+      setStance(paramStance);
+    }
+  }, []);
   const [amountInput, setAmountInput] = useState('10');
   const [stakeTouched, setStakeTouched] = useState(false);
   const [quickPublic, setQuickPublic] = useState(true);

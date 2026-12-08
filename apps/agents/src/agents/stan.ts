@@ -197,6 +197,39 @@ async function discoverTopicPoolSpecs(params: {
     });
   }
 
+  // Shared Doblo/Stan topic index: live Devnet pools already scored as relevant to this topic.
+  const indexed = params.warden.topicIndex.getLiveMarkets(params.topic, { minRunwayMs: minSecs * 1000 });
+  for (const m of indexed) {
+    if (!m.marketPda || seenPdas.has(m.marketPda)) continue;
+    const live = devnetByPda.get(m.marketPda);
+    if (!live) continue;
+    if (!params.warden.evaluateAuthority(live.creatorAuthority).allowed) continue;
+    seenPdas.add(m.marketPda);
+    seenConditions.add(m.conditionId);
+    specs.push({
+      conditionId: m.conditionId,
+      marketSlug: live.marketIdHex,
+      question: live.question,
+      sourceType: m.sourceType,
+      yesPrice: live.yesPrice,
+      marketIdHex: live.marketIdHex,
+      onchainMarketId: live.onchainMarketId,
+      marketPda: live.marketPda,
+      creatorAuthority: live.creatorAuthority,
+      pythFeedId: null,
+      targetPrice: null,
+      expiryTs: live.expiryIso,
+      needsCreate: false,
+      yieldScore:
+        scorePoolForStanYield({
+          yesPrice: live.yesPrice,
+          secondsLeft: live.secondsLeft,
+          lEffUsdc: live.lEff,
+          hasDbTag: false,
+        }) + m.relevance * 0.5,
+    });
+  }
+
   for (const m of activeDevnet) {
     if (seenPdas.has(m.marketPda)) continue;
     if (m.secondsLeft < minSecs) continue;
@@ -312,6 +345,50 @@ async function discoverTopicPoolSpecs(params: {
         }
         specs.sort((a, b) => b.yieldScore - a.yieldScore);
       }
+    }
+  }
+
+  // Index off-chain matches (Polymarket / Kalshi) → lazily created pools, avoiding a full Scout LLM run.
+  if (specs.length < maxPools) {
+    const offchain = indexed
+      .filter((m) => !m.marketPda && !seenConditions.has(m.conditionId))
+      .map((m) => {
+        const expiryIso = m.expiryTs ?? new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
+        const secondsLeft = Math.floor((Date.parse(expiryIso) - Date.now()) / 1000);
+        return { m, expiryIso, secondsLeft };
+      })
+      .filter((x) => Number.isFinite(x.secondsLeft) && x.secondsLeft >= minSecs)
+      .map((x) => ({
+        ...x,
+        yieldScore:
+          scorePoolForStanYield({
+            yesPrice: x.m.yesPrice,
+            secondsLeft: x.secondsLeft,
+            lEffUsdc: 0,
+            hasDbTag: false,
+          }) + x.m.relevance * 0.5,
+      }))
+      .sort((a, b) => b.yieldScore - a.yieldScore);
+
+    for (const { m, expiryIso, yieldScore } of offchain) {
+      if (specs.length >= maxPools) break;
+      seenConditions.add(m.conditionId);
+      specs.push({
+        conditionId: m.conditionId,
+        marketSlug: m.marketSlug,
+        question: m.question,
+        sourceType: m.sourceType,
+        yesPrice: m.yesPrice,
+        marketIdHex: `draft:${m.conditionId.slice(0, 16)}`,
+        onchainMarketId: null,
+        marketPda: null,
+        creatorAuthority: params.warden.getWardenPubkey(),
+        pythFeedId: null,
+        targetPrice: null,
+        expiryTs: expiryIso,
+        needsCreate: true,
+        yieldScore,
+      });
     }
   }
 

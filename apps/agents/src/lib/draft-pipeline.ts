@@ -17,6 +17,10 @@ export interface DraftPipelineInput {
   persistOpenThesis: boolean;
   onchainThesisId?: string;
   extraCatalogMarkets?: GammaMarket[];
+  /** Skip the shared topic thesis cache (used by the background prebuilder itself). */
+  bypassTopicCache?: boolean;
+  /** Rank only indexed/catalog markets instead of live external search fan-out. */
+  offlineCatalogOnly?: boolean;
 }
 
 export interface DraftPipelineOutput {
@@ -28,6 +32,8 @@ export interface DraftPipelineOutput {
   verdict: CriticVerdict;
   summary: string;
   legs: ThesisLegBlueprint[];
+  /** True when served from the shared topic index (no LLM round-trips). */
+  fromCache?: boolean;
 }
 
 /**
@@ -36,6 +42,52 @@ export interface DraftPipelineOutput {
  */
 export async function runDraftPipeline(params: DraftPipelineInput): Promise<DraftPipelineOutput> {
   const { warden } = params;
+  const quickTopic =
+    !params.rawText?.trim() && params.topic?.trim() && params.stance ? params.topic.trim() : null;
+
+  // Hot path: prebuilt (or recently drafted) thesis for this topic + stance, re-hydrated with live prices.
+  if (quickTopic && params.stance && !params.bypassTopicCache) {
+    const cached = warden.topicIndex.getReadyThesis(quickTopic, params.stance);
+    if (cached) {
+      const thesis = params.persistOpenThesis
+        ? await upsertThesis({
+            onchain_thesis_id: params.onchainThesisId ?? `draft:${randomUUID()}`,
+            user_address: params.userAddress,
+            topic: cached.topic,
+            stance: cached.stance,
+            entry_mode: params.entryMode,
+            raw_text: null,
+            is_public: params.isPublic,
+            trade_action: 'ORIGINAL',
+            counter_take: cached.counterTake,
+            legs_blueprint: cached.legs,
+            status: 'open',
+          })
+        : null;
+      return {
+        thesis,
+        topic: cached.topic,
+        stance: cached.stance,
+        causalNarrative: cached.causalNarrative,
+        counterTake: cached.counterTake,
+        verdict: cached.verdict,
+        summary: cached.summary,
+        legs: cached.legs,
+        fromCache: true,
+      };
+    }
+  }
+
+  // Cache miss: still prefer the topic's indexed market set over cold external search.
+  const indexedExtra =
+    quickTopic && !(params.extraCatalogMarkets && params.extraCatalogMarkets.length > 0)
+      ? warden.topicIndex.getCatalogMarkets(quickTopic)
+      : [];
+  const extraCatalogMarkets =
+    params.extraCatalogMarkets && params.extraCatalogMarkets.length > 0
+      ? params.extraCatalogMarkets
+      : indexedExtra;
+
   const [devnetMarkets, wardenBal, resolverReputations] = await Promise.all([
     warden.getActiveDevnetMarkets().catch(() => []),
     warden.getWardenBalances().catch(() => ({ sol: 0, usdc: 0, usdcRaw: 0n })),
@@ -44,10 +96,10 @@ export async function runDraftPipeline(params: DraftPipelineInput): Promise<Draf
 
   const baseCatalog = warden.topicCatalog.getCachedMarkets();
   const mergedCatalog =
-    params.extraCatalogMarkets && params.extraCatalogMarkets.length > 0
+    extraCatalogMarkets.length > 0
       ? (() => {
           const byCond = new Map<string, GammaMarket>();
-          for (const m of params.extraCatalogMarkets) {
+          for (const m of extraCatalogMarkets) {
             byCond.set(m.conditionId.toLowerCase(), m);
           }
           for (const m of baseCatalog) {
@@ -71,6 +123,7 @@ export async function runDraftPipeline(params: DraftPipelineInput): Promise<Draf
     allowPythThresholds,
     wardenAuthority: warden.getWardenPubkey(),
     resolverReputations,
+    offlineCatalogOnly: params.offlineCatalogOnly,
   });
 
   const criticOut = await runCritic({
@@ -109,6 +162,19 @@ export async function runDraftPipeline(params: DraftPipelineInput): Promise<Draf
   }));
 
   const counterTake = criticOut.counterTake || '';
+
+  // Remember quick-conviction results so the next click on the same topic/stance is instant.
+  if (quickTopic && !params.bypassTopicCache) {
+    warden.topicIndex.rememberThesis({
+      topic: quickTopic,
+      stance: scoutOut.stance,
+      causalNarrative: scoutOut.causalNarrative,
+      counterTake,
+      verdict: criticOut.verdict,
+      summary: criticOut.summary,
+      legs,
+    });
+  }
   const thesis = params.persistOpenThesis
     ? await upsertThesis({
         onchain_thesis_id: params.onchainThesisId ?? `draft:${randomUUID()}`,

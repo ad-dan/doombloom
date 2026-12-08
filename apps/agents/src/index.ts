@@ -233,6 +233,58 @@ app.post('/api/topics/refresh', async (c) => {
   }
 });
 
+app.get('/api/topics/index', (c) => {
+  try {
+    const topic = c.req.query('topic')?.trim();
+    const idx = warden.topicIndex;
+    c.header('Cache-Control', 'no-store');
+    if (topic) {
+      const entry = idx.getEntry(topic);
+      if (!entry) return c.json({ error: `Topic "${topic}" is not indexed yet.` }, 404);
+      return c.json({
+        topic: entry.topic,
+        category: entry.category,
+        summary: entry.summary,
+        curated: entry.curated,
+        marketsBuiltAt: entry.marketsBuiltAt,
+        markets: idx.getLiveMarkets(topic),
+        theses: {
+          bloom: idx.getReadyThesis(topic, 'bloom'),
+          doom: idx.getReadyThesis(topic, 'doom'),
+        },
+      });
+    }
+    return c.json({
+      status: idx.getStatus(),
+      topics: idx.listEntries().map((e) => ({
+        topic: e.topic,
+        category: e.category,
+        curated: e.curated,
+        marketCount: e.markets.length,
+        liveDevnetPools: e.markets.filter((m) => Boolean(m.marketPda)).length,
+        marketsBuiltAt: e.marketsBuiltAt,
+        bloomReady: Boolean(idx.getReadyThesis(e.topic, 'bloom')),
+        doomReady: Boolean(idx.getReadyThesis(e.topic, 'doom')),
+      })),
+    });
+  } catch (err) {
+    return jsonError(c, err);
+  }
+});
+
+app.post('/api/topics/index/refresh', async (c) => {
+  try {
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z.object({ forceTheses: z.boolean().optional() }).safeParse(raw);
+    void warden.topicIndex
+      .refresh({ forceTheses: parsed.success ? parsed.data.forceTheses : false })
+      .catch((err) => console.warn('[topic-index] manual refresh error:', err));
+    return c.json({ ok: true, status: warden.topicIndex.getStatus() }, 202);
+  } catch (err) {
+    return jsonError(c, err);
+  }
+});
+
 app.get('/api/markets', async (c) => {
   try {
     const force = c.req.query('refresh') === '1';
@@ -469,6 +521,7 @@ app.post('/api/theses/draft', async (c) => {
       verdict: result.verdict,
       summary: result.summary,
       legs: result.legs,
+      fromCache: Boolean(result.fromCache),
     });
   } catch (err) {
     return c.json(
