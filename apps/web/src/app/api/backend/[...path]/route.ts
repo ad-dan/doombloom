@@ -11,6 +11,7 @@ const ALLOWED_GET_PATTERNS = [
   /^api\/resolvers$/,
   /^api\/oracles\/status$/,
   /^api\/stan$/,
+  /^api\/theses\/prompts$/,
   /^api\/wallet\/account$/,
 ];
 
@@ -24,6 +25,7 @@ const ALLOWED_POST_PATTERNS = [
   /^api\/topics\/index\/refresh$/,
   /^api\/faucet$/,
   /^api\/theses\/draft$/,
+  /^api\/theses\/prompts\/refresh$/,
   /^api\/theses\/seed$/,
   /^api\/trades\/prepare$/,
   /^api\/trades\/execute$/,

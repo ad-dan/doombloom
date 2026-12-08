@@ -48,6 +48,7 @@ import {
 import { runDraftPipeline } from './lib/draft-pipeline.js';
 import { isJupiterPredictConfigured } from './lib/jupiter-predict.js';
 import { getPriceOracleMode, isPythHermesKeyConfigured } from './lib/price-oracle.js';
+import { getDailyThesisPrompts } from './lib/thesis-prompts.js';
 import { appendAgentLog, getThesisById, updateThesis } from './lib/supabase.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -111,7 +112,7 @@ const LegBlueprintSchema = z.object({
 const DraftThesisBodySchema = z
   .object({
     entryMode: z.enum(['tweet', 'quick']).optional(),
-    rawText: z.string().trim().min(3).max(600).optional(),
+    rawText: z.string().trim().min(3).max(800).optional(),
     topic: z.string().trim().min(1).max(120).optional(),
     stance: z.enum(['doom', 'bloom']).optional(),
     userAddress: PubkeySchema.optional(),
@@ -523,6 +524,34 @@ app.post('/api/theses/draft', async (c) => {
       legs: result.legs,
       fromCache: Boolean(result.fromCache),
     });
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.get('/api/theses/prompts', async (c) => {
+  try {
+    const refresh =
+      c.req.query('refresh') === '1' || c.req.query('refresh') === 'true';
+    const rawCount = Number(c.req.query('count'));
+    const count = Number.isFinite(rawCount) && rawCount > 0 ? Math.round(rawCount) : undefined;
+    const res = await getDailyThesisPrompts({ force: refresh, count });
+    return c.json(res);
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});
+
+app.post('/api/theses/prompts/refresh', async (c) => {
+  try {
+    const res = await getDailyThesisPrompts({ force: true });
+    return c.json(res);
   } catch (err) {
     return c.json(
       { error: err instanceof Error ? err.message : String(err) },

@@ -74,23 +74,23 @@ const HERO_PRESETS: HeroPreset[] = [
     ],
   },
   {
-    id: 'btc-ath',
-    chip: 'Bitcoin hits a new high',
-    quote: 'Bitcoin hits a new all-time high as big funds keep buying.',
+    id: 'gta-vi',
+    chip: 'GTA VI breaks records',
+    quote: 'GTA VI launches on schedule and shatters opening-week sales records.',
     baseStance: 'bloom',
-    counterTake: 'Buyers slow down and Bitcoin gets stuck below its old high.',
+    counterTake: 'Rockstar delays the launch again and pushes the sales record into next year.',
     legs: [
       {
-        question: 'Bitcoin passes $120k this year',
+        question: 'GTA VI releases on schedule',
         apeSide: 'YES',
         fadeSide: 'NO',
-        apePrice: 58,
+        apePrice: 64,
       },
       {
-        question: 'Bitcoin fund inflows beat last year',
+        question: 'GTA VI tops $1B in opening week',
         apeSide: 'YES',
         fadeSide: 'NO',
-        apePrice: 66,
+        apePrice: 72,
       },
     ],
   },
@@ -116,23 +116,23 @@ const HERO_PRESETS: HeroPreset[] = [
     ],
   },
   {
-    id: 'solana-growth',
-    chip: 'Solana keeps growing',
-    quote: 'More traders move to Solana as new apps take off.',
+    id: 'spacex-starship',
+    chip: 'SpaceX nails Starship',
+    quote: 'SpaceX catches Starship again and ramps up orbital launches this year.',
     baseStance: 'bloom',
-    counterTake: 'Lower fees on Ethereum pull everyday traders back.',
+    counterTake: 'Test setbacks and FAA reviews keep Starship grounded for months.',
     legs: [
       {
-        question: 'Solana leads crypto trading volume',
+        question: 'SpaceX completes 10+ Starship flights',
         apeSide: 'YES',
         fadeSide: 'NO',
-        apePrice: 71,
+        apePrice: 58,
       },
       {
-        question: 'SOL finishes the quarter above $250',
+        question: 'Starship deploys an orbital payload',
         apeSide: 'YES',
         fadeSide: 'NO',
-        apePrice: 46,
+        apePrice: 66,
       },
     ],
   },
@@ -673,7 +673,7 @@ export function LandingView() {
                           </span>
                         </div>
                         <p className="mt-2 font-display text-sm font-extrabold text-[var(--ink)] sm:text-base">
-                          “Bitcoin hits a new high as big funds keep buying.”
+                          “Gold hits a new record high as central banks keep buying.”
                         </p>
                       </div>
                       <ThesisBubbleDoodle className="nb-scroll-tilt h-14 w-14 shrink-0" />

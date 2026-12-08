@@ -1,7 +1,19 @@
 'use client';
 
-import type { ThesisRecord, TradeAction } from '@doomorbloom/shared';
-import { Flame, Loader2, Search, Sparkles, TrendingDown, TrendingUp } from 'lucide-react';
+import {
+  splitTweetSourceFromRawText,
+  type ThesisRecord,
+  type TradeAction,
+} from '@doomorbloom/shared';
+import {
+  ExternalLink,
+  Flame,
+  Loader2,
+  Search,
+  Sparkles,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useAppState } from '@/components/AppContext';
 import { BloomMascot, DoomMascot } from '@/components/Mascots';
@@ -22,6 +34,7 @@ interface SocialConvictionFeedProps {
 export function extractThesisDisplay(thesis: ThesisRecord): {
   headline: string;
   body: string | null;
+  sourceTweet: { url: string; authorHandle: string | null } | null;
 } {
   const raw = thesis.raw_text?.trim() ?? '';
   if (!raw) {
@@ -31,10 +44,13 @@ export function extractThesisDisplay(thesis: ThesisRecord): {
         thesis.stance === 'doom'
           ? `Expecting a drop in ${thesis.topic}.`
           : `Expecting a rise in ${thesis.topic}.`,
+      sourceTweet: null,
     };
   }
 
-  const parts = raw
+  const { body: cleanRaw, source: sourceTweet } = splitTweetSourceFromRawText(raw);
+
+  const parts = cleanRaw
     .split(/\n{2,}/)
     .map((p) => p.trim())
     .filter(Boolean);
@@ -43,12 +59,14 @@ export function extractThesisDisplay(thesis: ThesisRecord): {
     return {
       headline: parts[0],
       body: parts.slice(1).join(' '),
+      sourceTweet,
     };
   }
 
   return {
     headline: thesis.topic,
-    body: raw,
+    body: cleanRaw || null,
+    sourceTweet,
   };
 }
 
@@ -309,7 +327,7 @@ export function SocialConvictionFeed({
             };
             const hasActivity = stats.apeCount + stats.fadeCount > 0;
             const isDailySeed = thesis.onchain_thesis_id.startsWith('seed:');
-            const { headline, body } = extractThesisDisplay(thesis);
+            const { headline, body, sourceTweet } = extractThesisDisplay(thesis);
 
             return (
               <li key={thesis.id}>
@@ -373,6 +391,24 @@ export function SocialConvictionFeed({
                       <p className="text-sm font-medium leading-relaxed text-[var(--ink-muted)]">
                         {body}
                       </p>
+                    )}
+
+                    {sourceTweet && (
+                      <div>
+                        <a
+                          href={sourceTweet.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-full border border-[#141414]/40 bg-[var(--sky-soft)]/70 px-2.5 py-0.5 text-[11px] font-bold text-[var(--ink)] hover:bg-[var(--sky-soft)]"
+                        >
+                          <span>
+                            {sourceTweet.authorHandle
+                              ? `From @${sourceTweet.authorHandle} on X`
+                              : 'View source post on X'}
+                          </span>
+                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        </a>
+                      </div>
                     )}
 
                     {/* Clean [APE] [FADE] Footer */}

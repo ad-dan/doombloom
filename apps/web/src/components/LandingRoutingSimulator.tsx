@@ -16,7 +16,7 @@ const AGGREGATION_SOURCES = [
 const ROTATING_MARKETS = [
   'AI Spending Q4',
   'Fed Rate Cut',
-  'Bitcoin High',
+  'GTA VI Launch',
   'Oil Prices',
 ] as const;
 

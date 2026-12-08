@@ -1,6 +1,6 @@
 'use client';
 
-import type { TopicsFeedResponse } from '@doomorbloom/shared';
+import type { PolymarketTopic, TopicsFeedResponse } from '@doomorbloom/shared';
 import { Flame, Pause, Play, Sprout } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -14,6 +14,14 @@ interface TickerItem {
   href: string;
 }
 
+const CRYPTO_TOPIC_PATTERN =
+  /\b(crypto|bitcoin|btc|ethereum|eth|solana|sol|xrp|ripple|doge|dogecoin|cardano|ada|bnb|avax|sui|ton|shib|pepe|memecoin|altcoin|defi|nft|blockchain|stablecoin|usdc|usdt|tether|binance|coinbase|hyperliquid|satoshi|token|airdrop|web3|onchain|on-chain|fdv)\b/i;
+
+function isCryptoTopic(topic: PolymarketTopic): boolean {
+  if (topic.category === 'Crypto') return true;
+  return CRYPTO_TOPIC_PATTERN.test(`${topic.topic} ${topic.summary ?? ''}`);
+}
+
 const CURATED_TICKER_ITEMS: TickerItem[] = [
   {
     id: 'ai-hype',
@@ -24,12 +32,12 @@ const CURATED_TICKER_ITEMS: TickerItem[] = [
     href: '/thesis?q=AI+spending+slows+down+this+year+while+the+Fed+cuts+rates+twice.',
   },
   {
-    id: 'btc-ath',
-    label: 'Bitcoin hits a new high as funds keep buying',
+    id: 'gta-vi',
+    label: 'GTA VI launches on schedule & breaks records',
     stance: 'bloom',
-    odds: '68% Bloom',
-    meta: 'Crypto',
-    href: '/thesis?q=Bitcoin+hits+a+new+all-time+high+as+big+funds+keep+buying.',
+    odds: '64% Bloom',
+    meta: 'Culture',
+    href: '/thesis?q=GTA+VI+launches+on+schedule+and+shatters+opening-week+sales+records.',
   },
   {
     id: 'energy-ai',
@@ -48,12 +56,12 @@ const CURATED_TICKER_ITEMS: TickerItem[] = [
     href: '/thesis?q=New+tariffs+keep+prices+high+and+push+rate+cuts+into+next+year.',
   },
   {
-    id: 'solana-growth',
-    label: 'Solana trading volume hits a new high',
+    id: 'spacex-starship',
+    label: 'SpaceX ramps up orbital Starship launches',
     stance: 'bloom',
-    odds: '71% Bloom',
-    meta: 'Solana',
-    href: '/thesis?q=More+traders+move+to+Solana+as+new+apps+take+off.',
+    odds: '66% Bloom',
+    meta: 'Space & Tech',
+    href: '/thesis?q=SpaceX+catches+Starship+again+and+ramps+up+orbital+launches+this+year.',
   },
   {
     id: 'oil-spike',
@@ -77,8 +85,19 @@ export function LandingTickerTape() {
     fetch('/api/topics', { signal: controller.signal })
       .then((res) => (res.ok ? (res.json() as Promise<TopicsFeedResponse>) : null))
       .then((feed) => {
-        if (!active || !feed?.topTopics?.length) return;
-        const liveItems: TickerItem[] = feed.topTopics.slice(0, 6).map((t, idx) => {
+        if (!active || (!feed?.topTopics?.length && !feed?.topics?.length)) return;
+
+        const seen = new Set<string>();
+        const nonCryptoTopics: PolymarketTopic[] = [];
+        for (const t of [...(feed.topTopics ?? []), ...(feed.topics ?? [])]) {
+          const key = t.topic.trim().toLowerCase();
+          if (!key || seen.has(key) || isCryptoTopic(t)) continue;
+          seen.add(key);
+          nonCryptoTopics.push(t);
+          if (nonCryptoTopics.length >= 6) break;
+        }
+
+        const liveItems: TickerItem[] = nonCryptoTopics.map((t, idx) => {
           const isBloom = idx % 2 === 0;
           const pct = Math.min(82, Math.max(38, 52 + ((idx * 11) % 27)));
           return {

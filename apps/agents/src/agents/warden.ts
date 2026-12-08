@@ -100,6 +100,7 @@ import {
 } from '../lib/resolver-reputation.js';
 import { TopicCatalogService, getTopicRefreshIntervalMs } from '../lib/topics.js';
 import { TopicMarketIndex } from '../lib/topic-index.js';
+import { getDailyThesisPrompts } from '../lib/thesis-prompts.js';
 import {
   getThesisSeedIntervalMs,
   isThesisSeedingEnabled,
@@ -1875,13 +1876,16 @@ export class WardenService {
 
     if (isThesisSeedingEnabled()) {
       void initialTopics
-        .then(() => this.seedDailyTheses())
-        .then((res) => {
+        .then(() => Promise.all([this.seedDailyTheses(), getDailyThesisPrompts()]))
+        .then(([res, promptsRes]) => {
           if (!res.skipped) {
             console.log(
               `[thesis-seeder] Seeded ${res.createdCount} daily theses (${res.dateUtc}), retired ${res.retiredCount}.`,
             );
           }
+          console.log(
+            `[thesis-prompts] Loaded ${promptsRes.prompts.length} daily prompts (${promptsRes.dateUtc}, source=${promptsRes.source}).`,
+          );
         })
         .catch((err) => {
           console.error('Initial daily thesis seeding error:', err);
@@ -1889,18 +1893,25 @@ export class WardenService {
 
       const seedIntervalMs = getThesisSeedIntervalMs();
       this.thesisSeedTimer = setInterval(() => {
-        void this.seedDailyTheses()
-          .then((res) => {
+        void Promise.all([this.seedDailyTheses(), getDailyThesisPrompts()])
+          .then(([res, promptsRes]) => {
             if (!res.skipped) {
               console.log(
                 `[thesis-seeder] Scheduled seed created ${res.createdCount} theses (${res.dateUtc}), retired ${res.retiredCount}.`,
               );
             }
+            console.log(
+              `[thesis-prompts] Refreshed ${promptsRes.prompts.length} daily prompts (${promptsRes.dateUtc}, source=${promptsRes.source}).`,
+            );
           })
           .catch((err) => {
             console.error('Scheduled daily thesis seeding error:', err);
           });
       }, seedIntervalMs);
+    } else {
+      void getDailyThesisPrompts().catch((err) => {
+        console.error('Initial daily thesis prompts error:', err);
+      });
     }
 
     const topicIntervalMs = getTopicRefreshIntervalMs();
