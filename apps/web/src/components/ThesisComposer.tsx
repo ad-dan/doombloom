@@ -9,8 +9,6 @@ import type {
 } from '@doomorbloom/shared';
 import {
   CURATED_THESIS_PROMPT_POOL,
-  PROTOCOL_MAX_BET_USD,
-  PROTOCOL_MIN_BET_USD,
   attachTweetSourceToRawText,
   isCryptoRelatedPrompt,
   isStandaloneTweetUrl,
@@ -37,7 +35,12 @@ import {
 } from 'react';
 import { useAppState } from '@/components/AppContext';
 import type { PendingPreparedTrade } from '@/components/TradeConfirmDialog';
-import { UsdcAmountInput } from '@/components/UsdcAmountInput';
+import {
+  UI_DEFAULT_BET_USD,
+  UI_MAX_BET_USD,
+  UI_MIN_BET_USD,
+  UsdcAmountInput,
+} from '@/components/UsdcAmountInput';
 import { formatUsd } from '@/lib/format';
 
 const VISIBLE_PROMPT_COUNT = 3;
@@ -173,7 +176,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
   const [isDrafting, setIsDrafting] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
   const [latestDraft, setLatestDraft] = useState<DraftThesisResponse | null>(null);
-  const [draftStakeInput, setDraftStakeInput] = useState('10');
+  const [draftStakeInput, setDraftStakeInput] = useState(UI_DEFAULT_BET_USD);
   const [draftStakeTouched, setDraftStakeTouched] = useState(false);
   const [isPreparingDraftApe, setIsPreparingDraftApe] = useState(false);
 
@@ -181,8 +184,8 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
   const draftStakeInvalid =
     draftStakeTouched &&
     (!Number.isFinite(parsedDraftStake) ||
-      parsedDraftStake < PROTOCOL_MIN_BET_USD ||
-      parsedDraftStake > PROTOCOL_MAX_BET_USD);
+      parsedDraftStake < UI_MIN_BET_USD ||
+      parsedDraftStake > UI_MAX_BET_USD);
 
   const tweetTrimmed = rawText.trim();
   const tweetInvalid = tweetTouched && tweetTrimmed.length < 8;
@@ -241,8 +244,8 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
     setDraftStakeTouched(true);
     if (
       !Number.isFinite(parsedDraftStake) ||
-      parsedDraftStake < PROTOCOL_MIN_BET_USD ||
-      parsedDraftStake > PROTOCOL_MAX_BET_USD
+      parsedDraftStake < UI_MIN_BET_USD ||
+      parsedDraftStake > UI_MAX_BET_USD
     ) {
       document.getElementById(draftStakeInputId)?.focus();
       return;
@@ -546,8 +549,8 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
                 setDraftError(null);
               }}
               onBlur={() => setDraftStakeTouched(true)}
-              minUsd={PROTOCOL_MIN_BET_USD}
-              maxUsd={PROTOCOL_MAX_BET_USD}
+              minUsd={UI_MIN_BET_USD}
+              maxUsd={UI_MAX_BET_USD}
               balance={depositBalance}
               walletConnected={Boolean(walletAddress)}
               invalid={draftStakeInvalid}

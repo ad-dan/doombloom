@@ -8,7 +8,6 @@ import type {
   ThesisRecord,
   TradeAction,
 } from '@doomorbloom/shared';
-import { PROTOCOL_MAX_BET_USD, PROTOCOL_MIN_BET_USD } from '@doomorbloom/shared';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -21,7 +20,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAppState } from '@/components/AppContext';
-import { UsdcAmountInput } from '@/components/UsdcAmountInput';
+import {
+  UI_DEFAULT_BET_USD,
+  UI_MAX_BET_USD,
+  UI_MIN_BET_USD,
+  UsdcAmountInput,
+} from '@/components/UsdcAmountInput';
 import {
   formatCents,
   formatMarketSourceLabel,
@@ -76,7 +80,7 @@ export function TradeConfirmDialog({
     setSelectedThesisId,
   } = useAppState();
 
-  const [amountInput, setAmountInput] = useState('10');
+  const [amountInput, setAmountInput] = useState(UI_DEFAULT_BET_USD);
   const [amountTouched, setAmountTouched] = useState(false);
   const [isSigning, setIsSigning] = useState(false);
   const [statusStep, setStatusStep] = useState<string | null>(null);
@@ -89,7 +93,7 @@ export function TradeConfirmDialog({
     if (!dialog) return;
 
     if (pending) {
-      setAmountInput('10');
+      setAmountInput(UI_DEFAULT_BET_USD);
       setAmountTouched(false);
       setErrorMsg(null);
       setStatusStep(null);
@@ -118,8 +122,8 @@ export function TradeConfirmDialog({
     isSelectAmount &&
     amountTouched &&
     (!Number.isFinite(parsedAmount) ||
-      parsedAmount < PROTOCOL_MIN_BET_USD ||
-      parsedAmount > PROTOCOL_MAX_BET_USD);
+      parsedAmount < UI_MIN_BET_USD ||
+      parsedAmount > UI_MAX_BET_USD);
 
   const executeTradeFromDeposit = async (params: {
     thesisId?: string;
@@ -183,8 +187,8 @@ export function TradeConfirmDialog({
 
     if (
       !Number.isFinite(parsedAmount) ||
-      parsedAmount < PROTOCOL_MIN_BET_USD ||
-      parsedAmount > PROTOCOL_MAX_BET_USD
+      parsedAmount < UI_MIN_BET_USD ||
+      parsedAmount > UI_MAX_BET_USD
     ) {
       document.getElementById(amountInputId)?.focus();
       return;
@@ -331,8 +335,8 @@ export function TradeConfirmDialog({
                 setErrorMsg(null);
               }}
               onBlur={() => setAmountTouched(true)}
-              minUsd={PROTOCOL_MIN_BET_USD}
-              maxUsd={PROTOCOL_MAX_BET_USD}
+              minUsd={UI_MIN_BET_USD}
+              maxUsd={UI_MAX_BET_USD}
               balance={depositBalance}
               walletConnected={Boolean(walletAddress)}
               invalid={amountInvalid}

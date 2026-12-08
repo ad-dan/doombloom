@@ -5,6 +5,10 @@ import { useId, type CSSProperties } from 'react';
 import { TokenIcon } from '@/components/Mascots';
 import { formatUsd } from '@/lib/format';
 
+export const UI_MIN_BET_USD = 1;
+export const UI_MAX_BET_USD = 8;
+export const UI_DEFAULT_BET_USD = '2';
+
 interface UsdcAmountInputProps {
   id: string;
   label?: string;
@@ -108,7 +112,7 @@ export function UsdcAmountInput({
           onBlur={onBlur}
           aria-invalid={invalid ? 'true' : 'false'}
           aria-describedby={invalid ? resolvedErrorId : undefined}
-          placeholder="10"
+          placeholder={UI_DEFAULT_BET_USD}
           className="nb-amount-input font-mono tabular-nums"
         />
 
@@ -129,7 +133,7 @@ export function UsdcAmountInput({
         </div>
       </div>
 
-      {/* Range Slider ($2 to $25) */}
+      {/* Range Slider */}
       <div className="pt-0.5">
         <label htmlFor={sliderId} className="visually-hidden">
           Adjust USDC amount between ${minUsd} and ${maxUsd}

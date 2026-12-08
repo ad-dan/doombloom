@@ -1,14 +1,18 @@
 'use client';
 
 import type { PrepareTradeResponse, ThesisStance } from '@doomorbloom/shared';
-import { PROTOCOL_MAX_BET_USD, PROTOCOL_MIN_BET_USD } from '@doomorbloom/shared';
 import { Loader2, Wallet } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useAppState } from '@/components/AppContext';
 import { BloomMascot, DoomMascot } from '@/components/Mascots';
 import { TopicCombobox } from '@/components/TopicCombobox';
 import type { PendingPreparedTrade } from '@/components/TradeConfirmDialog';
-import { UsdcAmountInput } from '@/components/UsdcAmountInput';
+import {
+  UI_DEFAULT_BET_USD,
+  UI_MAX_BET_USD,
+  UI_MIN_BET_USD,
+  UsdcAmountInput,
+} from '@/components/UsdcAmountInput';
 import { formatUsd } from '@/lib/format';
 
 interface DobloComposerProps {
@@ -48,7 +52,7 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
       setStance(paramStance);
     }
   }, []);
-  const [amountInput, setAmountInput] = useState('10');
+  const [amountInput, setAmountInput] = useState(UI_DEFAULT_BET_USD);
   const [stakeTouched, setStakeTouched] = useState(false);
   const [quickPublic, setQuickPublic] = useState(true);
   const [isPreparingQuick, setIsPreparingQuick] = useState(false);
@@ -61,8 +65,8 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
   const stakeInvalid =
     stakeTouched &&
     (!Number.isFinite(parsedAmount) ||
-      parsedAmount < PROTOCOL_MIN_BET_USD ||
-      parsedAmount > PROTOCOL_MAX_BET_USD);
+      parsedAmount < UI_MIN_BET_USD ||
+      parsedAmount > UI_MAX_BET_USD);
 
   const insufficientBalance =
     walletAddress !== null &&
@@ -83,8 +87,8 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
     }
     if (
       !Number.isFinite(parsedAmount) ||
-      parsedAmount < PROTOCOL_MIN_BET_USD ||
-      parsedAmount > PROTOCOL_MAX_BET_USD
+      parsedAmount < UI_MIN_BET_USD ||
+      parsedAmount > UI_MAX_BET_USD
     ) {
       document.getElementById(stakeInputId)?.focus();
       return;
@@ -223,8 +227,8 @@ export function DobloComposer({ onPreparedTrade }: DobloComposerProps) {
             setQuickError(null);
           }}
           onBlur={() => setStakeTouched(true)}
-          minUsd={PROTOCOL_MIN_BET_USD}
-          maxUsd={PROTOCOL_MAX_BET_USD}
+          minUsd={UI_MIN_BET_USD}
+          maxUsd={UI_MAX_BET_USD}
           balance={depositBalance}
           walletConnected={Boolean(walletAddress)}
           invalid={stakeInvalid}
