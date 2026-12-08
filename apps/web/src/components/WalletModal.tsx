@@ -3,6 +3,7 @@
 import { useWallet } from '@solana/wallet-adapter-react';
 import { WalletReadyState } from '@solana/wallet-adapter-base';
 import {
+  AlertTriangle,
   ArrowUpRight,
   Check,
   Coins,
@@ -16,6 +17,7 @@ import {
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAppState } from '@/components/AppContext';
 import { formatUsd, solanaExplorerAddressUrl, solanaExplorerTxUrl, truncateAddress } from '@/lib/format';
+import { formatDevnetMismatchMessage } from '@/lib/solana';
 
 export function WalletModal() {
   const titleId = useId();
@@ -25,6 +27,7 @@ export function WalletModal() {
   const { wallets, select, connect, disconnect, connecting } = useWallet();
   const {
     walletAddress,
+    walletDevnetStatus,
     walletDialogOpen,
     setWalletDialogOpen,
     solBalance,
@@ -115,7 +118,15 @@ export function WalletModal() {
           <h1 id={titleId} className="text-xl font-extrabold tracking-tight">
             {walletAddress ? 'Wallet' : 'Connect Wallet'}
           </h1>
-          <span className="nb-badge bg-[var(--solar)] uppercase">Devnet</span>
+          <span
+            className={`nb-badge uppercase ${
+              walletAddress && walletDevnetStatus.needsDevnetSetup
+                ? 'bg-[var(--doom-soft)] text-[#7f1d1d]'
+                : 'bg-[var(--solar)]'
+            }`}
+          >
+            {walletAddress && walletDevnetStatus.needsDevnetSetup ? 'Wrong Network' : 'Devnet'}
+          </span>
         </div>
         <button
           type="button"
@@ -129,6 +140,21 @@ export function WalletModal() {
 
       {walletAddress ? (
         <div className="mt-4 space-y-4">
+          {walletDevnetStatus.needsDevnetSetup && (
+            <div
+              role="alert"
+              className="nb-card-sm flex items-start gap-2.5 bg-[var(--doom-soft)] px-3.5 py-2.5 text-xs font-bold text-[#7f1d1d]"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div className="space-y-1">
+                <div className="uppercase tracking-wide">Switch to Solana Devnet</div>
+                <p className="font-medium leading-relaxed">
+                  {formatDevnetMismatchMessage(walletDevnetStatus)}
+                </p>
+              </div>
+            </div>
+          )}
+
           <div className="nb-card-inset space-y-3 p-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-mono text-sm font-bold">

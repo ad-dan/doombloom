@@ -70,11 +70,12 @@ export function StanView() {
   const topicInputRef = useRef<HTMLInputElement | null>(null);
 
   const { connection } = useConnection();
-  const { publicKey, sendTransaction } = useWallet();
+  const { publicKey } = useWallet();
 
   const {
     adminMode,
     walletAddress,
+    sendDevnetTransaction,
     setWalletDialogOpen,
     usdcBalance,
     isMintingFaucet,
@@ -237,7 +238,7 @@ export function StanView() {
         connection,
         serializedTxs:
           prepared.serializedTxs.length > 0 ? prepared.serializedTxs : [prepared.serializedTx],
-        sendTransaction: (tx, conn) => sendTransaction(tx, conn, { skipPreflight: false }),
+        sendTransaction: (tx, conn) => sendDevnetTransaction(tx, conn),
       });
 
       setActionStatus('Adding liquidity…');

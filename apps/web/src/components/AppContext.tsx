@@ -13,7 +13,9 @@ import type {
   TopicsFeedResponse,
 } from '@doomorbloom/shared';
 import { FALLBACK_TOPICS, TOP_TOPIC_BUTTON_COUNT } from '@doomorbloom/shared';
+import type { SendTransactionOptions } from '@solana/wallet-adapter-base';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
+import type { Connection, VersionedTransaction } from '@solana/web3.js';
 import {
   createContext,
   useCallback,
@@ -24,7 +26,13 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { fetchDevnetBalances } from '@/lib/solana';
+import {
+  fetchDevnetBalances,
+  getStandardWalletAdapter,
+  getWalletDevnetStatus,
+  sendVersionedTxOnDevnet,
+  type WalletDevnetStatus,
+} from '@/lib/solana';
 import {
   fetchDashboardSnapshot,
   subscribeToDashboardRealtime,
@@ -68,6 +76,12 @@ interface AppContextValue {
   setAdminMode: (next: boolean) => void;
   toggleAdminMode: () => void;
   walletAddress: string | null;
+  walletDevnetStatus: WalletDevnetStatus;
+  sendDevnetTransaction: (
+    transaction: VersionedTransaction,
+    conn?: Connection,
+    options?: SendTransactionOptions,
+  ) => Promise<string>;
   walletDialogOpen: boolean;
   setWalletDialogOpen: (open: boolean) => void;
   solBalance: number | null;
@@ -113,7 +127,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const { connection } = useConnection();
-  const { publicKey } = useWallet();
+  const { publicKey, wallet, sendTransaction } = useWallet();
 
   const walletAddress = useMemo(
     () => (publicKey ? publicKey.toBase58() : null),
@@ -121,6 +135,47 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   );
   const walletRef = useRef<string | null>(walletAddress);
   walletRef.current = walletAddress;
+
+  const [walletEventsTick, setWalletEventsTick] = useState(0);
+  useEffect(() => {
+    const standardAdapter = getStandardWalletAdapter(wallet?.adapter);
+    const eventsFeature = standardAdapter?.wallet?.features?.['standard:events'] as
+      | { on?: (event: string, listener: () => void) => () => void }
+      | undefined;
+    if (!eventsFeature?.on) return;
+    const unsubscribe = eventsFeature.on('change', () => {
+      setWalletEventsTick((tick) => tick + 1);
+    });
+    return () => {
+      unsubscribe?.();
+    };
+  }, [wallet]);
+
+  const walletDevnetStatus = useMemo(
+    () => {
+      void walletEventsTick;
+      return getWalletDevnetStatus(wallet?.adapter, walletAddress);
+    },
+    [wallet, walletAddress, walletEventsTick],
+  );
+
+  const sendDevnetTransaction = useCallback(
+    async (
+      transaction: VersionedTransaction,
+      conn?: Connection,
+      options?: SendTransactionOptions,
+    ) => {
+      return sendVersionedTxOnDevnet({
+        transaction,
+        connection: conn ?? connection,
+        adapter: wallet?.adapter,
+        walletAddress,
+        fallbackSendTransaction: sendTransaction,
+        options: { skipPreflight: false, ...options },
+      });
+    },
+    [connection, sendTransaction, wallet, walletAddress],
+  );
 
   const [walletDialogOpen, setWalletDialogOpen] = useState(false);
   const [solBalance, setSolBalance] = useState<number | null>(null);
@@ -495,6 +550,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setAdminMode,
       toggleAdminMode,
       walletAddress,
+      walletDevnetStatus,
+      sendDevnetTransaction,
       walletDialogOpen,
       setWalletDialogOpen,
       solBalance,
@@ -538,6 +595,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setAdminMode,
       toggleAdminMode,
       walletAddress,
+      walletDevnetStatus,
+      sendDevnetTransaction,
       walletDialogOpen,
       solBalance,
       usdcBalance,

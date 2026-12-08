@@ -1,7 +1,7 @@
 'use client';
 
 import type { PositionRecord, SolMarketRecord, ThesisRecord } from '@doomorbloom/shared';
-import { useConnection, useWallet } from '@solana/wallet-adapter-react';
+import { useConnection } from '@solana/wallet-adapter-react';
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -78,8 +78,12 @@ export function PositionsBoard({
   onDataUpdated,
 }: PositionsBoardProps) {
   const { connection } = useConnection();
-  const { sendTransaction } = useWallet();
-  const { walletAddress, setWalletDialogOpen, refreshBalances } = useAppState();
+  const {
+    walletAddress,
+    sendDevnetTransaction,
+    setWalletDialogOpen,
+    refreshBalances,
+  } = useAppState();
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [actionFilter, setActionFilter] = useState<ActionFilter>('all');
@@ -272,7 +276,7 @@ export function PositionsBoard({
       const { primarySignature } = await executePreparedVersionedTxs({
         connection,
         serializedTxs: [prepJson.serializedTx],
-        sendTransaction: (tx, conn) => sendTransaction(tx, conn, { skipPreflight: false }),
+        sendTransaction: (tx, conn) => sendDevnetTransaction(tx, conn),
       });
 
       const confirmEndpoint =

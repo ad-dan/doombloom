@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  AlertTriangle,
   ArrowUpRight,
   Bot,
   Briefcase,
@@ -28,6 +29,7 @@ import {
   truncateAddress,
 } from '@/lib/format';
 import { isActiveConvictionLifecycle, summarizeConviction } from '@/lib/positions';
+import { formatDevnetMismatchMessage } from '@/lib/solana';
 
 interface NavItem {
   id: 'thesis' | 'doblo' | 'stan' | 'portfolio' | 'agents' | 'rep';
@@ -69,6 +71,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     adminMode,
     toggleAdminMode,
     walletAddress,
+    walletDevnetStatus,
     setWalletDialogOpen,
     usdcBalance,
     isMintingFaucet,
@@ -462,9 +465,17 @@ export function AppShell({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={() => setWalletDialogOpen(true)}
-                className="nb-pill-chip min-h-[36px] bg-[var(--solar)] px-3 text-xs font-extrabold hover:bg-[var(--bloom)]"
+                className={`nb-pill-chip min-h-[36px] px-3 text-xs font-extrabold ${
+                  walletAddress && walletDevnetStatus.needsDevnetSetup
+                    ? 'bg-[var(--doom-soft)] text-[#7f1d1d] hover:bg-[var(--doom)]'
+                    : 'bg-[var(--solar)] hover:bg-[var(--bloom)]'
+                }`}
               >
-                <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+                {walletAddress && walletDevnetStatus.needsDevnetSetup ? (
+                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
                 <span>
                   {walletAddress ? truncateAddress(walletAddress, 4, 4) : 'Connect Wallet'}
                 </span>
@@ -499,6 +510,27 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </a>
                 )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {walletAddress && walletDevnetStatus.needsDevnetSetup && (
+          <div className="mx-auto mt-3 w-full max-w-5xl px-4 sm:px-6">
+            <div
+              role="alert"
+              className="nb-card-sm flex flex-wrap items-center justify-between gap-3 bg-[var(--doom-soft)] px-4 py-2.5 text-xs font-bold text-[#7f1d1d]"
+            >
+              <span className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{formatDevnetMismatchMessage(walletDevnetStatus)}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setWalletDialogOpen(true)}
+                className="nb-pill-chip bg-[var(--surface)] px-3 text-xs font-extrabold text-[var(--ink)] hover:bg-[var(--solar)]"
+              >
+                Wallet Settings
+              </button>
             </div>
           </div>
         )}

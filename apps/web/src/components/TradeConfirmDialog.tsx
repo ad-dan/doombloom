@@ -67,9 +67,10 @@ export function TradeConfirmDialog({
   const pressedOutsideRef = useRef(false);
 
   const { connection } = useConnection();
-  const { publicKey, sendTransaction } = useWallet();
+  const { publicKey } = useWallet();
   const {
     walletAddress,
+    sendDevnetTransaction,
     setWalletDialogOpen,
     usdcBalance,
     mintTestUsdc,
@@ -142,7 +143,7 @@ export function TradeConfirmDialog({
         params.prepared.serializedTxs.length > 0
           ? params.prepared.serializedTxs
           : [params.prepared.serializedTx],
-      sendTransaction: (tx, conn) => sendTransaction(tx, conn, { skipPreflight: false }),
+      sendTransaction: (tx, conn) => sendDevnetTransaction(tx, conn),
     });
 
     setStatusStep('Finalizing…');
