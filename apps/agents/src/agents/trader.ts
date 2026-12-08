@@ -378,9 +378,12 @@ export async function prepareMultiLegTradeTx(params: {
           i -= 1;
           continue;
         }
+        const isInsufficientVault = /"Custom":6015/.test(errJson);
         simulationOk = false;
         const prefix = txsToSimulate.length > 1 ? `Tx ${i + 1}/${txsToSimulate.length} preflight` : 'Preflight';
-        simulationWarning = `${prefix} simulation note: ${errJson} (check user Devnet mUSDC & SOL balance).`;
+        simulationWarning = isInsufficientVault
+          ? `${prefix} simulation failed: pool vault lacks collateral for this bet size (InsufficientVault 6015). Try a smaller amount.`
+          : `${prefix} simulation note: ${errJson} (check user Devnet mUSDC & SOL balance).`;
         break;
       }
     } catch (err) {

@@ -421,40 +421,53 @@ export class WardenService {
               );
             }
 
-            // If this pool has < 0.5 USDC effective liquidity (e.g. an unseeded or degenerate dust pool):
+            // If this pool has < 5 USDC effective liquidity or < 8 mUSDC in its vault
+            // (e.g. an unseeded or low-vault dust pool like $3.33 vaults that fail with 6015 InsufficientVault):
             // 1) For a clean unseeded pool (lZero <= 0), have Boomer seed it now when not in seedZeroLiquidity mode.
-            // 2) For a degenerate dust pool (lZero > 0 && lEff < 0.5), close the stale DB row and create a healthy pool.
-            if (!params.seedZeroLiquidity && decoded.lEff < 0.5) {
-              if (decoded.lZero <= 0 && this.wardenClient) {
-                const bal = await ensureWardenBal();
-                if (bal.usdc >= DEFAULT_SEED_USDC && bal.sol >= 0.02) {
-                  try {
-                    await this.wardenClient.send.depositLiquidity(pda, DEFAULT_SEED_USDC);
-                    bal.usdc -= DEFAULT_SEED_USDC;
-                    bal.sol = Math.max(0, bal.sol - 0.005);
-                    const refreshed = await this.readClient.fetchMarket(pda);
-                    if (refreshed) {
-                      liveAccount = refreshed;
-                      decoded = toDevnetPmAmmMarket(this.readClient, pda, liveAccount);
+            // 2) For a low-vault/degenerate pool (lZero > 0 && (lEff < 5 || vaultUsdc < 8)), close the stale DB row and create a healthy pool.
+            if (!params.seedZeroLiquidity) {
+              const vaultBalanceRes = await this.connection
+                .getTokenAccountBalance(new PublicKey(decoded.vaultPda), 'confirmed')
+                .catch(() => null);
+              const vaultUsdc = Number(vaultBalanceRes?.value?.uiAmountString ?? 0);
+
+              if (decoded.lEff < 5 || vaultUsdc < 8) {
+                if (decoded.lZero <= 0 && this.wardenClient) {
+                  const bal = await ensureWardenBal();
+                  if (bal.usdc >= DEFAULT_SEED_USDC && bal.sol >= 0.02) {
+                    try {
+                      await this.wardenClient.send.depositLiquidity(pda, DEFAULT_SEED_USDC);
+                      bal.usdc -= DEFAULT_SEED_USDC;
+                      bal.sol = Math.max(0, bal.sol - 0.005);
+                      const refreshed = await this.readClient.fetchMarket(pda);
+                      if (refreshed) {
+                        liveAccount = refreshed;
+                        decoded = toDevnetPmAmmMarket(this.readClient, pda, liveAccount);
+                      }
+                    } catch (seedErr) {
+                      console.warn(
+                        `Boomer seed-on-reuse warning for ${decoded.marketPda}:`,
+                        seedErr,
+                      );
                     }
-                  } catch (seedErr) {
-                    console.warn(
-                      `Boomer seed-on-reuse warning for ${decoded.marketPda}:`,
-                      seedErr,
-                    );
                   }
                 }
-              }
 
-              if (decoded.lEff < 0.5) {
-                if (dbRow?.id) {
-                  const sb = getSupabaseClient();
-                  await sb
-                    .from('sol_markets')
-                    .update({ status: 'EXPIRED', updated_at: new Date().toISOString() })
-                    .eq('id', dbRow.id);
+                const refreshedVault = await this.connection
+                  .getTokenAccountBalance(new PublicKey(decoded.vaultPda), 'confirmed')
+                  .catch(() => null);
+                const refreshedVaultUsdc = Number(refreshedVault?.value?.uiAmountString ?? vaultUsdc);
+
+                if (decoded.lEff < 5 || refreshedVaultUsdc < 8) {
+                  if (dbRow?.id) {
+                    const sb = getSupabaseClient();
+                    await sb
+                      .from('sol_markets')
+                      .update({ status: 'EXPIRED', updated_at: new Date().toISOString() })
+                      .eq('id', dbRow.id);
+                  }
+                  liveAccount = null;
                 }
-                liveAccount = null;
               }
             }
 
