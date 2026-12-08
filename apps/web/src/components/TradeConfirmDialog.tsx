@@ -134,7 +134,11 @@ export function TradeConfirmDialog({
       return;
     }
 
-    setStatusStep('Confirm in wallet…');
+    const txCount =
+      params.prepared.serializedTxs.length > 0 ? params.prepared.serializedTxs.length : 1;
+    setStatusStep(
+      txCount > 1 ? `Confirm tx 1 of ${txCount} in wallet…` : 'Confirm in wallet…',
+    );
     const { primarySignature } = await executePreparedVersionedTxs({
       connection,
       serializedTxs:
@@ -144,6 +148,11 @@ export function TradeConfirmDialog({
       sendTransaction: (tx, conn) => sendDevnetTransaction(tx, conn),
       simulationOk: params.prepared.simulationOk,
       simulationWarning: params.prepared.simulationWarning,
+      onProgress: (index, total) => {
+        setStatusStep(
+          total > 1 ? `Confirm tx ${index + 1} of ${total} in wallet…` : 'Confirm in wallet…',
+        );
+      },
     });
 
     setStatusStep('Finalizing…');
@@ -601,6 +610,14 @@ export function TradeConfirmDialog({
           </div>
         )}
       </div>
+
+      {prepared.serializedTxs.length > 1 && (
+        <div className="mt-3 rounded-2xl border-2 border-[#141414] bg-[var(--sky-soft)] p-3 text-xs font-bold">
+          Split into {prepared.serializedTxs.length} Devnet transactions to fit Solana&apos;s
+          compute budget — your wallet will prompt sequentially for the full{' '}
+          {formatUsd(amountUsd)} total.
+        </div>
+      )}
 
       {prepared.simulationWarning && (
         <div className="mt-3 flex items-start gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--solar-soft)] p-3 text-xs font-bold">

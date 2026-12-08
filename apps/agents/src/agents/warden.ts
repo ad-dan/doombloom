@@ -409,10 +409,10 @@ export class WardenService {
       // Fetch live on-chain MarketAccount if we have a PDA
       if (candidatePda) {
         const pda = new PublicKey(candidatePda);
-        const liveAccount =
+        let liveAccount =
           devnetByPda.get(candidatePda)?.account ?? (await this.readClient.fetchMarket(pda));
         if (liveAccount) {
-          const decoded = toDevnetPmAmmMarket(this.readClient, pda, liveAccount);
+          let decoded = toDevnetPmAmmMarket(this.readClient, pda, liveAccount);
           if (!decoded.resolved && decoded.secondsLeft >= 60) {
             const trustCheck = this.evaluateAuthority(decoded.creatorAuthority);
             if (!trustCheck.allowed) {
@@ -421,51 +421,90 @@ export class WardenService {
               );
             }
 
-            const upserted = await upsertSolMarket({
-              market_id_hex: decoded.marketIdHex,
-              onchain_market_id: decoded.onchainMarketId,
-              market_pda: decoded.marketPda,
-              vault_pda: decoded.vaultPda,
-              yes_mint: decoded.yesMint,
-              no_mint: decoded.noMint,
-              source_type: (leg.sourceType ?? dbRow?.source_type ?? 'MIRRORED') as MarketSourceType,
-              external_condition_id: leg.conditionId || decoded.marketPda,
-              question: decoded.question || leg.question,
-              yes_price: decoded.yesPrice,
-              reserve_yes: decoded.reserveYes,
-              reserve_no: decoded.reserveNo,
-              liquidity_l0: decoded.lZero,
-              expiry_ts: decoded.expiryIso,
-              pyth_feed_id: leg.pythFeedId ?? dbRow?.pyth_feed_id ?? null,
-              target_price: leg.targetPrice ?? dbRow?.target_price ?? null,
-              creator_authority: decoded.creatorAuthority,
-              topic: params.topic ?? dbRow?.topic ?? null,
-              status: 'OPEN',
-              init_tx_sig: dbRow?.init_tx_sig ?? null,
-            });
-            if (params.topic) {
-              await tagSolMarketTopic(decoded.marketPda, params.topic);
+            // If this pool has < 0.5 USDC effective liquidity (e.g. an unseeded or degenerate dust pool):
+            // 1) For a clean unseeded pool (lZero <= 0), have Boomer seed it now when not in seedZeroLiquidity mode.
+            // 2) For a degenerate dust pool (lZero > 0 && lEff < 0.5), close the stale DB row and create a healthy pool.
+            if (!params.seedZeroLiquidity && decoded.lEff < 0.5) {
+              if (decoded.lZero <= 0 && this.wardenClient) {
+                const bal = await ensureWardenBal();
+                if (bal.usdc >= DEFAULT_SEED_USDC && bal.sol >= 0.02) {
+                  try {
+                    await this.wardenClient.send.depositLiquidity(pda, DEFAULT_SEED_USDC);
+                    bal.usdc -= DEFAULT_SEED_USDC;
+                    bal.sol = Math.max(0, bal.sol - 0.005);
+                    const refreshed = await this.readClient.fetchMarket(pda);
+                    if (refreshed) {
+                      liveAccount = refreshed;
+                      decoded = toDevnetPmAmmMarket(this.readClient, pda, liveAccount);
+                    }
+                  } catch (seedErr) {
+                    console.warn(
+                      `Boomer seed-on-reuse warning for ${decoded.marketPda}:`,
+                      seedErr,
+                    );
+                  }
+                }
+              }
+
+              if (decoded.lEff < 0.5) {
+                if (dbRow?.id) {
+                  const sb = getSupabaseClient();
+                  await sb
+                    .from('sol_markets')
+                    .update({ status: 'EXPIRED', updated_at: new Date().toISOString() })
+                    .eq('id', dbRow.id);
+                }
+                liveAccount = null;
+              }
             }
 
-            results.push({
-              blueprint: {
-                ...leg,
-                sourceType: upserted.source_type,
-                marketIdHex: upserted.market_id_hex,
-                onchainMarketId: upserted.onchain_market_id ?? decoded.onchainMarketId,
-                marketPda: decoded.marketPda,
-                yesMint: decoded.yesMint,
-                noMint: decoded.noMint,
-                creatorAuthority: decoded.creatorAuthority,
-                resolverTrust: trustCheck.summary,
-                entryPrice: leg.side === 'YES' ? decoded.yesPrice : decoded.noPrice,
-                expiryTs: decoded.expiryIso,
-              },
-              marketRecord: upserted,
-              marketAccount: liveAccount,
-              needsLiquiditySeed: decoded.lZero <= 0,
-            });
-            continue;
+            if (liveAccount) {
+              const upserted = await upsertSolMarket({
+                market_id_hex: decoded.marketIdHex,
+                onchain_market_id: decoded.onchainMarketId,
+                market_pda: decoded.marketPda,
+                vault_pda: decoded.vaultPda,
+                yes_mint: decoded.yesMint,
+                no_mint: decoded.noMint,
+                source_type: (leg.sourceType ?? dbRow?.source_type ?? 'MIRRORED') as MarketSourceType,
+                external_condition_id: leg.conditionId || decoded.marketPda,
+                question: decoded.question || leg.question,
+                yes_price: decoded.yesPrice,
+                reserve_yes: decoded.reserveYes,
+                reserve_no: decoded.reserveNo,
+                liquidity_l0: decoded.lZero,
+                expiry_ts: decoded.expiryIso,
+                pyth_feed_id: leg.pythFeedId ?? dbRow?.pyth_feed_id ?? null,
+                target_price: leg.targetPrice ?? dbRow?.target_price ?? null,
+                creator_authority: decoded.creatorAuthority,
+                topic: params.topic ?? dbRow?.topic ?? null,
+                status: 'OPEN',
+                init_tx_sig: dbRow?.init_tx_sig ?? null,
+              });
+              if (params.topic) {
+                await tagSolMarketTopic(decoded.marketPda, params.topic);
+              }
+
+              results.push({
+                blueprint: {
+                  ...leg,
+                  sourceType: upserted.source_type,
+                  marketIdHex: upserted.market_id_hex,
+                  onchainMarketId: upserted.onchain_market_id ?? decoded.onchainMarketId,
+                  marketPda: decoded.marketPda,
+                  yesMint: decoded.yesMint,
+                  noMint: decoded.noMint,
+                  creatorAuthority: decoded.creatorAuthority,
+                  resolverTrust: trustCheck.summary,
+                  entryPrice: leg.side === 'YES' ? decoded.yesPrice : decoded.noPrice,
+                  expiryTs: decoded.expiryIso,
+                },
+                marketRecord: upserted,
+                marketAccount: liveAccount,
+                needsLiquiditySeed: decoded.lZero <= 0,
+              });
+              continue;
+            }
           }
         }
       }

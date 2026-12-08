@@ -349,6 +349,7 @@ export async function executePreparedVersionedTxs(params: {
   sendTransaction: SendWalletTransaction;
   simulationOk?: boolean;
   simulationWarning?: string | null;
+  onProgress?: (index: number, total: number) => void;
 }): Promise<{ signatures: string[]; primarySignature: string }> {
   if (params.serializedTxs.length === 0) {
     throw new Error('No prepared transaction returned by backend.');
@@ -362,8 +363,10 @@ export async function executePreparedVersionedTxs(params: {
   }
 
   const signatures: string[] = [];
-  for (const encoded of params.serializedTxs) {
-    const vtx = deserializeVersionedTx(encoded);
+  const total = params.serializedTxs.length;
+  for (let i = 0; i < total; i += 1) {
+    params.onProgress?.(i, total);
+    const vtx = deserializeVersionedTx(params.serializedTxs[i]);
     const sig = await params.sendTransaction(vtx, params.connection);
     const confirmation = await confirmSignatureByPolling(
       params.connection,

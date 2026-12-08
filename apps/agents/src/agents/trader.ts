@@ -14,6 +14,7 @@ import {
 import { AddressLookupTableAccount, PublicKey, TransactionInstruction } from '@solana/web3.js';
 import {
   PM_AMM_HEAVY_COMPUTE_UNITS,
+  buildDepositOnlyVersionedTx,
   buildMultiLegSwapVersionedTx,
   compileInstructionsToV0Tx,
   estimatePostSeedSwapOutputMicro,
@@ -27,11 +28,12 @@ import type { WardenService } from './warden.js';
 const SOLANA_MAX_TX_BYTES = 1232;
 const MAX_ESTIMATED_CUS_PER_TX = 1_150_000;
 
-function estimateLegComputeUnits(leg: { depositMicro?: number }): number {
-  return leg.depositMicro && leg.depositMicro > 0 ? 750_000 : 450_000;
+function estimateLegComputeUnits(leg: unknown): number {
+  const depositMicro = (leg as { depositMicro?: number } | null)?.depositMicro;
+  return depositMicro && depositMicro > 0 ? 1_200_000 : 720_000;
 }
 
-function chunkLegsByComputeBudget<T extends { depositMicro?: number }>(
+function chunkLegsByComputeBudget<T>(
   legs: T[],
   feeAtaIxCount: number,
 ): T[][] {
@@ -208,82 +210,189 @@ export async function prepareMultiLegTradeTx(params: {
   const creatorAuthorities = legTxInputs.map((l) => l.creatorAuthority);
   const feeAtaIxs = await params.warden.getMissingFeeAtaInstructions(userPubkey, creatorAuthorities);
 
-  // Use Boomer's ALT when compiling 3+ legs (or whenever raw tx exceeds 1232 bytes)
-  let lookupTable: AddressLookupTableAccount | null = null;
-  if (legTxInputs.length >= 3) {
-    lookupTable = await params.warden.getLookupTableForMarkets(
-      legTxInputs.map((l) => l.marketPda),
-    );
-  }
-
-  let built = await buildMultiLegSwapVersionedTx({
-    connection: params.warden.connection,
-    client: params.warden.readClient,
-    userPubkey,
-    legs: legTxInputs,
-    lookupTables: lookupTable ? [lookupTable] : undefined,
-    prependInstructions: feeAtaIxs,
-  });
-
-  let rawBytes = built.tx.serialize();
-  if (rawBytes.length > SOLANA_MAX_TX_BYTES && !lookupTable) {
-    lookupTable = await params.warden.getLookupTableForMarkets(
-      legTxInputs.map((l) => l.marketPda),
-    );
-    if (lookupTable) {
-      built = await buildMultiLegSwapVersionedTx({
-        connection: params.warden.connection,
-        client: params.warden.readClient,
-        userPubkey,
-        legs: legTxInputs,
-        lookupTables: [lookupTable],
-        prependInstructions: feeAtaIxs,
-      });
-      rawBytes = built.tx.serialize();
-    }
-  }
-
-  const serializedTxs: string[] = [];
-  let primaryTxForSim = built.tx;
   const estimatedTotalCus =
     feeAtaIxs.length * 30_000 +
     legTxInputs.reduce((sum, leg) => sum + estimateLegComputeUnits(leg), 0);
 
-  if (rawBytes.length <= SOLANA_MAX_TX_BYTES && estimatedTotalCus <= MAX_ESTIMATED_CUS_PER_TX) {
-    serializedTxs.push(Buffer.from(rawBytes).toString('base64'));
-  } else {
-    // Split legs into CU-bounded & byte-bounded transactions so no tx exceeds Solana's 1.4M CU cap
-    const chunks = chunkLegsByComputeBudget(legTxInputs, feeAtaIxs.length);
+  const seedLegs = legTxInputs.filter((l) => l.depositMicro && l.depositMicro > 0);
+  const swapOnlyLegs = legTxInputs.map(({ depositMicro: _ignored, ...rest }) => rest);
+
+  let lookupTable: AddressLookupTableAccount | null = null;
+  const serializedTxs: string[] = [];
+  const txsToSimulate: Array<{
+    tx: Awaited<ReturnType<typeof buildMultiLegSwapVersionedTx>>['tx'];
+    recentBlockhash: string;
+    legs: typeof swapOnlyLegs;
+    isSeedTx?: boolean;
+    dependsOnSeed?: boolean;
+  }> = [];
+
+  // Never bundle depositLiquidity + swap into one transaction (deposit alone can take 600k–1.18M CUs).
+  for (const seedLeg of seedLegs) {
+    const seedBuilt = await buildDepositOnlyVersionedTx({
+      connection: params.warden.connection,
+      client: params.warden.readClient,
+      userPubkey,
+      deposits: [{ marketPda: seedLeg.marketPda, depositMicro: seedLeg.depositMicro! }],
+    });
+    txsToSimulate.push({
+      tx: seedBuilt.tx,
+      recentBlockhash: seedBuilt.recentBlockhash,
+      legs: [],
+      isSeedTx: true,
+    });
+  }
+
+  const seededMarketSet = new Set(seedLegs.map((l) => l.marketPda.toBase58()));
+
+  if (estimatedTotalCus <= MAX_ESTIMATED_CUS_PER_TX && seedLegs.length === 0) {
+    let built = await buildMultiLegSwapVersionedTx({
+      connection: params.warden.connection,
+      client: params.warden.readClient,
+      userPubkey,
+      legs: swapOnlyLegs,
+      prependInstructions: feeAtaIxs,
+    });
+    let rawBytes = built.tx.serialize();
+    if (rawBytes.length > SOLANA_MAX_TX_BYTES) {
+      lookupTable = await params.warden.getLookupTableForMarkets(
+        swapOnlyLegs.map((l) => l.marketPda),
+      );
+      if (lookupTable) {
+        built = await buildMultiLegSwapVersionedTx({
+          connection: params.warden.connection,
+          client: params.warden.readClient,
+          userPubkey,
+          legs: swapOnlyLegs,
+          lookupTables: [lookupTable],
+          prependInstructions: feeAtaIxs,
+        });
+        rawBytes = built.tx.serialize();
+      }
+    }
+    if (rawBytes.length <= SOLANA_MAX_TX_BYTES) {
+      txsToSimulate.push({
+        tx: built.tx,
+        recentBlockhash: built.recentBlockhash,
+        legs: swapOnlyLegs,
+      });
+    }
+  }
+
+  if (!txsToSimulate.some((t) => !t.isSeedTx)) {
+    // Split legs into CU-bounded & byte-bounded transactions without forcing ALTs
+    // (1-leg swap txs fit under 1232 bytes natively and stay ~550k–750k CUs)
+    const chunks = chunkLegsByComputeBudget(swapOnlyLegs, feeAtaIxs.length);
     for (let i = 0; i < chunks.length; i += 1) {
       const slice = chunks[i];
+      const prepend = i === 0 ? feeAtaIxs : undefined;
       const chunkBuilt = await buildMultiLegSwapVersionedTx({
         connection: params.warden.connection,
         client: params.warden.readClient,
         userPubkey,
         legs: slice,
-        lookupTables: lookupTable ? [lookupTable] : undefined,
-        prependInstructions: i === 0 ? feeAtaIxs : undefined,
+        prependInstructions: prepend,
       });
-      if (i === 0) primaryTxForSim = chunkBuilt.tx;
-      serializedTxs.push(Buffer.from(chunkBuilt.tx.serialize()).toString('base64'));
+      if (chunkBuilt.tx.serialize().length <= SOLANA_MAX_TX_BYTES) {
+        txsToSimulate.push({
+          tx: chunkBuilt.tx,
+          recentBlockhash: chunkBuilt.recentBlockhash,
+          legs: slice,
+          dependsOnSeed: slice.some((l) => seededMarketSet.has(l.marketPda.toBase58())),
+        });
+      } else if (slice.length > 1) {
+        for (let j = 0; j < slice.length; j += 1) {
+          const singleBuilt = await buildMultiLegSwapVersionedTx({
+            connection: params.warden.connection,
+            client: params.warden.readClient,
+            userPubkey,
+            legs: [slice[j]],
+            prependInstructions: i === 0 && j === 0 ? feeAtaIxs : undefined,
+          });
+          txsToSimulate.push({
+            tx: singleBuilt.tx,
+            recentBlockhash: singleBuilt.recentBlockhash,
+            legs: [slice[j]],
+            dependsOnSeed: seededMarketSet.has(slice[j].marketPda.toBase58()),
+          });
+        }
+      } else {
+        lookupTable ??= await params.warden.getLookupTableForMarkets(
+          swapOnlyLegs.map((l) => l.marketPda),
+        );
+        const altBuilt = await buildMultiLegSwapVersionedTx({
+          connection: params.warden.connection,
+          client: params.warden.readClient,
+          userPubkey,
+          legs: slice,
+          lookupTables: lookupTable ? [lookupTable] : undefined,
+          prependInstructions: prepend,
+        });
+        txsToSimulate.push({
+          tx: altBuilt.tx,
+          recentBlockhash: altBuilt.recentBlockhash,
+          legs: slice,
+          dependsOnSeed: slice.some((l) => seededMarketSet.has(l.marketPda.toBase58())),
+        });
+      }
     }
   }
 
-  // Simulate primary tx without checking signature so wallets get an immediate preflight check
-  let simulationOk = false;
+  // Simulate every chunked transaction; if any multi-leg chunk still hits CU limits,
+  // automatically split it down to 1-leg transactions without an ALT.
+  let simulationOk = true;
   let simulationWarning: string | null = null;
-  try {
-    const sim = await params.warden.connection.simulateTransaction(primaryTxForSim, {
-      sigVerify: false,
-      replaceRecentBlockhash: true,
-    });
-    if (sim.value.err) {
-      simulationWarning = `Preflight simulation note: ${JSON.stringify(sim.value.err)} (check user Devnet mUSDC & SOL balance).`;
-    } else {
-      simulationOk = true;
+  for (let i = 0; i < txsToSimulate.length; i += 1) {
+    if (txsToSimulate[i].dependsOnSeed) {
+      // Swap depends on an earlier user seed tx in this batch, so pre-seed simulation cannot see LP yet.
+      continue;
     }
-  } catch (err) {
-    simulationWarning = `Preflight simulation skipped: ${err instanceof Error ? err.message : String(err)}`;
+    try {
+      const sim = await params.warden.connection.simulateTransaction(txsToSimulate[i].tx, {
+        sigVerify: false,
+        replaceRecentBlockhash: true,
+      });
+      if (sim.value.err) {
+        const errJson = JSON.stringify(sim.value.err);
+        if (
+          /(ComputationalBudgetExceeded|ProgramFailedToComplete)/i.test(errJson) &&
+          txsToSimulate[i].legs.length > 1
+        ) {
+          const splitLegs = txsToSimulate[i].legs;
+          const replacements: typeof txsToSimulate = [];
+          for (let j = 0; j < splitLegs.length; j += 1) {
+            const singleBuilt = await buildMultiLegSwapVersionedTx({
+              connection: params.warden.connection,
+              client: params.warden.readClient,
+              userPubkey,
+              legs: [splitLegs[j]],
+              prependInstructions: i === 0 && j === 0 ? feeAtaIxs : undefined,
+            });
+            replacements.push({
+              tx: singleBuilt.tx,
+              recentBlockhash: singleBuilt.recentBlockhash,
+              legs: [splitLegs[j]],
+            });
+          }
+          txsToSimulate.splice(i, 1, ...replacements);
+          i -= 1;
+          continue;
+        }
+        simulationOk = false;
+        const prefix = txsToSimulate.length > 1 ? `Tx ${i + 1}/${txsToSimulate.length} preflight` : 'Preflight';
+        simulationWarning = `${prefix} simulation note: ${errJson} (check user Devnet mUSDC & SOL balance).`;
+        break;
+      }
+    } catch (err) {
+      simulationOk = false;
+      simulationWarning = `Preflight simulation skipped: ${err instanceof Error ? err.message : String(err)}`;
+      break;
+    }
+  }
+
+  serializedTxs.length = 0;
+  for (const item of txsToSimulate) {
+    serializedTxs.push(Buffer.from(item.tx.serialize()).toString('base64'));
   }
 
   return {
@@ -293,7 +402,7 @@ export async function prepareMultiLegTradeTx(params: {
     topic: params.topic,
     serializedTx: serializedTxs[0],
     serializedTxs,
-    recentBlockhash: built.recentBlockhash,
+    recentBlockhash: txsToSimulate[0]?.recentBlockhash ?? '',
     lookupTableAddress: lookupTable?.key.toBase58() ?? null,
     preparedMarketIds: quoteSummary.map((q) => q.marketIdHex),
     legs: ensured.map((e) => e.blueprint),
