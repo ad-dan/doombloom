@@ -78,12 +78,11 @@ export function WalletModal() {
     depositBalance,
     lockedBalance,
     walletTransactions,
-    authorizedFetch,
     isLoadingBalances,
     refreshBalances,
     isFundingWallet,
-    fundingNotice,
     requestTestFunds,
+    submitBackgroundWithdraw,
   } = useAppState();
 
   const [copied, setCopied] = useState(false);
@@ -235,44 +234,22 @@ export function WalletModal() {
     }
   };
 
-  const handleWithdrawSubmit = async () => {
+  const handleWithdrawSubmit = () => {
     if (!walletAddress) return;
     const amt = Number(amountInput);
     if (!Number.isFinite(amt) || amt < 0.5 || amt > 10_000) {
       setPanelError('Enter an amount between $0.50 and $10,000 USDC.');
       return;
     }
-
-    setIsSubmitting(true);
-    setPanelError(null);
-    setPanelTxSig(null);
-    setPanelStatus('Sending to your wallet…');
-    try {
-      const res = await authorizedFetch('/api/backend/api/wallet/withdraw', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ userAddress: walletAddress, amountUsd: amt }),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        signature?: string;
-        withdrawnUsdc?: number;
-      };
-      if (!res.ok) {
-        throw new Error(json.error || `Withdrawal failed (${res.status})`);
-      }
-
-      setPanelTxSig(json.signature ?? null);
-      setPanelStatus(
-        `Withdrew ${formatUsd(json.withdrawnUsdc ?? amt)} to your Solana wallet.`,
-      );
-      await refreshBalances();
-    } catch (err) {
-      setPanelError(err instanceof Error ? err.message : 'Withdrawal failed.');
-      setPanelStatus(null);
-    } finally {
-      setIsSubmitting(false);
+    if (depositBalance !== null && amt > depositBalance) {
+      setPanelError(`Insufficient Doblo balance (have ${formatUsd(depositBalance)}).`);
+      return;
     }
+
+    setPanelError(null);
+    setPanel('none');
+    setWalletDialogOpen(false);
+    submitBackgroundWithdraw(amt);
   };
 
   const isOutsideDialog = (e: React.PointerEvent<HTMLDialogElement>, dialog: HTMLDialogElement) => {
@@ -317,15 +294,7 @@ export function WalletModal() {
           <h1 id={titleId} className="text-xl font-extrabold tracking-tight">
             {walletAddress ? 'Doblo Account' : 'Connect Wallet'}
           </h1>
-          <span
-            className={`nb-badge uppercase ${
-              walletAddress && walletDevnetStatus.needsDevnetSetup
-                ? 'bg-[var(--doom-soft)] text-[#7f1d1d]'
-                : 'bg-[var(--solar)]'
-            }`}
-          >
-            {walletAddress && walletDevnetStatus.needsDevnetSetup ? 'Wrong Network' : 'Devnet'}
-          </span>
+          <span className="nb-badge bg-[var(--solar)] uppercase">Devnet</span>
           {walletAddress && isDemoWallet && (
             <span className="nb-badge bg-[var(--bloom)] uppercase">Demo</span>
           )}
@@ -343,21 +312,6 @@ export function WalletModal() {
 
       {walletAddress ? (
         <div className="mt-4 space-y-3.5">
-          {walletDevnetStatus.needsDevnetSetup && (
-            <div
-              role="alert"
-              className="nb-card-sm flex items-start gap-2.5 bg-[var(--doom-soft)] px-3.5 py-2.5 text-xs font-bold text-[#7f1d1d]"
-            >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <div className="space-y-1">
-                <div className="uppercase tracking-wide">Switch to Solana Devnet</div>
-                <p className="font-medium leading-relaxed">
-                  {formatDevnetMismatchMessage(walletDevnetStatus)}
-                </p>
-              </div>
-            </div>
-          )}
-
           {/* Primary Doblo Balance Card */}
           <div className="nb-card-inset space-y-3 p-4">
             <div className="flex items-center justify-between gap-2">
@@ -509,9 +463,13 @@ export function WalletModal() {
                 <button
                   type="button"
                   disabled={isSubmitting}
-                  onClick={() =>
-                    void (panel === 'deposit' ? handleDepositSubmit() : handleWithdrawSubmit())
-                  }
+                  onClick={() => {
+                    if (panel === 'deposit') {
+                      void handleDepositSubmit();
+                    } else {
+                      handleWithdrawSubmit();
+                    }
+                  }}
                   className={`nb-btn px-4 py-2 text-xs ${
                     panel === 'deposit' ? 'bg-[var(--solar)]' : 'bg-[var(--sky)]'
                   }`}
@@ -525,6 +483,16 @@ export function WalletModal() {
                   )}
                 </button>
               </div>
+
+              {panel === 'deposit' && walletDevnetStatus.needsDevnetSetup && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-[#141414] bg-[var(--doom-soft)] px-3 py-2 text-[11px] font-bold text-[#7f1d1d]"
+                >
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{formatDevnetMismatchMessage(walletDevnetStatus)}</span>
+                </div>
+              )}
 
               {panel === 'deposit' && (onchainUsdcBalance ?? 0) <= 0 && (
                 <p className="text-[11px] font-semibold text-[var(--ink-muted)]">
@@ -554,32 +522,6 @@ export function WalletModal() {
                   {panelError}
                 </div>
               )}
-            </div>
-          )}
-
-          {fundingNotice && (
-            <div
-              role="status"
-              className={`nb-card-sm px-3.5 py-2.5 text-xs font-bold ${
-                fundingNotice.isError
-                  ? 'bg-[var(--doom-soft)] text-[#7f1d1d]'
-                  : 'bg-[var(--bloom-soft)] text-[#14532d]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span>{fundingNotice.text}</span>
-                {fundingNotice.txSig && (
-                  <a
-                    href={solanaExplorerTxUrl(fundingNotice.txSig)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-0.5 underline"
-                  >
-                    Tx
-                    <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-                  </a>
-                )}
-              </div>
             </div>
           )}
 

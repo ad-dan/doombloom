@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  AlertTriangle,
   ArrowUpRight,
   BookOpen,
   Bot,
@@ -20,15 +19,14 @@ import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAppState } from '@/components/AppContext';
 import { BrandDuoAvatar, DaisyDoodle } from '@/components/Mascots';
+import { ToastStack } from '@/components/ToastStack';
 import { WalletModal } from '@/components/WalletModal';
 import {
   formatUsd,
   solanaExplorerAddressUrl,
-  solanaExplorerTxUrl,
   truncateAddress,
 } from '@/lib/format';
 import { isActiveConvictionLifecycle, summarizeConviction } from '@/lib/positions';
-import { formatDevnetMismatchMessage } from '@/lib/solana';
 
 interface NavItem {
   id: 'thesis' | 'doblo' | 'stan' | 'portfolio' | 'agents' | 'rep' | 'docs';
@@ -72,11 +70,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     toggleAdminMode,
     walletAddress,
     isDemoWallet,
-    walletDevnetStatus,
     setWalletDialogOpen,
     depositBalance,
-    fundingNotice,
-    clearFundingNotice,
+    toasts,
+    dismissToast,
     theses,
     positions,
     stanPositions,
@@ -359,7 +356,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 
   if (isLanding) {
-    return <>{children}</>;
+    return (
+      <>
+        {children}
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
   }
 
   return (
@@ -445,17 +447,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={() => setWalletDialogOpen(true)}
-                className={`nb-pill-chip min-h-[36px] px-3 text-xs font-extrabold ${
-                  walletAddress && walletDevnetStatus.needsDevnetSetup
-                    ? 'bg-[var(--doom-soft)] text-[#7f1d1d] hover:bg-[var(--doom)]'
-                    : 'bg-[var(--solar)] hover:bg-[var(--bloom)]'
-                }`}
+                className="nb-pill-chip min-h-[36px] bg-[var(--solar)] px-3 text-xs font-extrabold hover:bg-[var(--bloom)]"
               >
-                {walletAddress && walletDevnetStatus.needsDevnetSetup ? (
-                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
+                <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
                   {walletAddress
                     ? `${isDemoWallet ? 'Demo · ' : ''}${truncateAddress(walletAddress, 4, 4)}`
@@ -492,63 +486,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </a>
                 )}
               </div>
-            </div>
-          </div>
-        )}
-
-        {walletAddress && walletDevnetStatus.needsDevnetSetup && (
-          <div className="mx-auto mt-3 w-full max-w-5xl px-4 sm:px-6">
-            <div
-              role="alert"
-              className="nb-card-sm flex flex-wrap items-center justify-between gap-3 bg-[var(--doom-soft)] px-4 py-2.5 text-xs font-bold text-[#7f1d1d]"
-            >
-              <span className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{formatDevnetMismatchMessage(walletDevnetStatus)}</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setWalletDialogOpen(true)}
-                className="nb-pill-chip bg-[var(--surface)] px-3 text-xs font-extrabold text-[var(--ink)] hover:bg-[var(--solar)]"
-              >
-                Wallet Settings
-              </button>
-            </div>
-          </div>
-        )}
-
-        {fundingNotice && (
-          <div className="mx-auto mt-3 w-full max-w-5xl px-4 sm:px-6">
-            <div
-              role="status"
-              className={`nb-card-sm flex items-center justify-between gap-3 px-4 py-2.5 text-xs font-bold ${
-                fundingNotice.isError
-                  ? 'bg-[var(--doom-soft)] text-[#7f1d1d]'
-                  : 'bg-[var(--bloom-soft)] text-[#14532d]'
-              }`}
-            >
-              <span className="flex flex-wrap items-center gap-2">
-                <span>{fundingNotice.text}</span>
-                {fundingNotice.txSig && (
-                  <a
-                    href={solanaExplorerTxUrl(fundingNotice.txSig)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-0.5 underline"
-                  >
-                    Tx
-                    <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-                  </a>
-                )}
-              </span>
-              <button
-                type="button"
-                onClick={clearFundingNotice}
-                aria-label="Dismiss funding notice"
-                className="rounded-full p-1 hover:bg-black/10"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
             </div>
           </div>
         )}
@@ -590,6 +527,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       <WalletModal />
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

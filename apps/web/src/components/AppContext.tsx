@@ -2,6 +2,7 @@
 
 import type {
   AgentLogRecord,
+  ExecuteTradeResponse,
   PolymarketTopic,
   PositionRecord,
   ResolverPolicyMode,
@@ -10,8 +11,11 @@ import type {
   SolMarketRecord,
   SolWalletTransactionRecord,
   StanPositionRecord,
+  ThesisEntryMode,
+  ThesisLegBlueprint,
   ThesisRecord,
   TopicsFeedResponse,
+  TradeAction,
   WalletAccountOverviewResponse,
 } from '@doomorbloom/shared';
 import { FALLBACK_TOPICS, TOP_TOPIC_BUTTON_COUNT } from '@doomorbloom/shared';
@@ -29,6 +33,13 @@ import {
   type ReactNode,
 } from 'react';
 import { DEMO_WALLET_NAME } from '@/lib/demo-wallet';
+import { formatUsd } from '@/lib/format';
+import type {
+  AppToast,
+  CreateToastInput,
+  ToastBadgeTone,
+  UpdateToastInput,
+} from '@/components/ToastStack';
 import {
   fetchDevnetBalances,
   getStandardWalletAdapter,
@@ -69,10 +80,18 @@ export interface HealthPayload {
   };
 }
 
-export interface FaucetNotice {
-  text: string;
-  txSig?: string | null;
-  isError?: boolean;
+export interface BackgroundTradeParams {
+  thesisId?: string;
+  action: TradeAction;
+  topic: string;
+  stance: 'doom' | 'bloom';
+  amountUsd: number;
+  entryMode: ThesisEntryMode;
+  rawText?: string | null;
+  isPublic: boolean;
+  counterTake?: string | null;
+  legs?: ThesisLegBlueprint[];
+  onConfirmed?: (thesisId: string, signature: string) => void;
 }
 
 interface AppContextValue {
@@ -92,6 +111,7 @@ interface AppContextValue {
   solBalance: number | null;
   onchainUsdcBalance: number | null;
   depositBalance: number | null;
+  pendingReservedUsd: number;
   lockedBalance: number | null;
   vaultAddress: string | null;
   walletTransactions: SolWalletTransactionRecord[];
@@ -100,10 +120,15 @@ interface AppContextValue {
   authorizedFetch: (url: string, init?: RequestInit) => Promise<Response>;
   isLoadingBalances: boolean;
   refreshBalances: () => Promise<void>;
+  reserveBalance: (amountUsd: number) => () => void;
+  toasts: AppToast[];
+  pushToast: (input: CreateToastInput) => string;
+  updateToast: (id: string, patch: UpdateToastInput) => void;
+  dismissToast: (id: string) => void;
+  submitBackgroundTrade: (params: BackgroundTradeParams) => void;
+  submitBackgroundWithdraw: (amountUsd: number) => void;
   isFundingWallet: boolean;
-  fundingNotice: FaucetNotice | null;
-  clearFundingNotice: () => void;
-  requestTestFunds: () => Promise<void>;
+  requestTestFunds: (options?: { silent?: boolean }) => Promise<void>;
   theses: ThesisRecord[];
   positions: PositionRecord[];
   markets: SolMarketRecord[];
@@ -235,7 +260,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [walletDialogOpen, setWalletDialogOpen] = useState(false);
   const [solBalance, setSolBalance] = useState<number | null>(null);
   const [onchainUsdcBalance, setOnchainUsdcBalance] = useState<number | null>(null);
-  const [depositBalance, setDepositBalance] = useState<number | null>(null);
+  const [rawDepositBalance, setRawDepositBalance] = useState<number | null>(null);
+  const [pendingReservedUsd, setPendingReservedUsd] = useState(0);
   const [lockedBalance, setLockedBalance] = useState<number | null>(null);
   const [vaultAddress, setVaultAddress] = useState<string | null>(null);
   const [walletTransactions, setWalletTransactions] = useState<SolWalletTransactionRecord[]>([]);
@@ -243,7 +269,119 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const sessionInFlightRef = useRef<Promise<string> | null>(null);
   const [isLoadingBalances, setIsLoadingBalances] = useState(false);
   const [isFundingWallet, setIsFundingWallet] = useState(false);
-  const [fundingNotice, setFundingNotice] = useState<FaucetNotice | null>(null);
+  const [toasts, setToasts] = useState<AppToast[]>([]);
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const toastSeqRef = useRef(0);
+
+  const depositBalance = useMemo(() => {
+    if (rawDepositBalance === null) return null;
+    return Math.max(0, Number((rawDepositBalance - pendingReservedUsd).toFixed(6)));
+  }, [pendingReservedUsd, rawDepositBalance]);
+
+  const clearToastTimer = useCallback((id: string) => {
+    const existing = toastTimersRef.current.get(id);
+    if (existing) {
+      clearTimeout(existing);
+      toastTimersRef.current.delete(id);
+    }
+  }, []);
+
+  const dismissToast = useCallback(
+    (id: string) => {
+      clearToastTimer(id);
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    },
+    [clearToastTimer],
+  );
+
+  const scheduleSuccessDismiss = useCallback(
+    (id: string) => {
+      clearToastTimer(id);
+      const timer = setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+      }, 5500);
+      toastTimersRef.current.set(id, timer);
+    },
+    [clearToastTimer],
+  );
+
+  const pushToast = useCallback(
+    (input: CreateToastInput): string => {
+      const id = input.id ?? `toast-${Date.now()}-${++toastSeqRef.current}`;
+      const next: AppToast = {
+        ...input,
+        id,
+        createdAt: Date.now(),
+      };
+      setToasts((prev) => [...prev.filter((item) => item.id !== id), next].slice(-5));
+      if (next.status === 'success') {
+        scheduleSuccessDismiss(id);
+      } else {
+        clearToastTimer(id);
+      }
+      return id;
+    },
+    [clearToastTimer, scheduleSuccessDismiss],
+  );
+
+  const updateToast = useCallback(
+    (id: string, patch: UpdateToastInput) => {
+      setToasts((prev) => {
+        const exists = prev.some((item) => item.id === id);
+        if (!exists) {
+          // If the user dismissed a pending toast and it later failed, re-surface the error.
+          if (patch.status === 'error' && patch.title) {
+            const resurfaced: AppToast = {
+              id,
+              status: 'error',
+              title: patch.title,
+              description: patch.description ?? null,
+              badge: patch.badge ?? null,
+              badgeTone: patch.badgeTone,
+              txSig: patch.txSig ?? null,
+              retryLabel: patch.retryLabel,
+              onRetry: patch.onRetry,
+              createdAt: Date.now(),
+            };
+            return [...prev, resurfaced].slice(-5);
+          }
+          return prev;
+        }
+        return prev.map((item) => (item.id === id ? { ...item, ...patch } : item));
+      });
+      if (patch.status === 'success') {
+        scheduleSuccessDismiss(id);
+      } else if (patch.status === 'error' || patch.status === 'pending') {
+        clearToastTimer(id);
+      }
+    },
+    [clearToastTimer, scheduleSuccessDismiss],
+  );
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  const reserveBalance = useCallback((amountUsd: number) => {
+    const safeAmount = Number.isFinite(amountUsd) && amountUsd > 0 ? amountUsd : 0;
+    if (safeAmount <= 0) {
+      return () => undefined;
+    }
+    setPendingReservedUsd((prev) => Number((prev + safeAmount).toFixed(6)));
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      setPendingReservedUsd((prev) => Math.max(0, Number((prev - safeAmount).toFixed(6))));
+    };
+  }, []);
 
   useEffect(() => {
     const stored = loadStoredSession(walletAddress);
@@ -402,7 +540,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     if (!publicKey || !walletAddress) {
       setSolBalance(null);
       setOnchainUsdcBalance(null);
-      setDepositBalance(null);
+      setRawDepositBalance(null);
       setLockedBalance(null);
       setWalletTransactions([]);
       return;
@@ -423,7 +561,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         setOnchainUsdcBalance(onchainRes.usdc);
       }
       if (accountRes) {
-        setDepositBalance(accountRes.account.availableUsdc);
+        setRawDepositBalance(accountRes.account.availableUsdc);
         setLockedBalance(accountRes.account.lockedUsdc);
         setVaultAddress(accountRes.vaultAddress);
         setWalletTransactions(accountRes.transactions);
@@ -439,58 +577,100 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     void refreshBalances();
   }, [refreshBalances]);
 
-  const clearFundingNotice = useCallback(() => setFundingNotice(null), []);
+  const requestTestFundsRef = useRef<(options?: { silent?: boolean }) => Promise<void>>(
+    async () => undefined,
+  );
 
-  const requestTestFunds = useCallback(async () => {
-    if (!walletAddress) {
-      setWalletDialogOpen(true);
-      return;
-    }
-    setIsFundingWallet(true);
-    setFundingNotice(null);
-    try {
-      const res = await fetch('/api/backend/api/faucet', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ wallet: walletAddress }),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        amount?: number;
-        alreadyFunded?: boolean;
-        signature?: string | null;
-      };
-      if (!res.ok) {
-        throw new Error(json.error || `Faucet failed (HTTP ${res.status})`);
+  const requestTestFunds = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!walletAddress) {
+        setWalletDialogOpen(true);
+        return;
       }
-      if (!json.alreadyFunded && json.amount) {
-        setFundingNotice({
-          text: `Added $${json.amount.toFixed(2)} Test USDC to your Doblo balance.`,
-          txSig: json.signature ?? null,
+      const silent = Boolean(options?.silent);
+      setIsFundingWallet(true);
+      const toastId = silent
+        ? null
+        : pushToast({
+            status: 'pending',
+            badge: 'FAUCET',
+            badgeTone: 'bloom',
+            title: 'Adding $25 Test USDC…',
+            description: 'Crediting your Doblo balance',
+          });
+      try {
+        const res = await fetch('/api/backend/api/faucet', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ wallet: walletAddress }),
         });
-      } else {
-        setFundingNotice({
-          text: 'Doblo balance already has at least $25.00 Test USDC.',
-          txSig: null,
-        });
+        const json = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          amount?: number;
+          alreadyFunded?: boolean;
+          signature?: string | null;
+        };
+        if (!res.ok) {
+          throw new Error(json.error || `Faucet failed (HTTP ${res.status})`);
+        }
+        if (!json.alreadyFunded && json.amount) {
+          if (toastId) {
+            updateToast(toastId, {
+              status: 'success',
+              badge: 'FAUCET',
+              badgeTone: 'bloom',
+              title: `Added ${formatUsd(json.amount)} Test USDC`,
+              description: 'Available in your Doblo balance.',
+              txSig: json.signature ?? null,
+            });
+          } else {
+            pushToast({
+              status: 'success',
+              badge: 'FAUCET',
+              badgeTone: 'bloom',
+              title: `Added ${formatUsd(json.amount)} Test USDC`,
+              description: 'Demo balance ready to trade.',
+              txSig: json.signature ?? null,
+            });
+          }
+        } else if (toastId) {
+          updateToast(toastId, {
+            status: 'success',
+            badge: 'FAUCET',
+            badgeTone: 'neutral',
+            title: 'Balance already funded',
+            description: 'Your Doblo balance already has at least $25.00.',
+          });
+        }
+        await refreshBalances();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Faucet request failed.';
+        if (toastId) {
+          updateToast(toastId, {
+            status: 'error',
+            badge: 'FAUCET',
+            badgeTone: 'bloom',
+            title: 'Faucet request failed',
+            description: msg,
+            retryLabel: 'Retry',
+            onRetry: () => void requestTestFundsRef.current(),
+          });
+        }
+      } finally {
+        setIsFundingWallet(false);
       }
-      await refreshBalances();
-    } catch (err) {
-      setFundingNotice({
-        text: err instanceof Error ? err.message : 'Faucet request failed.',
-        isError: true,
-      });
-    } finally {
-      setIsFundingWallet(false);
-    }
-  }, [refreshBalances, walletAddress]);
+    },
+    [pushToast, refreshBalances, updateToast, walletAddress],
+  );
+
+  requestTestFundsRef.current = requestTestFunds;
 
   useEffect(() => {
     if (!isDemoWallet || !walletAddress) return;
     if (autoFundedDemoRef.current.has(walletAddress)) return;
     autoFundedDemoRef.current.add(walletAddress);
     void ensureSession().catch(() => undefined);
-    void requestTestFunds();
+    void requestTestFunds({ silent: true });
   }, [ensureSession, isDemoWallet, requestTestFunds, walletAddress]);
 
   const refreshSnapshot = useCallback(async () => {
@@ -636,7 +816,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       },
       onWalletAccountChange: (record) => {
         if (record.user_address !== walletRef.current) return;
-        setDepositBalance(Number((Number(record.available_usdc_raw ?? 0) / 1_000_000).toFixed(6)));
+        setRawDepositBalance(Number((Number(record.available_usdc_raw ?? 0) / 1_000_000).toFixed(6)));
         setLockedBalance(Number((Number(record.locked_usdc_raw ?? 0) / 1_000_000).toFixed(6)));
       },
       onWalletTransactionChange: (record) => {
@@ -754,6 +934,211 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     [topics, topicsFeed],
   );
 
+  const submitBackgroundTradeRef = useRef<(params: BackgroundTradeParams) => void>(() => undefined);
+
+  const submitBackgroundTrade = useCallback(
+    (params: BackgroundTradeParams) => {
+      const activeWallet = walletRef.current;
+      if (!activeWallet) {
+        setWalletDialogOpen(true);
+        return;
+      }
+
+      const badgeLabel =
+        params.action === 'ORIGINAL' ? params.stance.toUpperCase() : params.action;
+      const badgeTone: ToastBadgeTone =
+        params.action === 'FADE'
+          ? 'doom'
+          : params.action === 'APE'
+            ? 'bloom'
+            : params.stance === 'doom'
+              ? 'doom'
+              : 'bloom';
+
+      const needsSignInPrompt = !sessionToken && !isDemoWallet;
+      const release = reserveBalance(params.amountUsd);
+      const toastId = pushToast({
+        status: 'pending',
+        badge: badgeLabel,
+        badgeTone,
+        title: `Placing ${formatUsd(params.amountUsd)} on ${params.topic}…`,
+        description: needsSignInPrompt
+          ? 'Approve sign-in in your wallet…'
+          : 'Executing from your Doblo balance',
+      });
+
+      void (async () => {
+        try {
+          if (needsSignInPrompt) {
+            await ensureSession();
+            updateToast(toastId, {
+              status: 'pending',
+              description: 'Executing from your Doblo balance',
+            });
+          }
+
+          const res = await authorizedFetch('/api/backend/api/trades/execute', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              thesisId: params.thesisId,
+              action: params.action,
+              userAddress: activeWallet,
+              amountUsd: params.amountUsd,
+              entryMode: params.entryMode,
+              topic: params.topic,
+              stance: params.stance,
+              rawText: params.rawText ?? undefined,
+              isPublic: params.isPublic,
+              counterTake: params.counterTake ?? undefined,
+              legs: params.legs,
+            }),
+          });
+
+          const json = (await res.json().catch(() => ({}))) as Partial<ExecuteTradeResponse> & {
+            error?: string;
+          };
+          if (!res.ok || !json.primarySignature) {
+            throw new Error(json.error || `Trade execution failed (${res.status})`);
+          }
+
+          const finalThesisId = json.thesis?.id ?? params.thesisId ?? '';
+          if (finalThesisId) {
+            setSelectedThesisId(finalThesisId);
+          }
+
+          const partialRefund = json.partialRefundUsdc ?? 0;
+          const successDesc =
+            partialRefund > 0
+              ? `${params.topic} · Refunded ${formatUsd(partialRefund)} for unfilled markets.`
+              : params.topic;
+
+          updateToast(toastId, {
+            status: 'success',
+            badge: badgeLabel,
+            badgeTone,
+            title: `Bet placed · ${formatUsd(params.amountUsd)}`,
+            description: successDesc,
+            txSig: json.primarySignature,
+          });
+
+          await Promise.all([refreshSnapshot(), refreshBalances()]);
+          params.onConfirmed?.(finalThesisId, json.primarySignature);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : 'Trade execution failed.';
+          updateToast(toastId, {
+            status: 'error',
+            badge: badgeLabel,
+            badgeTone,
+            title: `Bet failed · ${params.topic}`,
+            description: message,
+            retryLabel: 'Retry',
+            onRetry: () => submitBackgroundTradeRef.current(params),
+          });
+        } finally {
+          release();
+        }
+      })();
+    },
+    [
+      authorizedFetch,
+      ensureSession,
+      isDemoWallet,
+      pushToast,
+      refreshBalances,
+      refreshSnapshot,
+      reserveBalance,
+      sessionToken,
+      updateToast,
+    ],
+  );
+
+  submitBackgroundTradeRef.current = submitBackgroundTrade;
+
+  const submitBackgroundWithdrawRef = useRef<(amountUsd: number) => void>(() => undefined);
+
+  const submitBackgroundWithdraw = useCallback(
+    (amountUsd: number) => {
+      const activeWallet = walletRef.current;
+      if (!activeWallet) {
+        setWalletDialogOpen(true);
+        return;
+      }
+
+      const needsSignInPrompt = !sessionToken && !isDemoWallet;
+      const release = reserveBalance(amountUsd);
+      const toastId = pushToast({
+        status: 'pending',
+        badge: 'WALLET',
+        badgeTone: 'sky',
+        title: `Withdrawing ${formatUsd(amountUsd)}…`,
+        description: needsSignInPrompt
+          ? 'Approve sign-in in your wallet…'
+          : 'Sending to your Solana wallet',
+      });
+
+      void (async () => {
+        try {
+          if (needsSignInPrompt) {
+            await ensureSession();
+            updateToast(toastId, {
+              status: 'pending',
+              description: 'Sending to your Solana wallet',
+            });
+          }
+
+          const res = await authorizedFetch('/api/backend/api/wallet/withdraw', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ userAddress: activeWallet, amountUsd }),
+          });
+          const json = (await res.json().catch(() => ({}))) as {
+            error?: string;
+            signature?: string;
+            withdrawnUsdc?: number;
+          };
+          if (!res.ok) {
+            throw new Error(json.error || `Withdrawal failed (${res.status})`);
+          }
+
+          updateToast(toastId, {
+            status: 'success',
+            badge: 'WALLET',
+            badgeTone: 'sky',
+            title: `Withdrew ${formatUsd(json.withdrawnUsdc ?? amountUsd)}`,
+            description: 'Sent to your Solana wallet.',
+            txSig: json.signature ?? null,
+          });
+          await refreshBalances();
+        } catch (err) {
+          updateToast(toastId, {
+            status: 'error',
+            badge: 'WALLET',
+            badgeTone: 'sky',
+            title: `Withdrawal failed · ${formatUsd(amountUsd)}`,
+            description: err instanceof Error ? err.message : 'Withdrawal failed.',
+            retryLabel: 'Retry',
+            onRetry: () => submitBackgroundWithdrawRef.current(amountUsd),
+          });
+        } finally {
+          release();
+        }
+      })();
+    },
+    [
+      authorizedFetch,
+      ensureSession,
+      isDemoWallet,
+      pushToast,
+      refreshBalances,
+      reserveBalance,
+      sessionToken,
+      updateToast,
+    ],
+  );
+
+  submitBackgroundWithdrawRef.current = submitBackgroundWithdraw;
+
   const value = useMemo<AppContextValue>(
     () => ({
       adminMode,
@@ -768,6 +1153,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       solBalance,
       onchainUsdcBalance,
       depositBalance,
+      pendingReservedUsd,
       lockedBalance,
       vaultAddress,
       walletTransactions,
@@ -776,9 +1162,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       authorizedFetch,
       isLoadingBalances,
       refreshBalances,
+      reserveBalance,
+      toasts,
+      pushToast,
+      updateToast,
+      dismissToast,
+      submitBackgroundTrade,
+      submitBackgroundWithdraw,
       isFundingWallet,
-      fundingNotice,
-      clearFundingNotice,
       requestTestFunds,
       theses,
       positions,
@@ -813,12 +1204,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setAdminMode,
       toggleAdminMode,
       walletAddress,
+      isDemoWallet,
       walletDevnetStatus,
       sendDevnetTransaction,
       walletDialogOpen,
       solBalance,
       onchainUsdcBalance,
       depositBalance,
+      pendingReservedUsd,
       lockedBalance,
       vaultAddress,
       walletTransactions,
@@ -827,8 +1220,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       authorizedFetch,
       isLoadingBalances,
       refreshBalances,
+      reserveBalance,
+      toasts,
+      pushToast,
+      updateToast,
+      dismissToast,
+      submitBackgroundTrade,
+      submitBackgroundWithdraw,
       isFundingWallet,
-      fundingNotice,
+      requestTestFunds,
       theses,
       positions,
       markets,

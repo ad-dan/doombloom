@@ -14,7 +14,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminPositionDetails } from '@/components/AdminPositionDetails';
 import { useAppState } from '@/components/AppContext';
 import {
@@ -77,10 +77,23 @@ export function PositionsBoard({
 }: PositionsBoardProps) {
   const {
     walletAddress,
+    isDemoWallet,
+    sessionAuthenticated,
+    ensureSession,
     authorizedFetch,
     setWalletDialogOpen,
     refreshBalances,
+    pushToast,
+    updateToast,
   } = useAppState();
+
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [actionFilter, setActionFilter] = useState<ActionFilter>('all');
@@ -88,10 +101,20 @@ export function PositionsBoard({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isAutoSettling, setIsAutoSettling] = useState(false);
   const [oracleNotice, setOracleNotice] = useState<{ text: string; isError?: boolean } | null>(null);
-  const [busyLegKey, setBusyLegKey] = useState<string | null>(null);
+  const [busyLegKeys, setBusyLegKeys] = useState<Set<string>>(() => new Set());
   const [legFeedback, setLegFeedback] = useState<
     Record<string, { text: string; txSig?: string | null; isError?: boolean }>
   >({});
+
+  const markLegBusy = useCallback((key: string, busy: boolean) => {
+    if (!mountedRef.current) return;
+    setBusyLegKeys((prev) => {
+      const next = new Set(prev);
+      if (busy) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
 
   const effectiveScope: 'mine' | 'all' =
     adminMode ? adminScope : walletAddress ? 'mine' : 'all';
@@ -231,7 +254,7 @@ export function PositionsBoard({
     }
   };
 
-  const handleSellOrClaimLeg = async (
+  const handleSellOrClaimLeg = (
     pos: PositionRecord,
     mode: 'sell' | 'claim',
   ) => {
@@ -240,68 +263,90 @@ export function PositionsBoard({
       return;
     }
     const key = `${pos.id}:${mode}`;
-    setBusyLegKey(key);
-    setLegFeedback((prev) => {
-      const next = { ...prev };
-      delete next[pos.id];
-      return next;
+    markLegBusy(key, true);
+
+    const needsSignInPrompt = !sessionAuthenticated && !isDemoWallet;
+    const actionVerb = mode === 'sell' ? 'Selling' : 'Claiming';
+    const badgeLabel = mode === 'sell' ? 'SELL' : 'CLAIM';
+    const badgeTone = mode === 'sell' ? 'solar' : 'bloom';
+
+    const toastId = pushToast({
+      status: 'pending',
+      badge: badgeLabel,
+      badgeTone,
+      title: `${actionVerb} ${pos.side} position…`,
+      description: needsSignInPrompt
+        ? 'Approve sign-in in your wallet…'
+        : pos.question,
     });
 
-    try {
-      const endpoint =
-        mode === 'sell' ? '/api/backend/api/positions/sell' : '/api/backend/api/positions/claim';
-      const body =
-        mode === 'sell'
-          ? { positionId: pos.id, userAddress: walletAddress, sellBps: 10_000 }
-          : { positionId: pos.id, userAddress: walletAddress };
+    void (async () => {
+      try {
+        if (needsSignInPrompt) {
+          await ensureSession();
+          updateToast(toastId, {
+            status: 'pending',
+            description: pos.question,
+          });
+        }
 
-      const res = await authorizedFetch(endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        payoutUsdc?: number;
-        signature?: string | null;
-        error?: string;
-      };
-      if (!res.ok) {
-        throw new Error(json.error || `Failed to ${mode} position (${res.status})`);
-      }
+        const endpoint =
+          mode === 'sell' ? '/api/backend/api/positions/sell' : '/api/backend/api/positions/claim';
+        const body =
+          mode === 'sell'
+            ? { positionId: pos.id, userAddress: walletAddress, sellBps: 10_000 }
+            : { positionId: pos.id, userAddress: walletAddress };
 
-      const payoutText =
-        typeof json.payoutUsdc === 'number' && json.payoutUsdc > 0
-          ? ` ${formatUsd(json.payoutUsdc)}`
-          : '';
-      setLegFeedback((prev) => ({
-        ...prev,
-        [pos.id]: {
-          text:
-            mode === 'sell'
-              ? `Sold for${payoutText} · added to your balance.`
-              : `Claimed${payoutText} · added to your balance.`,
+        const res = await authorizedFetch(endpoint, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          payoutUsdc?: number;
+          signature?: string | null;
+          error?: string;
+        };
+        if (!res.ok) {
+          throw new Error(json.error || `Failed to ${mode} position (${res.status})`);
+        }
+
+        const payoutText =
+          typeof json.payoutUsdc === 'number' && json.payoutUsdc > 0
+            ? ` ${formatUsd(json.payoutUsdc)}`
+            : '';
+
+        updateToast(toastId, {
+          status: 'success',
+          badge: badgeLabel,
+          badgeTone,
+          title: mode === 'sell' ? `Sold for${payoutText}` : `Claimed${payoutText}`,
+          description: `${pos.question} · added to your Doblo balance.`,
           txSig: json.signature ?? null,
-        },
-      }));
-      await Promise.all([onDataUpdated(), refreshBalances()]);
-    } catch (err) {
-      setLegFeedback((prev) => ({
-        ...prev,
-        [pos.id]: {
-          text: err instanceof Error ? err.message : `Failed to ${mode} position.`,
-          isError: true,
-        },
-      }));
-    } finally {
-      setBusyLegKey(null);
-    }
+        });
+
+        await Promise.all([onDataUpdated(), refreshBalances()]);
+      } catch (err) {
+        updateToast(toastId, {
+          status: 'error',
+          badge: badgeLabel,
+          badgeTone,
+          title: mode === 'sell' ? 'Sell failed' : 'Claim failed',
+          description: err instanceof Error ? err.message : `Failed to ${mode} position.`,
+          retryLabel: 'Retry',
+          onRetry: () => handleSellOrClaimLeg(pos, mode),
+        });
+      } finally {
+        markLegBusy(key, false);
+      }
+    })();
   };
 
   const handleAdminSettleMarket = async (pos: PositionRecord, side: 'yes' | 'no') => {
     const marketKey = pos.market_pda || pos.market_id_hex;
     if (!marketKey) return;
     const key = `${pos.id}:settle:${side}`;
-    setBusyLegKey(key);
+    markLegBusy(key, true);
     try {
       const res = await fetch(
         `/api/backend/api/markets/${encodeURIComponent(marketKey)}/settle`,
@@ -337,7 +382,7 @@ export function PositionsBoard({
         },
       }));
     } finally {
-      setBusyLegKey(null);
+      markLegBusy(key, false);
     }
   };
 
@@ -813,11 +858,11 @@ export function PositionsBoard({
                                   {canSell && (
                                     <button
                                       type="button"
-                                      disabled={Boolean(busyLegKey)}
-                                      onClick={() => void handleSellOrClaimLeg(pos, 'sell')}
+                                      disabled={busyLegKeys.has(`${pos.id}:sell`)}
+                                      onClick={() => handleSellOrClaimLeg(pos, 'sell')}
                                       className="nb-pill-chip min-h-[30px] bg-[var(--solar)] px-3 text-[11px] font-extrabold hover:bg-[var(--peach)] disabled:opacity-50"
                                     >
-                                      {busyLegKey === `${pos.id}:sell` ? (
+                                      {busyLegKeys.has(`${pos.id}:sell`) ? (
                                         <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                                       ) : (
                                         <Coins className="h-3 w-3" aria-hidden="true" />
@@ -829,11 +874,11 @@ export function PositionsBoard({
                                   {canClaim && (
                                     <button
                                       type="button"
-                                      disabled={Boolean(busyLegKey)}
-                                      onClick={() => void handleSellOrClaimLeg(pos, 'claim')}
+                                      disabled={busyLegKeys.has(`${pos.id}:claim`)}
+                                      onClick={() => handleSellOrClaimLeg(pos, 'claim')}
                                       className="nb-pill-chip min-h-[30px] bg-[var(--bloom)] px-3 text-[11px] font-extrabold hover:bg-[var(--solar)] disabled:opacity-50"
                                     >
-                                      {busyLegKey === `${pos.id}:claim` ? (
+                                      {busyLegKeys.has(`${pos.id}:claim`) ? (
                                         <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                                       ) : (
                                         <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
@@ -846,11 +891,14 @@ export function PositionsBoard({
                                     <>
                                       <button
                                         type="button"
-                                        disabled={Boolean(busyLegKey)}
+                                        disabled={
+                                          busyLegKeys.has(`${pos.id}:settle:yes`) ||
+                                          busyLegKeys.has(`${pos.id}:settle:no`)
+                                        }
                                         onClick={() => void handleAdminSettleMarket(pos, 'yes')}
                                         className="nb-pill-chip min-h-[30px] bg-[var(--lilac-soft)] px-2.5 text-[10px] font-extrabold hover:bg-[var(--bloom)] disabled:opacity-50"
                                       >
-                                        {busyLegKey === `${pos.id}:settle:yes` ? (
+                                        {busyLegKeys.has(`${pos.id}:settle:yes`) ? (
                                           <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                                         ) : (
                                           <Gavel className="h-3 w-3" aria-hidden="true" />
@@ -859,11 +907,14 @@ export function PositionsBoard({
                                       </button>
                                       <button
                                         type="button"
-                                        disabled={Boolean(busyLegKey)}
+                                        disabled={
+                                          busyLegKeys.has(`${pos.id}:settle:yes`) ||
+                                          busyLegKeys.has(`${pos.id}:settle:no`)
+                                        }
                                         onClick={() => void handleAdminSettleMarket(pos, 'no')}
                                         className="nb-pill-chip min-h-[30px] bg-[var(--lilac-soft)] px-2.5 text-[10px] font-extrabold hover:bg-[var(--doom)] disabled:opacity-50"
                                       >
-                                        {busyLegKey === `${pos.id}:settle:no` ? (
+                                        {busyLegKeys.has(`${pos.id}:settle:no`) ? (
                                           <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                                         ) : (
                                           <Gavel className="h-3 w-3" aria-hidden="true" />

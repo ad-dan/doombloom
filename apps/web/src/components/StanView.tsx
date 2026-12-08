@@ -11,10 +11,8 @@ import type {
 } from '@doomorbloom/shared';
 import { PROTOCOL_MAX_STAN_USD, PROTOCOL_MIN_STAN_USD } from '@doomorbloom/shared';
 import {
-  AlertTriangle,
   ArrowRight,
   ArrowUpRight,
-  CheckCircle2,
   ChevronRight,
   Coins,
   Crown,
@@ -69,9 +67,15 @@ export function StanView() {
   const {
     adminMode,
     walletAddress,
+    isDemoWallet,
+    sessionAuthenticated,
+    ensureSession,
     authorizedFetch,
     setWalletDialogOpen,
     depositBalance,
+    reserveBalance,
+    pushToast,
+    updateToast,
     refreshBalances,
     refreshSnapshot,
     topics,
@@ -81,6 +85,14 @@ export function StanView() {
     isRefreshingTopics,
     refreshTopics,
   } = useAppState();
+
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [topic, setTopic] = useState(initialTopicParam);
   const [topicTouched, setTopicTouched] = useState(false);
@@ -94,15 +106,20 @@ export function StanView() {
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
-  const [isStaning, setIsStaning] = useState(false);
   const [isRotatingCheck, setIsRotatingCheck] = useState(false);
-  const [actionStatus, setActionStatus] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [lastTxSig, setLastTxSig] = useState<string | null>(null);
-
-  const [busyTopicKey, setBusyTopicKey] = useState<string | null>(null);
+  const [busyTopicKeys, setBusyTopicKeys] = useState<Set<string>>(() => new Set());
   const [selectedLeaderboardTopic, setSelectedLeaderboardTopic] = useState<string>('all');
   const [activeTab, setActiveTab] = useState<StanTab>('leaderboard');
+
+  const markTopicBusy = useCallback((key: string, busy: boolean) => {
+    if (!mountedRef.current) return;
+    setBusyTopicKeys((prev) => {
+      const next = new Set(prev);
+      if (busy) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
 
   const parsedAmount = Number(amountInput);
   const topicTrimmed = topic.trim();
@@ -181,13 +198,102 @@ export function StanView() {
     }
   }, [initialTopicParam, runPreview]);
 
-  const handleStanSubmit = async (e: FormEvent<HTMLFormElement>) => {
+  const runStanDeposit = useCallback(
+    (targetTopic: string, amountUsd: number, seedFeeUsdc: number) => {
+      if (!walletAddress) {
+        setWalletDialogOpen(true);
+        return;
+      }
+
+      const needsSignInPrompt = !sessionAuthenticated && !isDemoWallet;
+      const release = reserveBalance(amountUsd + seedFeeUsdc);
+      const toastId = pushToast({
+        status: 'pending',
+        badge: 'STAN',
+        badgeTone: 'pink',
+        title: `Backing ${targetTopic} · ${formatUsd(amountUsd)}…`,
+        description: needsSignInPrompt
+          ? 'Approve sign-in in your wallet…'
+          : 'Allocating from your Doblo balance',
+      });
+
+      void (async () => {
+        try {
+          if (needsSignInPrompt) {
+            await ensureSession();
+            updateToast(toastId, {
+              status: 'pending',
+              description: 'Allocating from your Doblo balance',
+            });
+          }
+
+          const res = await authorizedFetch('/api/backend/api/stan/deposit', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              topic: targetTopic,
+              userAddress: walletAddress,
+              amountUsd,
+            }),
+          });
+          const json = (await res.json().catch(() => ({}))) as {
+            error?: string;
+            vaultTxSigs?: string[];
+          };
+          if (!res.ok) {
+            throw new Error(json.error || `Stan deposit failed (${res.status})`);
+          }
+
+          updateToast(toastId, {
+            status: 'success',
+            badge: 'STAN',
+            badgeTone: 'pink',
+            title: `Now backing ${targetTopic}`,
+            description: `${formatUsd(amountUsd)} allocated · earning 1% fees on every trade.`,
+            txSig: json.vaultTxSigs?.[0] ?? null,
+          });
+
+          const refreshes: Promise<unknown>[] = [refreshSnapshot(), refreshBalances()];
+          if (mountedRef.current) {
+            refreshes.push(fetchOverview(), runPreview(targetTopic, amountUsd));
+          }
+          await Promise.all(refreshes);
+        } catch (err) {
+          updateToast(toastId, {
+            status: 'error',
+            badge: 'STAN',
+            badgeTone: 'pink',
+            title: `Could not back ${targetTopic}`,
+            description: err instanceof Error ? err.message : 'Deposit failed.',
+            retryLabel: 'Retry',
+            onRetry: () => runStanDeposit(targetTopic, amountUsd, seedFeeUsdc),
+          });
+        } finally {
+          release();
+        }
+      })();
+    },
+    [
+      authorizedFetch,
+      ensureSession,
+      fetchOverview,
+      isDemoWallet,
+      pushToast,
+      refreshBalances,
+      refreshSnapshot,
+      reserveBalance,
+      runPreview,
+      sessionAuthenticated,
+      setWalletDialogOpen,
+      updateToast,
+      walletAddress,
+    ],
+  );
+
+  const handleStanSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setTopicTouched(true);
     setStakeTouched(true);
-    setActionError(null);
-    setActionStatus(null);
-    setLastTxSig(null);
 
     if (topicTrimmed.length < 2) {
       topicInputRef.current?.focus();
@@ -205,201 +311,264 @@ export function StanView() {
       setWalletDialogOpen(true);
       return;
     }
+    if (insufficientBalance) return;
 
-    setIsStaning(true);
-    try {
-      setActionStatus('Backing topic from Doblo balance…');
-      const res = await authorizedFetch('/api/backend/api/stan/deposit', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          topic: topicTrimmed,
-          userAddress: walletAddress,
-          amountUsd: parsedAmount,
-        }),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        vaultTxSigs?: string[];
-      };
-      if (!res.ok) {
-        throw new Error(json.error || `Stan deposit failed (${res.status})`);
-      }
-
-      setLastTxSig(json.vaultTxSigs?.[0] ?? null);
-      setActionStatus(`You’re now backing ${topicTrimmed}.`);
-      await Promise.all([
-        fetchOverview(),
-        refreshSnapshot(),
-        refreshBalances(),
-        runPreview(topicTrimmed, parsedAmount),
-      ]);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Deposit failed.');
-      setActionStatus(null);
-    } finally {
-      setIsStaning(false);
-    }
+    runStanDeposit(topicTrimmed, parsedAmount, preview?.seedFeeUsdc ?? 0);
   };
 
-  const handleClaimFees = async (targetTopic: string) => {
+  const handleClaimFees = (targetTopic: string) => {
     if (!walletAddress) {
       setWalletDialogOpen(true);
       return;
     }
     const key = `claim:${targetTopic}`;
-    setBusyTopicKey(key);
-    setActionError(null);
-    setActionStatus(null);
-    setLastTxSig(null);
+    markTopicBusy(key, true);
 
-    try {
-      setActionStatus(`Checking fees for ${targetTopic}…`);
-      const prepRes = await fetch('/api/backend/api/stan/claim/prepare', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ topic: targetTopic, userAddress: walletAddress }),
-      });
-      const prepared = (await prepRes.json().catch(() => ({}))) as PrepareStanClaimResponse & {
-        error?: string;
-      };
-      if (!prepRes.ok) {
-        throw new Error(prepared.error || `Claim prepare failed (${prepRes.status})`);
+    const toastId = pushToast({
+      status: 'pending',
+      badge: 'STAN',
+      badgeTone: 'bloom',
+      title: `Claiming fees · ${targetTopic}…`,
+      description: 'Checking accrued fees',
+    });
+
+    void (async () => {
+      try {
+        const prepRes = await fetch('/api/backend/api/stan/claim/prepare', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ topic: targetTopic, userAddress: walletAddress }),
+        });
+        const prepared = (await prepRes.json().catch(() => ({}))) as PrepareStanClaimResponse & {
+          error?: string;
+        };
+        if (!prepRes.ok) {
+          throw new Error(prepared.error || `Claim prepare failed (${prepRes.status})`);
+        }
+
+        if (prepared.claimableFeeUsdc < 0.0001) {
+          updateToast(toastId, {
+            status: 'success',
+            badge: 'STAN',
+            badgeTone: 'neutral',
+            title: `No claimable fees yet`,
+            description: targetTopic,
+          });
+          return;
+        }
+
+        const needsSignInPrompt = !sessionAuthenticated && !isDemoWallet;
+        if (needsSignInPrompt) {
+          updateToast(toastId, {
+            status: 'pending',
+            description: 'Approve sign-in in your wallet…',
+          });
+          await ensureSession();
+        }
+
+        updateToast(toastId, {
+          status: 'pending',
+          description: `Adding ${formatUsd(prepared.claimableFeeUsdc)} to your balance…`,
+        });
+
+        const confRes = await authorizedFetch('/api/backend/api/stan/claim/confirm', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            topic: targetTopic,
+            userAddress: walletAddress,
+            positionIds: prepared.positionIds,
+          }),
+        });
+        const confirmed = (await confRes.json().catch(() => ({}))) as {
+          error?: string;
+          claimedFeeUsdc?: number;
+          feeTxSig?: string | null;
+        };
+        if (!confRes.ok) {
+          throw new Error(confirmed.error || `Claim failed (${confRes.status})`);
+        }
+
+        updateToast(toastId, {
+          status: 'success',
+          badge: 'STAN',
+          badgeTone: 'bloom',
+          title: `Claimed ${formatUsd(confirmed.claimedFeeUsdc ?? 0)} in fees`,
+          description: `${targetTopic} · added to your Doblo balance.`,
+          txSig: confirmed.feeTxSig ?? null,
+        });
+
+        const refreshes: Promise<unknown>[] = [refreshSnapshot(), refreshBalances()];
+        if (mountedRef.current) refreshes.push(fetchOverview());
+        await Promise.all(refreshes);
+      } catch (err) {
+        updateToast(toastId, {
+          status: 'error',
+          badge: 'STAN',
+          badgeTone: 'bloom',
+          title: `Fee claim failed · ${targetTopic}`,
+          description: err instanceof Error ? err.message : 'Claim failed.',
+          retryLabel: 'Retry',
+          onRetry: () => handleClaimFees(targetTopic),
+        });
+      } finally {
+        markTopicBusy(key, false);
       }
-
-      if (prepared.claimableFeeUsdc < 0.0001) {
-        setActionStatus(`No claimable fees for ${targetTopic} yet.`);
-        return;
-      }
-
-      setActionStatus(`Adding ${formatUsd(prepared.claimableFeeUsdc)} to your balance…`);
-      const confRes = await authorizedFetch('/api/backend/api/stan/claim/confirm', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          topic: targetTopic,
-          userAddress: walletAddress,
-          positionIds: prepared.positionIds,
-        }),
-      });
-      const confirmed = (await confRes.json().catch(() => ({}))) as {
-        error?: string;
-        claimedFeeUsdc?: number;
-        feeTxSig?: string | null;
-      };
-      if (!confRes.ok) {
-        throw new Error(confirmed.error || `Claim failed (${confRes.status})`);
-      }
-
-      setLastTxSig(confirmed.feeTxSig ?? null);
-      setActionStatus(
-        `Added ${formatUsd(confirmed.claimedFeeUsdc ?? 0)} in fees to your balance.`,
-      );
-      await Promise.all([fetchOverview(), refreshSnapshot(), refreshBalances()]);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Claim failed.');
-      setActionStatus(null);
-    } finally {
-      setBusyTopicKey(null);
-    }
+    })();
   };
 
-  const handleExitToUsdc = async (targetTopic: string) => {
+  const handleExitToUsdc = (targetTopic: string) => {
     if (!walletAddress) {
       setWalletDialogOpen(true);
       return;
     }
     const key = `exit:${targetTopic}`;
-    setBusyTopicKey(key);
-    setActionError(null);
-    setActionStatus(null);
-    setLastTxSig(null);
+    markTopicBusy(key, true);
 
-    try {
-      setActionStatus(`Preparing exit for ${targetTopic}…`);
-      const prepRes = await fetch('/api/backend/api/stan/exit/prepare', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ topic: targetTopic, userAddress: walletAddress }),
-      });
-      const prepared = (await prepRes.json().catch(() => ({}))) as PrepareStanExitResponse & {
-        error?: string;
-      };
-      if (!prepRes.ok) {
-        throw new Error(prepared.error || `Exit prepare failed (${prepRes.status})`);
+    const toastId = pushToast({
+      status: 'pending',
+      badge: 'STAN',
+      badgeTone: 'pink',
+      title: `Exiting ${targetTopic}…`,
+      description: 'Preparing withdrawal to Doblo balance',
+    });
+
+    void (async () => {
+      try {
+        const prepRes = await fetch('/api/backend/api/stan/exit/prepare', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ topic: targetTopic, userAddress: walletAddress }),
+        });
+        const prepared = (await prepRes.json().catch(() => ({}))) as PrepareStanExitResponse & {
+          error?: string;
+        };
+        if (!prepRes.ok) {
+          throw new Error(prepared.error || `Exit prepare failed (${prepRes.status})`);
+        }
+
+        const needsSignInPrompt = !sessionAuthenticated && !isDemoWallet;
+        if (needsSignInPrompt) {
+          updateToast(toastId, {
+            status: 'pending',
+            description: 'Approve sign-in in your wallet…',
+          });
+          await ensureSession();
+        }
+
+        updateToast(toastId, {
+          status: 'pending',
+          description: `Withdrawing ~${formatUsd(prepared.estimatedUsdcOut)}…`,
+        });
+
+        const confRes = await authorizedFetch('/api/backend/api/stan/exit/confirm', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            userAddress: walletAddress,
+            topic: targetTopic,
+            positionIds: prepared.positionIds,
+          }),
+        });
+        const confirmed = (await confRes.json().catch(() => ({}))) as {
+          error?: string;
+          exitedUsdc?: number;
+          paidFeeUsdc?: number;
+          payoutTxSig?: string | null;
+        };
+        if (!confRes.ok) {
+          throw new Error(confirmed.error || `Exit failed (${confRes.status})`);
+        }
+
+        updateToast(toastId, {
+          status: 'success',
+          badge: 'STAN',
+          badgeTone: 'pink',
+          title: `Withdrew ${formatUsd(confirmed.exitedUsdc ?? 0)}`,
+          description: `${targetTopic}${
+            (confirmed.paidFeeUsdc ?? 0) > 0
+              ? ` + ${formatUsd(confirmed.paidFeeUsdc ?? 0)} fees`
+              : ''
+          } · added to your Doblo balance.`,
+          txSig: confirmed.payoutTxSig ?? null,
+        });
+
+        const refreshes: Promise<unknown>[] = [refreshSnapshot(), refreshBalances()];
+        if (mountedRef.current) refreshes.push(fetchOverview());
+        await Promise.all(refreshes);
+      } catch (err) {
+        updateToast(toastId, {
+          status: 'error',
+          badge: 'STAN',
+          badgeTone: 'pink',
+          title: `Exit failed · ${targetTopic}`,
+          description: err instanceof Error ? err.message : 'Exit failed.',
+          retryLabel: 'Retry',
+          onRetry: () => handleExitToUsdc(targetTopic),
+        });
+      } finally {
+        markTopicBusy(key, false);
       }
-
-      setActionStatus(`Withdrawing ~${formatUsd(prepared.estimatedUsdcOut)}…`);
-      const confRes = await authorizedFetch('/api/backend/api/stan/exit/confirm', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          userAddress: walletAddress,
-          topic: targetTopic,
-          positionIds: prepared.positionIds,
-        }),
-      });
-      const confirmed = (await confRes.json().catch(() => ({}))) as {
-        error?: string;
-        exitedUsdc?: number;
-        paidFeeUsdc?: number;
-        payoutTxSig?: string | null;
-      };
-      if (!confRes.ok) {
-        throw new Error(confirmed.error || `Exit failed (${confRes.status})`);
-      }
-
-      setLastTxSig(confirmed.payoutTxSig ?? null);
-      setActionStatus(
-        `Withdrew ${formatUsd(confirmed.exitedUsdc ?? 0)} from ${targetTopic}${
-          (confirmed.paidFeeUsdc ?? 0) > 0
-            ? ` + ${formatUsd(confirmed.paidFeeUsdc ?? 0)} fees`
-            : ''
-        } · added to your balance.`,
-      );
-      await Promise.all([fetchOverview(), refreshSnapshot(), refreshBalances()]);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Exit failed.');
-      setActionStatus(null);
-    } finally {
-      setBusyTopicKey(null);
-    }
+    })();
   };
 
-  const handleRunRotationCheck = async () => {
+  const handleRunRotationCheck = () => {
     setIsRotatingCheck(true);
-    setActionError(null);
-    setActionStatus('Checking markets…');
-    setLastTxSig(null);
-    try {
-      const res = await fetch('/api/backend/api/stan/rotate', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(walletAddress ? { userAddress: walletAddress } : {}),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        checkedPositions?: number;
-        rotatedGroups?: number;
-        rotatedUsdc?: number;
-      };
-      if (!res.ok) {
-        throw new Error(json.error || `Rebalance check failed (${res.status})`);
+    const toastId = pushToast({
+      status: 'pending',
+      badge: 'STAN',
+      badgeTone: 'solar',
+      title: 'Checking markets to rebalance…',
+    });
+
+    void (async () => {
+      try {
+        const res = await fetch('/api/backend/api/stan/rotate', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(walletAddress ? { userAddress: walletAddress } : {}),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          checkedPositions?: number;
+          rotatedGroups?: number;
+          rotatedUsdc?: number;
+        };
+        if (!res.ok) {
+          throw new Error(json.error || `Rebalance check failed (${res.status})`);
+        }
+
+        updateToast(toastId, {
+          status: 'success',
+          badge: 'STAN',
+          badgeTone: 'solar',
+          title:
+            (json.rotatedGroups ?? 0) > 0
+              ? `Rebalanced ${json.rotatedGroups} market(s)`
+              : 'Positions up to date',
+          description:
+            (json.rotatedGroups ?? 0) > 0
+              ? `Moved ${formatUsd(json.rotatedUsdc ?? 0)} into fresh markets.`
+              : `Checked ${json.checkedPositions ?? 0} active positions.`,
+        });
+
+        const refreshes: Promise<unknown>[] = [refreshSnapshot()];
+        if (mountedRef.current) refreshes.push(fetchOverview());
+        await Promise.all(refreshes);
+      } catch (err) {
+        updateToast(toastId, {
+          status: 'error',
+          badge: 'STAN',
+          badgeTone: 'solar',
+          title: 'Rebalance check failed',
+          description: err instanceof Error ? err.message : 'Rebalance check failed.',
+          retryLabel: 'Retry',
+          onRetry: () => handleRunRotationCheck(),
+        });
+      } finally {
+        if (mountedRef.current) setIsRotatingCheck(false);
       }
-      if ((json.rotatedGroups ?? 0) > 0) {
-        setActionStatus(
-          `Rebalanced ${json.rotatedGroups} market(s) (${formatUsd(json.rotatedUsdc ?? 0)}).`,
-        );
-      } else {
-        setActionStatus(`All ${json.checkedPositions ?? 0} positions are up to date.`);
-      }
-      await Promise.all([fetchOverview(), refreshSnapshot()]);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Rebalance check failed.');
-      setActionStatus(null);
-    } finally {
-      setIsRotatingCheck(false);
-    }
+    })();
   };
 
   const walletTopicGroups = useMemo(() => {
@@ -482,35 +651,6 @@ export function StanView() {
         </p>
       </div>
 
-      {(actionStatus || actionError) && (
-        <div
-          role={actionError ? 'alert' : 'status'}
-          className={`nb-card-sm flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs font-bold ${
-            actionError ? 'bg-[var(--doom-soft)] text-[#7f1d1d]' : 'bg-[var(--bloom-soft)]'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {actionError ? (
-              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            ) : (
-              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-            )}
-            <span>{actionError ?? actionStatus}</span>
-          </div>
-          {lastTxSig && (
-            <a
-              href={solanaExplorerTxUrl(lastTxSig)}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-full border border-[#141414] bg-[var(--surface)] px-2.5 py-0.5 font-mono text-[11px] font-extrabold hover:bg-[var(--solar)]"
-            >
-              View receipt
-              <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-            </a>
-          )}
-        </div>
-      )}
-
       {/* Main 2-column Composer + Your Positions */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Left: Back a Topic */}
@@ -518,12 +658,11 @@ export function StanView() {
           aria-label="Back a topic"
           className="nb-card flex flex-col justify-between bg-[var(--surface)] p-5 lg:col-span-6"
         >
-          <form onSubmit={(e) => void handleStanSubmit(e)} noValidate className="space-y-4">
+          <form onSubmit={handleStanSubmit} noValidate className="space-y-4">
             <TopicCombobox
               value={topic}
               onChange={(next, fromSelection) => {
                 setTopic(next);
-                setActionError(null);
                 if (fromSelection && next.trim().length >= 2) {
                   void runPreview(next, parsedAmount);
                 }
@@ -545,7 +684,6 @@ export function StanView() {
               value={amountInput}
               onChange={(next) => {
                 setAmountInput(next);
-                setActionError(null);
               }}
               onBlur={() => setStakeTouched(true)}
               minUsd={PROTOCOL_MIN_STAN_USD}
@@ -633,15 +771,10 @@ export function StanView() {
 
               <button
                 type="submit"
-                disabled={isStaning || (Boolean(walletAddress) && insufficientBalance)}
+                disabled={Boolean(walletAddress) && insufficientBalance}
                 className="nb-btn flex-1 bg-[var(--pink)] py-3 text-sm font-extrabold hover:bg-[var(--solar)] disabled:opacity-55"
               >
-                {isStaning ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    <span>{actionStatus ?? 'Adding…'}</span>
-                  </>
-                ) : !walletAddress ? (
+                {!walletAddress ? (
                   <>
                     <Wallet className="h-4 w-4" aria-hidden="true" />
                     <span>Connect Wallet</span>
@@ -679,7 +812,7 @@ export function StanView() {
               <button
                 type="button"
                 disabled={isRotatingCheck}
-                onClick={() => void handleRunRotationCheck()}
+                onClick={handleRunRotationCheck}
                 className="nb-pill-chip bg-[var(--lilac-soft)] px-3 text-xs font-extrabold hover:bg-[var(--lilac)] disabled:opacity-50"
                 title="Check for expiring markets to rebalance"
               >
@@ -721,9 +854,9 @@ export function StanView() {
           ) : (
             <ul className="space-y-3">
               {walletTopicGroups.map((group) => {
-                const claimBusy = busyTopicKey === `claim:${group.topic}`;
-                const exitBusy = busyTopicKey === `exit:${group.topic}`;
-                const anyBusy = busyTopicKey !== null;
+                const claimBusy = busyTopicKeys.has(`claim:${group.topic}`);
+                const exitBusy = busyTopicKeys.has(`exit:${group.topic}`);
+                const topicBusy = claimBusy || exitBusy;
 
                 return (
                   <li
@@ -812,8 +945,8 @@ export function StanView() {
                     <div className="mt-3 flex flex-wrap gap-2">
                       <button
                         type="button"
-                        disabled={anyBusy}
-                        onClick={() => void handleClaimFees(group.topic)}
+                        disabled={topicBusy}
+                        onClick={() => handleClaimFees(group.topic)}
                         className="nb-btn flex-1 bg-[var(--bloom)] py-2 text-xs font-extrabold disabled:opacity-50"
                       >
                         {claimBusy ? (
@@ -826,8 +959,8 @@ export function StanView() {
 
                       <button
                         type="button"
-                        disabled={anyBusy}
-                        onClick={() => void handleExitToUsdc(group.topic)}
+                        disabled={topicBusy}
+                        onClick={() => handleExitToUsdc(group.topic)}
                         className="nb-btn flex-1 bg-[var(--pink)] py-2 text-xs font-extrabold hover:bg-[var(--doom-soft)] disabled:opacity-50"
                       >
                         {exitBusy ? (
