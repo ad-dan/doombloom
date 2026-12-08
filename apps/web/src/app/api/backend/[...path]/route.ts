@@ -13,6 +13,8 @@ const ALLOWED_GET_PATTERNS = [
   /^api\/stan$/,
   /^api\/theses\/prompts$/,
   /^api\/wallet\/account$/,
+  /^api\/yaps$/,
+  /^api\/yaps\/[0-9a-fA-F-]+$/,
 ];
 
 const ALLOWED_POST_PATTERNS = [
@@ -40,6 +42,8 @@ const ALLOWED_POST_PATTERNS = [
   /^api\/stan\/rotate$/,
   /^api\/markets\/auto-settle$/,
   /^api\/markets\/[1-9A-HJ-NP-Za-km-z0-9a-fA-F:-]+\/settle$/,
+  /^api\/yaps$/,
+  /^api\/yaps\/[0-9a-fA-F-]+\/(trade|resolve|join|whitelist)$/,
 ];
 
 function getRailwayBaseUrl(): string {
