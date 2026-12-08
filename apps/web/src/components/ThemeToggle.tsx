@@ -9,20 +9,12 @@ const DARK_THEME_COLOR = '#131210';
 
 type ColorScheme = 'light' | 'dark';
 
-function readStoredScheme(): ColorScheme | null {
+function readStoredScheme(): ColorScheme {
   try {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    return stored === 'light' || stored === 'dark' ? stored : null;
+    return window.localStorage.getItem(STORAGE_KEY) === 'dark' ? 'dark' : 'light';
   } catch {
-    return null;
-  }
-}
-
-function getSystemScheme(): ColorScheme {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return 'light';
   }
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
 function getColorSchemeMeta(): HTMLMetaElement {
@@ -35,19 +27,19 @@ function getColorSchemeMeta(): HTMLMetaElement {
   return meta;
 }
 
-function syncThemeColorMeta(effective: ColorScheme) {
+function syncThemeColorMeta(scheme: ColorScheme) {
   const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
   if (metas.length === 0) return;
-  const color = effective === 'dark' ? DARK_THEME_COLOR : LIGHT_THEME_COLOR;
+  const color = scheme === 'dark' ? DARK_THEME_COLOR : LIGHT_THEME_COLOR;
   metas.forEach((meta) => {
     meta.content = color;
   });
 }
 
-function applyScheme(stored: ColorScheme | null) {
+function applyScheme(scheme: ColorScheme) {
   const meta = getColorSchemeMeta();
-  meta.content = stored ?? 'light dark';
-  syncThemeColorMeta(stored ?? getSystemScheme());
+  meta.content = scheme;
+  syncThemeColorMeta(scheme);
 }
 
 interface ThemeToggleProps {
@@ -59,9 +51,7 @@ export function ThemeToggle({ variant = 'icon', className = '' }: ThemeTogglePro
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
       if (event.key !== STORAGE_KEY && event.key !== null) return;
-      const next =
-        event.newValue === 'light' || event.newValue === 'dark' ? event.newValue : null;
-      applyScheme(next);
+      applyScheme(event.newValue === 'dark' ? 'dark' : 'light');
     };
 
     window.addEventListener('storage', handleStorage);
@@ -69,26 +59,29 @@ export function ThemeToggle({ variant = 'icon', className = '' }: ThemeTogglePro
   }, []);
 
   const handleToggle = useCallback(() => {
-    const system = getSystemScheme();
     const meta = getColorSchemeMeta();
-    const currentMeta = meta.content === 'light' || meta.content === 'dark' ? meta.content : null;
-    const rendered: ColorScheme = currentMeta ?? readStoredScheme() ?? system;
+    const rendered: ColorScheme =
+      meta.content === 'dark'
+        ? 'dark'
+        : meta.content === 'light'
+          ? 'light'
+          : readStoredScheme();
     const target: ColorScheme = rendered === 'dark' ? 'light' : 'dark';
 
-    if (target !== system) {
+    if (target === 'dark') {
       try {
-        window.localStorage.setItem(STORAGE_KEY, target);
+        window.localStorage.setItem(STORAGE_KEY, 'dark');
       } catch {
-        // Storage unavailable (e.g. blocked cookies/storage); still apply to document.
+        // Storage unavailable; still apply to document.
       }
-      applyScheme(target);
+      applyScheme('dark');
     } else {
       try {
         window.localStorage.removeItem(STORAGE_KEY);
       } catch {
         // Ignore storage removal errors.
       }
-      applyScheme(null);
+      applyScheme('light');
     }
   }, []);
 

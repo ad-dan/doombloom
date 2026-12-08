@@ -36,10 +36,7 @@ const siteUrl = getSiteUrl();
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#faf2e4' },
-    { media: '(prefers-color-scheme: dark)', color: '#131210' },
-  ],
+  themeColor: '#faf2e4',
 };
 
 export const metadata: Metadata = {
@@ -116,7 +113,7 @@ const structuredData = {
   ],
 };
 
-const colorSchemeInitScript = `(function(){try{var s=localStorage.getItem('color-scheme');if(s==='light'||s==='dark'){var m=document.querySelector('meta[name="color-scheme"]');if(m)m.content=s;var t=document.querySelectorAll('meta[name="theme-color"]');var c=s==='dark'?'#131210':'#faf2e4';for(var i=0;i<t.length;i++)t[i].content=c;}}catch(e){}})();`;
+const colorSchemeInitScript = `(function(){try{if(localStorage.getItem('color-scheme')==='dark'){var m=document.querySelector('meta[name="color-scheme"]');if(m)m.content='dark';var t=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<t.length;i++)t[i].content='#131210';}}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
@@ -126,7 +123,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       suppressHydrationWarning
     >
       <head>
-        <meta name="color-scheme" content="light dark" />
+        <meta name="color-scheme" content="light" />
         <script dangerouslySetInnerHTML={{ __html: colorSchemeInitScript }} />
       </head>
       <body className="min-h-screen antialiased">

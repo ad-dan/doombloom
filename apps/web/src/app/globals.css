@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   /* Raw Light / Dark Palette Tokens */
   --bg-canvas-light: #faf2e4;
@@ -134,7 +134,8 @@
   --scrollbar-track: var(--scrollbar-track-light);
   --scrollbar-thumb: var(--scrollbar-thumb-light);
 
-  @media (prefers-color-scheme: dark) {
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
     --bg-canvas: var(--bg-canvas-dark);
     --surface: var(--surface-dark);
     --surface-muted: var(--surface-muted-dark);
@@ -235,15 +236,7 @@
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-:root:has(> head > meta[name="color-scheme"][content="dark"]) {
-  color-scheme: dark;
-}
-
-:root:has(> head > meta[name="color-scheme"][content="light"]) {
-  color-scheme: light;
-}
-
-/* Theme toggle non-color branching (follows system + manual <meta> override without JS) */
+/* Theme toggle icon/label visibility (default light, switches when dark mode is active) */
 .theme-only-light {
   display: inline-flex;
 }
@@ -252,30 +245,12 @@
   display: none;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-only-light {
-    display: none;
-  }
-
-  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-only-dark {
-    display: inline-flex;
-  }
-}
-
 :root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-only-light {
   display: none;
 }
 
 :root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-only-dark {
   display: inline-flex;
-}
-
-:root:has(> head > meta[name="color-scheme"][content="light"]) .theme-only-light {
-  display: inline-flex;
-}
-
-:root:has(> head > meta[name="color-scheme"][content="light"]) .theme-only-dark {
-  display: none;
 }
 
 @layer base {
