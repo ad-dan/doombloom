@@ -615,7 +615,7 @@ export function PositionsBoard({
               <li key={thesis.id}>
                 <article className="nb-card flex h-full flex-col overflow-hidden">
                   <div
-                    className={`flex items-center justify-between gap-2 border-b-2 border-[#141414] px-4 py-2 ${
+                    className={`flex items-center justify-between gap-2 border-b border-[#141414]/15 px-4 py-2 ${
                       isDoom ? 'bg-[var(--doom-soft)]' : 'bg-[var(--bloom-soft)]'
                     }`}
                   >
@@ -689,12 +689,12 @@ export function PositionsBoard({
                       </p>
                     )}
 
-                    <dl className="grid grid-cols-3 divide-x-2 divide-[#141414]/15 rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/55 p-3">
+                    <dl className="nb-metric-strip grid grid-cols-3 divide-x divide-[#141414]/12 p-3">
                       <div className="pe-2">
-                        <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                        <dt className="text-[11px] font-bold text-[var(--ink-muted)]">
                           Value
                         </dt>
-                        <dd className="mt-0.5 text-base font-extrabold tabular-nums sm:text-lg">
+                        <dd className="mt-0.5 font-mono text-base font-extrabold tabular-nums sm:text-lg">
                           {lifecycle === 'opening' || lifecycle === 'failed'
                             ? formatUsd(investedUsd)
                             : formatUsd(currentValueUsd)}
@@ -702,16 +702,16 @@ export function PositionsBoard({
                       </div>
 
                       <div className="px-2.5">
-                        <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                        <dt className="text-[11px] font-bold text-[var(--ink-muted)]">
                           Stake
                         </dt>
-                        <dd className="mt-0.5 text-base font-bold tabular-nums text-[var(--ink)]/90 sm:text-lg">
+                        <dd className="mt-0.5 font-mono text-base font-bold tabular-nums text-[var(--ink)]/90 sm:text-lg">
                           {formatUsd(investedUsd)}
                         </dd>
                       </div>
 
                       <div className="ps-2.5">
-                        <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                        <dt className="text-[11px] font-bold text-[var(--ink-muted)]">
                           P&amp;L
                         </dt>
                         <dd className="mt-0.5">
@@ -720,11 +720,11 @@ export function PositionsBoard({
                           ) : lifecycle === 'failed' ? (
                             <span className="text-sm font-bold tabular-nums">Failed</span>
                           ) : showZeroPnl ? (
-                            <span className="text-base font-extrabold tabular-nums">$0.00</span>
+                            <span className="font-mono text-base font-extrabold tabular-nums">$0.00</span>
                           ) : (
                             <div className="flex flex-col">
                               <span
-                                className={`inline-flex items-center gap-1 text-base font-extrabold tabular-nums sm:text-lg ${
+                                className={`inline-flex items-center gap-1 font-mono text-base font-extrabold tabular-nums sm:text-lg ${
                                   isPositive ? 'text-[#14532d]' : 'text-[#991b1b]'
                                 }`}
                               >
@@ -735,7 +735,7 @@ export function PositionsBoard({
                                 )}
                                 {formatSignedUsd(pnlUsd)}
                               </span>
-                              <span className="text-[11px] font-bold tabular-nums text-[var(--ink-muted)]">
+                              <span className="font-mono text-[11px] font-bold tabular-nums text-[var(--ink-muted)]">
                                 {pnlPct >= 0 ? '+' : ''}
                                 {pnlPct.toFixed(1)}%
                               </span>
@@ -746,7 +746,7 @@ export function PositionsBoard({
                     </dl>
 
                     {legs.length > 0 && (
-                      <ul className="space-y-2">
+                      <ul className="nb-ledger">
                         {legs.map((pos) => {
                           const collateral = Number(pos.collateral_usdc || 0);
                           const shares = Number(pos.shares || 0);
@@ -772,7 +772,7 @@ export function PositionsBoard({
                           return (
                             <li
                               key={pos.id}
-                              className="space-y-2 rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/55 p-3 text-xs"
+                              className="nb-ledger-row space-y-2 p-3 text-xs"
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <span className="flex-1 font-bold leading-snug">
@@ -789,15 +789,19 @@ export function PositionsBoard({
                                 </span>
                               </div>
 
-                              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
-                                <span>
+                              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                                <span className="text-[var(--ink-muted)]">
                                   {formatCents(Number(pos.entry_price))} →{' '}
-                                  <strong>{formatCents(Number(pos.current_price))}</strong> ·{' '}
-                                  {shares.toFixed(2)} sh
+                                  <strong className="text-[var(--ink)]">
+                                    {formatCents(Number(pos.current_price))}
+                                  </strong>{' '}
+                                  · {shares.toFixed(2)} sh
                                 </span>
                                 <span
-                                  className={`rounded-full border border-[#141414] px-2 py-0.5 font-bold ${
-                                    legPnl >= 0 ? 'bg-[var(--bloom-soft)]' : 'bg-[var(--doom-soft)]'
+                                  className={`rounded-full border border-[#141414]/25 px-2 py-0.5 font-bold ${
+                                    legPnl >= 0
+                                      ? 'bg-[var(--bloom-soft)] text-[#14532d]'
+                                      : 'bg-[var(--doom-soft)] text-[#991b1b]'
                                   }`}
                                 >
                                   {formatSignedUsd(legPnl)} · {pos.status}

@@ -515,83 +515,101 @@ export function TradeConfirmDialog({
         </button>
       </div>
 
-      <div className="mt-4 space-y-2">
-        <ul className="space-y-2">
-          {prepared.quoteSummary.map((leg) => (
-            <li
-              key={`${leg.marketPda}-${leg.side}`}
-              className="rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/60 p-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <p className="flex-1 text-xs font-extrabold leading-snug">{leg.question}</p>
-                <span
-                  className={`shrink-0 rounded-full border border-[#141414] px-2 py-0.5 font-mono text-[10px] font-extrabold ${
-                    leg.side === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
-                  }`}
-                >
-                  {leg.side}
-                </span>
-              </div>
-
-              <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[11px] font-bold text-[var(--ink-muted)]">
-                <span>
-                  {formatUsd(leg.collateralUsdc)} → ~{leg.estimatedShares.toFixed(2)} shares
-                </span>
-                <span>{formatCents(leg.entryPrice)}</span>
-              </div>
-            </li>
-          ))}
-        </ul>
-
-        <details className="nb-details rounded-2xl border border-[#141414]/30 bg-[var(--surface-muted)]/35 px-3 py-2 text-xs">
-          <summary className="flex cursor-pointer items-center gap-1.5 font-bold text-[var(--ink-muted)] hover:text-[var(--ink)]">
-            <ChevronRight className="nb-details-chevron h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Details</span>
-          </summary>
-
-          <div className="mt-2.5 space-y-2 text-[11px] font-semibold text-[var(--ink-muted)]">
-            {prepared.counterTake && (
-              <p className="rounded-xl border border-[#141414]/25 bg-[var(--solar-soft)] px-2.5 py-2 text-[var(--ink)]">
-                <strong className="font-extrabold">Counter-take: </strong>
-                {prepared.counterTake}
-              </p>
-            )}
-
-            {prepared.quoteSummary.map((leg) => {
-              const auth = leg.creatorAuthority ?? leg.resolverTrust?.authority ?? null;
-              const trustBadge = formatResolverTrustBadge({
-                trust: leg.resolverTrust,
-                reputation: auth ? resolversByAuthority.get(auth) ?? null : null,
-                authority: auth,
-              });
-              return (
-                <div
-                  key={`detail-${leg.marketPda}-${leg.side}`}
-                  className="flex flex-wrap items-center justify-between gap-2 border-t border-[#141414]/15 pt-1.5 font-mono"
-                >
-                  <span>
-                    {formatMarketSourceLabel(leg.sourceType, leg.conditionId)} · Min{' '}
-                    {leg.minSharesOut.toFixed(2)} sh · {trustBadge.label}
-                  </span>
-                  {trustBadge.authority && (
-                    <a
-                      href={solanaExplorerAddressUrl(trustBadge.authority)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-0.5 underline"
-                    >
-                      {truncateAddress(trustBadge.authority, 4, 4)}
-                      <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-                    </a>
-                  )}
-                </div>
-              );
-            })}
+      <div className="mt-4 space-y-2.5">
+        <div className="nb-terminal p-3.5">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--term-border)] pb-2 font-mono text-[11px] font-bold">
+            <span className="text-[var(--term-ink-muted)]">
+              pm-AMM bundle · {prepared.quoteSummary.length}{' '}
+              {prepared.quoteSummary.length === 1 ? 'leg' : 'legs'}
+            </span>
+            <span className="nb-terminal-pill bg-[var(--term-surface)] text-[var(--bloom)]">
+              {prepared.serializedTxs.length > 1
+                ? `${prepared.serializedTxs.length} v0 txs`
+                : '1 v0 tx · Devnet'}
+            </span>
           </div>
-        </details>
+
+          <ul className="space-y-2">
+            {prepared.quoteSummary.map((leg) => (
+              <li
+                key={`${leg.marketPda}-${leg.side}`}
+                className="nb-terminal-row p-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="flex-1 text-xs font-bold leading-snug text-[var(--term-ink)]">
+                    {leg.question}
+                  </p>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-extrabold text-[var(--ink)] ${
+                      leg.side === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
+                    }`}
+                  >
+                    {leg.side}
+                  </span>
+                </div>
+
+                <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                  <span className="font-medium text-[var(--term-ink-muted)]">
+                    {formatUsd(leg.collateralUsdc)} → ~{leg.estimatedShares.toFixed(2)} shares
+                  </span>
+                  <span className="font-extrabold text-[var(--term-ink)]">
+                    {formatCents(leg.entryPrice)}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          <details className="nb-details mt-2.5 border-t border-[var(--term-border)] pt-2.5 text-xs">
+            <summary className="flex cursor-pointer items-center gap-1.5 font-bold text-[var(--term-ink-muted)] transition-colors hover:text-[var(--term-ink)]">
+              <ChevronRight className="nb-details-chevron h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Route &amp; resolver details</span>
+            </summary>
+
+            <div className="mt-2.5 space-y-2 text-[11px] font-medium text-[var(--term-ink-muted)]">
+              {prepared.counterTake && (
+                <p className="rounded-xl border border-[var(--solar)]/35 bg-[var(--term-surface)] px-2.5 py-2 text-[var(--term-ink)]">
+                  <strong className="font-extrabold text-[var(--solar)]">Counter-take: </strong>
+                  {prepared.counterTake}
+                </p>
+              )}
+
+              {prepared.quoteSummary.map((leg) => {
+                const auth = leg.creatorAuthority ?? leg.resolverTrust?.authority ?? null;
+                const trustBadge = formatResolverTrustBadge({
+                  trust: leg.resolverTrust,
+                  reputation: auth ? resolversByAuthority.get(auth) ?? null : null,
+                  authority: auth,
+                });
+                return (
+                  <div
+                    key={`detail-${leg.marketPda}-${leg.side}`}
+                    className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--term-border)] pt-1.5 font-mono"
+                  >
+                    <span>
+                      {formatMarketSourceLabel(leg.sourceType, leg.conditionId)} · Min{' '}
+                      {leg.minSharesOut.toFixed(2)} sh · {trustBadge.label}
+                    </span>
+                    {trustBadge.authority && (
+                      <a
+                        href={solanaExplorerAddressUrl(trustBadge.authority)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-0.5 text-[var(--sky)] underline"
+                      >
+                        {truncateAddress(trustBadge.authority, 4, 4)}
+                        <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </details>
+        </div>
 
         {hasExternalScoredLeg && (
-          <div className="flex items-start gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--sky-soft)] p-3 text-xs font-semibold">
+          <div className="flex items-start gap-2 rounded-2xl border border-[#141414]/25 bg-[var(--sky-soft)] p-3 text-xs font-semibold">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#0369a1]" aria-hidden="true" />
             <span>External market — settled by third-party resolver.</span>
           </div>

@@ -85,22 +85,23 @@ export function RepView() {
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b-2 border-[#141414] bg-[var(--surface-muted)] text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                <tr className="border-b border-[#141414]/20 bg-[var(--surface-muted)]/75 text-xs font-extrabold text-[var(--ink-muted)]">
                   <th className="w-20 px-4 py-3">Rank</th>
                   <th className="px-4 py-3">Resolver</th>
-                  <th className="w-28 px-4 py-3 text-right">Score</th>
+                  <th className="w-44 px-4 py-3 text-right">Reliability</th>
                 </tr>
               </thead>
-              <tbody className="divide-y-[1.5px] divide-[#141414]/15">
+              <tbody className="divide-y divide-[#141414]/12">
                 {eligibleTop.map((r, idx) => {
                   const name = getResolverDisplayName(r);
                   const score = Math.round(Number(r.trust_score));
+                  const clampedScore = Math.max(0, Math.min(100, score));
                   return (
                     <tr
                       key={r.authority_pubkey}
-                      className="transition-colors hover:bg-[var(--peach-soft)]/35"
+                      className="transition-colors hover:bg-[var(--surface-muted)]/45"
                     >
-                      <td className="px-4 py-3 font-mono text-xs font-extrabold tabular-nums">
+                      <td className="px-4 py-3 font-mono text-xs font-extrabold text-[var(--ink-muted)] tabular-nums">
                         #{idx + 1}
                       </td>
                       <td className="px-4 py-3">
@@ -111,7 +112,7 @@ export function RepView() {
                             target="_blank"
                             rel="noreferrer"
                             title={r.authority_pubkey}
-                            className="inline-flex items-center gap-1 font-mono text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] hover:underline"
+                            className="inline-flex items-center gap-1 font-mono text-xs font-bold text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)] hover:underline"
                           >
                             <span className="hidden sm:inline">{r.authority_pubkey}</span>
                             <span className="sm:hidden">
@@ -122,17 +123,34 @@ export function RepView() {
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <span
-                          className={`inline-block rounded-full border border-[#141414] px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums ${
-                            score >= 90
-                              ? 'bg-[var(--bloom)]'
-                              : score >= 75
-                                ? 'bg-[var(--sky-soft)]'
-                                : 'bg-[var(--solar-soft)]'
-                          }`}
-                        >
-                          {score}/100
-                        </span>
+                        <div className="inline-flex items-center justify-end gap-2.5">
+                          <div
+                            className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-[#141414]/10 sm:block"
+                            aria-hidden="true"
+                          >
+                            <div
+                              className={`h-full rounded-full ${
+                                score >= 90
+                                  ? 'bg-[#16a34a]'
+                                  : score >= 75
+                                    ? 'bg-[#0284c7]'
+                                    : 'bg-[#ca8a04]'
+                              }`}
+                              style={{ width: `${clampedScore}%` }}
+                            />
+                          </div>
+                          <span
+                            className={`inline-block rounded-full border border-[#141414]/25 px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums ${
+                              score >= 90
+                                ? 'bg-[var(--bloom)]'
+                                : score >= 75
+                                  ? 'bg-[var(--sky-soft)]'
+                                  : 'bg-[var(--solar-soft)]'
+                            }`}
+                          >
+                            {score}/100
+                          </span>
+                        </div>
                       </td>
                     </tr>
                   );

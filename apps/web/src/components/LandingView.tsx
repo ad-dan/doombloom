@@ -166,8 +166,8 @@ export function LandingView() {
             {/* Interactive Thesis Specimen Card */}
             <div className="nb-enter relative lg:col-span-6">
               <DaisyDoodle className="pointer-events-none absolute -top-4 -right-2 z-10 hidden h-9 w-9 rotate-12 sm:block" />
-              <div className="nb-card bg-[var(--surface)] p-5 sm:p-6">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#141414]/12 pb-3.5">
+              <div className="nb-card-hero bg-[var(--surface)] p-5 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#141414]/15 pb-3.5">
                   <div className="flex items-center gap-2">
                     {isApe ? (
                       <DoomMascot variant="badge" className="h-8 w-8 shrink-0" />
@@ -175,7 +175,7 @@ export function LandingView() {
                       <BloomMascot variant="badge" className="h-8 w-8 shrink-0" />
                     )}
                     <div>
-                      <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                      <div className="font-display text-xs font-extrabold text-[var(--ink-muted)]">
                         Example thesis card
                       </div>
                       <div className="text-xs font-bold text-[var(--ink)]">
@@ -198,21 +198,21 @@ export function LandingView() {
                 </blockquote>
 
                 {/* Market Legs */}
-                <ul role="list" className="mt-4 space-y-2">
+                <ul role="list" className="nb-ledger mt-4">
                   {PREVIEW_LEGS.map((leg) => {
                     const side = isApe ? leg.apeSide : leg.fadeSide;
                     const odds = isApe ? leg.apeOdds : leg.fadeOdds;
                     return (
                       <li
                         key={leg.question}
-                        className="flex items-center justify-between gap-3 rounded-2xl border-2 border-[#141414] bg-[var(--bg-canvas)]/70 px-3.5 py-2.5 text-sm"
+                        className="nb-ledger-row flex items-center justify-between gap-3 bg-[var(--surface)]/75 px-3.5 py-2.5 text-sm"
                       >
                         <span className="min-w-0 flex-1 font-bold text-[var(--ink)]">
                           {leg.question}
                         </span>
                         <span className="flex shrink-0 items-center gap-2 font-mono text-xs font-extrabold tabular-nums">
                           <span
-                            className={`rounded-full border-[1.5px] border-[#141414] px-2.5 py-0.5 ${
+                            className={`rounded-full border border-[#141414] px-2.5 py-0.5 ${
                               side === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
                             }`}
                           >
@@ -571,181 +571,200 @@ export function LandingView() {
               </div>
             </div>
 
-            {/* Interactive Flow Tracer */}
-            {isBetTrace ? (
-              <div className="mt-7 grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[1.1fr_auto_1.15fr_auto_0.75fr] lg:gap-3">
-                {/* Step 1: Aggregated Markets */}
-                <div className="nb-card-inset flex flex-col justify-between p-4">
-                  <div>
-                    <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                      1. Your $10 Bet Splits
-                    </div>
-                    <p className="mt-1 text-xs font-semibold text-[var(--ink)]">
-                      Matches live odds across venues, or spawns a new Solana pool for missing
-                      markets.
-                    </p>
-                  </div>
+            {/* Interactive Flow Tracer — Dark Precision Engine Frame */}
+            <div className="nb-terminal mt-7 p-4 sm:p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--term-border)] pb-3 font-mono text-xs font-bold">
+                <span className="text-[var(--term-ink-muted)]">
+                  Solana Devnet · Paradigm pm-AMM engine
+                </span>
+                <span
+                  className={`nb-terminal-pill bg-[var(--term-surface)] ${
+                    isBetTrace ? 'text-[var(--bloom)]' : 'text-[var(--pink)]'
+                  }`}
+                >
+                  {isBetTrace ? '1-click v0 bundle' : 'Auto-rotating topic LP'}
+                </span>
+              </div>
 
-                  <ul role="list" className="mt-4 grid grid-cols-2 gap-2">
-                    {AGGREGATION_SOURCES.map((src) => (
-                      <li
-                        key={src.name}
-                        className={`rounded-xl border-2 border-[#141414] px-3 py-2 ${src.bg}`}
-                      >
-                        <div className="font-display text-xs font-extrabold text-[var(--ink)]">
-                          {src.name}
-                        </div>
-                        <div className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                          {src.tag}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                {/* Arrow */}
-                <div className="flex items-center justify-center" aria-hidden="true">
-                  <ArrowDown className="h-5 w-5 text-[var(--ink)] lg:hidden" />
-                  <ArrowRight className="hidden h-5 w-5 text-[var(--ink)] lg:block" />
-                </div>
-
-                {/* Step 2: Shared Pool Collision */}
-                <div className="flex flex-col justify-between rounded-2xl border-2 border-[#141414] bg-[var(--solar-soft)] p-4 shadow-[3px_3px_0_#141414]">
-                  <div className="flex items-start justify-between gap-2">
+              {isBetTrace ? (
+                <div className="grid grid-cols-1 items-stretch gap-3.5 lg:grid-cols-[1.1fr_auto_1.15fr_auto_0.75fr] lg:gap-3">
+                  {/* Step 1: Aggregated Markets */}
+                  <div className="nb-terminal-row flex flex-col justify-between p-4">
                     <div>
-                      <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                        2. Takes Collide in One Pool
+                      <div className="font-display text-xs font-extrabold text-[var(--sky)]">
+                        1. Your $10 bet splits
                       </div>
-                      <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--ink-muted)]">
-                        Overlapping bets from Thesis, Doom/Bloom, and opposing Fades hit the same
-                        pool.
+                      <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--term-ink-muted)]">
+                        Matches live odds across venues, or spawns a new Solana pool for missing
+                        markets.
                       </p>
                     </div>
-                    <SharedPoolDoodle className="h-12 w-12 shrink-0" />
+
+                    <ul role="list" className="mt-4 grid grid-cols-2 gap-2">
+                      {AGGREGATION_SOURCES.map((src) => (
+                        <li
+                          key={src.name}
+                          className="rounded-xl border border-[var(--term-border)] bg-[var(--term-bg)] px-3 py-2"
+                        >
+                          <div className="font-display text-xs font-extrabold text-[var(--term-ink)]">
+                            {src.name}
+                          </div>
+                          <div className="text-[11px] font-medium text-[var(--term-ink-muted)]">
+                            {src.tag}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
 
-                  <div className="mt-4 space-y-2">
-                    <div className="flex items-center justify-between rounded-xl border-2 border-[#141414] bg-[var(--surface)] px-3 py-2 text-xs font-bold">
-                      <span>$6 → Fed cuts twice</span>
-                      <span className="rounded-full border border-[#141414] bg-[var(--bloom)] px-2 py-0.5 font-mono text-[10px] font-extrabold">
-                        YES · Pool #1
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between rounded-xl border-2 border-[#141414] bg-[var(--surface)] px-3 py-2 text-xs font-bold">
-                      <span>$4 → AI capex cools</span>
-                      <span className="rounded-full border border-[#141414] bg-[var(--doom)] px-2 py-0.5 font-mono text-[10px] font-extrabold">
-                        NO · Pool #2
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Arrow */}
-                <div className="flex items-center justify-center" aria-hidden="true">
-                  <ArrowDown className="h-5 w-5 text-[var(--ink)] lg:hidden" />
-                  <ArrowRight className="hidden h-5 w-5 text-[var(--ink)] lg:block" />
-                </div>
-
-                {/* Step 3: 1-Click Confirmation */}
-                <div className="flex flex-col justify-between rounded-2xl border-2 border-[#141414] bg-[var(--bloom-soft)] p-4 shadow-[3px_3px_0_#141414]">
-                  <div>
-                    <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                      3. One Tap
-                    </div>
-                    <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--ink-muted)]">
-                      All legs pack into one confirmation. 1% goes to Stans.
-                    </p>
+                  {/* Arrow */}
+                  <div className="flex items-center justify-center" aria-hidden="true">
+                    <ArrowDown className="h-5 w-5 text-[var(--term-ink-muted)] lg:hidden" />
+                    <ArrowRight className="hidden h-5 w-5 text-[var(--term-ink-muted)] lg:block" />
                   </div>
 
-                  <div className="mt-4 flex items-center gap-1.5 rounded-xl border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-2">
-                    <TokenIcon symbol="USDC" className="h-4 w-4 shrink-0" />
-                    <span className="font-mono text-[11px] font-extrabold">1 Wallet Tx</span>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-7 grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[0.95fr_auto_1.2fr_auto_0.85fr] lg:gap-3">
-                {/* Step 1: Topic Liquidity */}
-                <div className="nb-card-inset flex flex-col justify-between p-4">
-                  <div>
-                    <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                      1. Back a Topic ($10)
-                    </div>
-                    <p className="mt-1 text-xs font-semibold text-[var(--ink)]">
-                      Pick a subject getting volume—no need to guess Yes or No.
-                    </p>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between rounded-xl border-2 border-[#141414] bg-[var(--pink-soft)] px-3 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <TokenIcon symbol="USDC" className="h-5 w-5 shrink-0" />
-                      <span className="font-display text-xs font-extrabold">AI &amp; Chips</span>
-                    </div>
-                    <span className="font-mono text-xs font-extrabold">$10 USDC</span>
-                  </div>
-                </div>
-
-                {/* Arrow */}
-                <div className="flex items-center justify-center" aria-hidden="true">
-                  <ArrowDown className="h-5 w-5 text-[var(--ink)] lg:hidden" />
-                  <ArrowRight className="hidden h-5 w-5 text-[var(--ink)] lg:block" />
-                </div>
-
-                {/* Step 2: Earns From Every Angle */}
-                <div className="flex flex-col justify-between rounded-2xl border-2 border-[#141414] bg-[var(--pink-soft)] p-4 shadow-[3px_3px_0_#141414]">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                        2. Catch 1% on Every Swap
+                  {/* Step 2: Shared Pool Collision */}
+                  <div className="nb-terminal-row flex flex-col justify-between border-[var(--solar)]/35 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-display text-xs font-extrabold text-[var(--solar)]">
+                          2. Takes collide in one pool
+                        </div>
+                        <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--term-ink-muted)]">
+                          Overlapping bets from Thesis, Doom/Bloom, and opposing Fades hit the same
+                          pool.
+                        </p>
                       </div>
-                      <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--ink-muted)]">
-                        Your USDC spreads across active markets in that topic and earns off every
-                        side.
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] p-1">
+                        <SharedPoolDoodle className="h-10 w-10" />
+                      </span>
+                    </div>
+
+                    <div className="mt-4 space-y-2">
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--term-border)] bg-[var(--term-bg)] px-3 py-2 text-xs font-bold text-[var(--term-ink)]">
+                        <span>$6 → Fed cuts twice</span>
+                        <span className="shrink-0 rounded-full bg-[var(--bloom)] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[var(--ink)]">
+                          YES · Pool #1
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--term-border)] bg-[var(--term-bg)] px-3 py-2 text-xs font-bold text-[var(--term-ink)]">
+                        <span>$4 → AI capex cools</span>
+                        <span className="shrink-0 rounded-full bg-[var(--doom)] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[var(--ink)]">
+                          NO · Pool #2
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Arrow */}
+                  <div className="flex items-center justify-center" aria-hidden="true">
+                    <ArrowDown className="h-5 w-5 text-[var(--term-ink-muted)] lg:hidden" />
+                    <ArrowRight className="hidden h-5 w-5 text-[var(--term-ink-muted)] lg:block" />
+                  </div>
+
+                  {/* Step 3: 1-Click Confirmation */}
+                  <div className="nb-terminal-row flex flex-col justify-between border-[var(--bloom)]/35 p-4">
+                    <div>
+                      <div className="font-display text-xs font-extrabold text-[var(--bloom)]">
+                        3. One tap
+                      </div>
+                      <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--term-ink-muted)]">
+                        All legs pack into one confirmation. 1% goes to Stans.
                       </p>
                     </div>
-                    <TopicSproutDoodle className="h-12 w-12 shrink-0" />
-                  </div>
 
-                  <div className="mt-4 grid grid-cols-2 gap-2">
-                    <div className="rounded-xl border-2 border-[#141414] bg-[var(--surface)] px-3 py-2 text-xs font-bold">
-                      <div className="text-[10px] uppercase text-[var(--ink-muted)]">Thesis flow</div>
-                      <div className="font-mono text-xs font-extrabold">APE + FADE → 1%</div>
-                    </div>
-                    <div className="rounded-xl border-2 border-[#141414] bg-[var(--surface)] px-3 py-2 text-xs font-bold">
-                      <div className="text-[10px] uppercase text-[var(--ink-muted)]">Quick flow</div>
-                      <div className="font-mono text-xs font-extrabold">Doom + Bloom → 1%</div>
+                    <div className="mt-4 flex items-center gap-1.5 rounded-xl border border-[var(--term-border-strong)] bg-[var(--term-bg)] px-2.5 py-2 text-[var(--term-ink)]">
+                      <TokenIcon symbol="USDC" className="h-4 w-4 shrink-0" />
+                      <span className="font-mono text-[11px] font-extrabold">1 Wallet Tx</span>
                     </div>
                   </div>
                 </div>
-
-                {/* Arrow */}
-                <div className="flex items-center justify-center" aria-hidden="true">
-                  <ArrowDown className="h-5 w-5 text-[var(--ink)] lg:hidden" />
-                  <ArrowRight className="hidden h-5 w-5 text-[var(--ink)] lg:block" />
-                </div>
-
-                {/* Step 3: Expiry Protection & Auto-Rotate */}
-                <div className="flex flex-col justify-between rounded-2xl border-2 border-[#141414] bg-[var(--lilac-soft)] p-4 shadow-[3px_3px_0_#141414]">
-                  <div>
-                    <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                      3. Auto-Rotates
+              ) : (
+                <div className="grid grid-cols-1 items-stretch gap-3.5 lg:grid-cols-[0.95fr_auto_1.2fr_auto_0.85fr] lg:gap-3">
+                  {/* Step 1: Topic Liquidity */}
+                  <div className="nb-terminal-row flex flex-col justify-between p-4">
+                    <div>
+                      <div className="font-display text-xs font-extrabold text-[var(--pink)]">
+                        1. Back a topic ($10)
+                      </div>
+                      <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--term-ink-muted)]">
+                        Pick a subject getting volume—no need to guess Yes or No.
+                      </p>
                     </div>
-                    <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--ink-muted)]">
-                      Tightens near expiry and rolls into fresh pools automatically.
-                    </p>
+
+                    <div className="mt-4 flex items-center justify-between rounded-xl border border-[var(--pink)]/35 bg-[var(--term-bg)] px-3 py-2.5 text-[var(--term-ink)]">
+                      <div className="flex items-center gap-2">
+                        <TokenIcon symbol="USDC" className="h-5 w-5 shrink-0" />
+                        <span className="font-display text-xs font-extrabold">AI &amp; Chips</span>
+                      </div>
+                      <span className="font-mono text-xs font-extrabold text-[var(--pink)]">$10 USDC</span>
+                    </div>
                   </div>
 
-                  <div className="mt-4 flex items-center gap-2 rounded-xl border-2 border-[#141414] bg-[var(--surface)] px-3 py-2">
-                    <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span className="font-mono text-[11px] font-extrabold">Next Market</span>
+                  {/* Arrow */}
+                  <div className="flex items-center justify-center" aria-hidden="true">
+                    <ArrowDown className="h-5 w-5 text-[var(--term-ink-muted)] lg:hidden" />
+                    <ArrowRight className="hidden h-5 w-5 text-[var(--term-ink-muted)] lg:block" />
+                  </div>
+
+                  {/* Step 2: Earns From Every Angle */}
+                  <div className="nb-terminal-row flex flex-col justify-between border-[var(--pink)]/35 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-display text-xs font-extrabold text-[var(--pink)]">
+                          2. Catch 1% on every swap
+                        </div>
+                        <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--term-ink-muted)]">
+                          Your USDC spreads across active markets in that topic and earns off every
+                          side.
+                        </p>
+                      </div>
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] p-1">
+                        <TopicSproutDoodle className="h-10 w-10" />
+                      </span>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-2 gap-2">
+                      <div className="rounded-xl border border-[var(--term-border)] bg-[var(--term-bg)] px-3 py-2 text-xs font-bold">
+                        <div className="text-[10px] font-semibold text-[var(--term-ink-muted)]">Thesis flow</div>
+                        <div className="font-mono text-xs font-extrabold text-[var(--bloom)]">APE + FADE → 1%</div>
+                      </div>
+                      <div className="rounded-xl border border-[var(--term-border)] bg-[var(--term-bg)] px-3 py-2 text-xs font-bold">
+                        <div className="text-[10px] font-semibold text-[var(--term-ink-muted)]">Quick flow</div>
+                        <div className="font-mono text-xs font-extrabold text-[var(--solar)]">Doom + Bloom → 1%</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Arrow */}
+                  <div className="flex items-center justify-center" aria-hidden="true">
+                    <ArrowDown className="h-5 w-5 text-[var(--term-ink-muted)] lg:hidden" />
+                    <ArrowRight className="hidden h-5 w-5 text-[var(--term-ink-muted)] lg:block" />
+                  </div>
+
+                  {/* Step 3: Expiry Protection & Auto-Rotate */}
+                  <div className="nb-terminal-row flex flex-col justify-between border-[var(--lilac)]/35 p-4">
+                    <div>
+                      <div className="font-display text-xs font-extrabold text-[var(--lilac)]">
+                        3. Auto-rotates
+                      </div>
+                      <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--term-ink-muted)]">
+                        Tightens near expiry and rolls into fresh pools automatically.
+                      </p>
+                    </div>
+
+                    <div className="mt-4 flex items-center gap-2 rounded-xl border border-[var(--term-border-strong)] bg-[var(--term-bg)] px-3 py-2 text-[var(--term-ink)]">
+                      <RefreshCw className="h-4 w-4 shrink-0 text-[var(--lilac)]" aria-hidden="true" />
+                      <span className="font-mono text-[11px] font-extrabold">Next Market</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             {/* Two Plain-English Takeaways */}
-            <div className="mt-6 grid grid-cols-1 gap-4 border-t-2 border-[#141414]/12 pt-5 md:grid-cols-2">
-              <div className="rounded-2xl border-2 border-[#141414]/20 bg-[var(--bg-canvas)]/60 px-4 py-3.5">
+            <div className="mt-6 grid grid-cols-1 gap-4 border-t border-[#141414]/12 pt-5 md:grid-cols-2">
+              <div className="rounded-2xl border border-[#141414]/15 bg-[var(--bg-canvas)]/60 px-4 py-3.5">
                 <div className="font-display text-sm font-extrabold text-[var(--ink)]">
                   If you trade
                 </div>
@@ -755,7 +774,7 @@ export function LandingView() {
                 </p>
               </div>
 
-              <div className="rounded-2xl border-2 border-[#141414]/20 bg-[var(--bg-canvas)]/60 px-4 py-3.5">
+              <div className="rounded-2xl border border-[#141414]/15 bg-[var(--bg-canvas)]/60 px-4 py-3.5">
                 <div className="font-display text-sm font-extrabold text-[var(--ink)]">
                   If you Stan
                 </div>

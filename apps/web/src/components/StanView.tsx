@@ -577,13 +577,13 @@ export function StanView() {
             )}
 
             {preview && (
-              <div className="space-y-2 rounded-2xl border-2 border-[#141414] bg-[var(--pink-soft)]/50 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
+              <div className="nb-ledger">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#141414]/12 bg-[var(--pink-soft)]/55 px-3 py-2 text-xs font-extrabold">
                   <span>
                     {preview.topic} · {preview.pools.length}{' '}
                     {preview.pools.length === 1 ? 'market' : 'markets'}
                   </span>
-                  <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                  <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
                     ~{preview.avgEstimatedPoolSharePct.toFixed(1)}% share
                     {preview.poolsToCreate > 0 && preview.seedFeeUsdc > 0
                       ? ` · ${formatUsd(preview.seedFeeUsdc)} setup fee`
@@ -591,11 +591,11 @@ export function StanView() {
                   </span>
                 </div>
 
-                <ul className="space-y-1.5">
+                <ul>
                   {preview.pools.map((pool) => (
                     <li
                       key={pool.conditionId}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-[#141414]/60 bg-[var(--surface)] px-3 py-2 text-xs"
+                      className="nb-ledger-row flex items-center justify-between gap-2 bg-[var(--surface)]/75 px-3 py-2 text-xs"
                     >
                       <span className="min-w-0 flex-1 truncate font-bold">{pool.question}</span>
                       <span className="shrink-0 font-mono text-[11px] font-extrabold tabular-nums">
@@ -728,7 +728,7 @@ export function StanView() {
                 return (
                   <li
                     key={group.topic}
-                    className="rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/45 p-4"
+                    className="rounded-2xl border border-[#141414]/22 bg-[var(--surface-muted)]/35 p-4"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -740,7 +740,7 @@ export function StanView() {
                           </span>
                         )}
                         {group.rotationCount > 0 && (
-                          <span className="rounded-full border border-[#141414] bg-[var(--bloom-soft)] px-2 py-0.5 font-mono text-[10px] font-extrabold">
+                          <span className="rounded-full border border-[#141414]/25 bg-[var(--bloom-soft)] px-2 py-0.5 font-mono text-[10px] font-extrabold">
                             ↻ {group.rotationCount}x
                           </span>
                         )}
@@ -756,25 +756,25 @@ export function StanView() {
                       </div>
                     </div>
 
-                    <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-[#141414] bg-[var(--surface)] p-2.5 font-mono text-xs">
-                      <div>
-                        <div className="text-[10px] font-bold uppercase text-[var(--ink-muted)]">
+                    <div className="nb-metric-strip mt-3 grid grid-cols-3 divide-x divide-[#141414]/12 bg-[var(--surface)] p-2.5 font-mono text-xs">
+                      <div className="pe-2">
+                        <div className="text-[10px] font-bold text-[var(--ink-muted)]">
                           Fees
                         </div>
                         <div className="font-extrabold text-[#15803d] tabular-nums">
                           {formatUsd(group.accruedFeeUsdc)}
                         </div>
                       </div>
-                      <div>
-                        <div className="text-[10px] font-bold uppercase text-[var(--ink-muted)]">
+                      <div className="px-2">
+                        <div className="text-[10px] font-bold text-[var(--ink-muted)]">
                           If YES
                         </div>
                         <div className="font-extrabold tabular-nums">
                           {formatUsd(group.ifYesWinsUsdc)}
                         </div>
                       </div>
-                      <div>
-                        <div className="text-[10px] font-bold uppercase text-[var(--ink-muted)]">
+                      <div className="ps-2">
+                        <div className="text-[10px] font-bold text-[var(--ink-muted)]">
                           If NO
                         </div>
                         <div className="font-extrabold tabular-nums">
@@ -945,9 +945,9 @@ export function StanView() {
                 {visibleTopicSummaries.map((ts) => (
                   <div
                     key={ts.topic}
-                    className="rounded-2xl border-2 border-[#141414] bg-[var(--surface-muted)]/35 p-3.5"
+                    className="nb-ledger"
                   >
-                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#141414]/12 bg-[var(--surface-muted)]/60 px-3.5 py-2.5">
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
@@ -955,7 +955,7 @@ export function StanView() {
                             setTopic(ts.topic);
                             void runPreview(ts.topic, parsedAmount);
                           }}
-                          className="cursor-pointer rounded-full border border-[#141414] bg-[var(--pink)] px-2.5 py-0.5 text-xs font-extrabold hover:bg-[var(--solar)]"
+                          className="cursor-pointer rounded-full border border-[#141414] bg-[var(--pink)] px-2.5 py-0.5 text-xs font-extrabold transition-colors hover:bg-[var(--solar)]"
                         >
                           {ts.topic}
                         </button>
@@ -963,32 +963,32 @@ export function StanView() {
                           {ts.stanCount} {ts.stanCount === 1 ? 'backer' : 'backers'}
                         </span>
                       </div>
-                      <div className="font-mono text-xs font-extrabold">
+                      <div className="font-mono text-xs font-extrabold tabular-nums">
                         {formatUsd(ts.totalDepositedUsdc)} ·{' '}
                         <span className="text-[#15803d]">{formatUsd(ts.totalFeesUsdc)} fees</span>
                       </div>
                     </div>
 
-                    <div className="space-y-1.5">
+                    <div>
                       {ts.leaderboard.slice(0, 5).map((entry, idx) => (
                         <div
                           key={`${ts.topic}-${entry.walletAddress}`}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-[#141414]/60 bg-[var(--surface)] px-3 py-2 text-xs"
+                          className="nb-ledger-row flex items-center justify-between gap-2 bg-[var(--surface)]/75 px-3.5 py-2.5 text-xs"
                         >
                           <div className="flex min-w-0 items-center gap-2">
-                            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#141414] bg-[var(--solar-soft)] font-mono text-[10px] font-extrabold">
+                            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#141414]/25 bg-[var(--solar-soft)] font-mono text-[10px] font-extrabold">
                               {idx + 1}
                             </span>
                             <span className="font-mono font-bold">
                               {truncateAddress(entry.walletAddress, 4, 4)}
                             </span>
                             {entry.isSeeder && (
-                              <span className="rounded-full border border-[#141414] bg-[var(--solar)] px-1.5 py-0.5 font-mono text-[9px] font-extrabold">
+                              <span className="rounded-full border border-[#141414]/25 bg-[var(--solar)] px-1.5 py-0.5 font-mono text-[9px] font-extrabold">
                                 Seeder
                               </span>
                             )}
                           </div>
-                          <div className="shrink-0 text-right font-mono">
+                          <div className="shrink-0 text-right font-mono tabular-nums">
                             <span className="font-extrabold">{formatUsd(entry.depositedUsdc)}</span>
                             <span className="ml-2 text-[10px] font-extrabold text-[#15803d]">
                               +{formatUsd(entry.accruedFeeUsdc)}
@@ -1015,22 +1015,22 @@ export function StanView() {
                 No fee payouts yet.
               </p>
             ) : (
-              <ul className="space-y-2">
+              <ul className="nb-ledger">
                 {overview?.recentFeeEvents.slice(0, 10).map((ev) => (
                   <li
                     key={ev.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[#141414]/60 bg-[var(--surface-muted)]/40 px-3 py-2 text-xs"
+                    className="nb-ledger-row flex items-center justify-between gap-2 bg-[var(--surface)]/75 px-3.5 py-2.5 text-xs"
                   >
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <span className="rounded-full border border-[#141414] bg-[var(--solar-soft)] px-1.5 py-0.5 font-mono text-[9px] font-extrabold">
+                      <span className="rounded-full border border-[#141414]/25 bg-[var(--solar-soft)] px-1.5 py-0.5 font-mono text-[9px] font-extrabold">
                         {ev.trade_action}
                       </span>
                       {ev.topic && <span className="font-extrabold">{ev.topic}</span>}
-                      <span className="text-[11px] font-semibold text-[var(--ink-muted)]">
+                      <span className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums">
                         {formatUsd(ev.swap_volume_usdc)} vol · {formatTimeAgo(ev.created_at)}
                       </span>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2 font-mono">
+                    <div className="flex shrink-0 items-center gap-2 font-mono tabular-nums">
                       <span className="font-extrabold text-[#15803d]">
                         +{formatUsd(ev.distributed_to_stans_usdc)}
                       </span>
@@ -1040,7 +1040,7 @@ export function StanView() {
                           target="_blank"
                           rel="noreferrer"
                           aria-label="View transaction"
-                          className="inline-flex items-center text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                          className="inline-flex items-center text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
                         >
                           <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                         </a>
@@ -1064,22 +1064,22 @@ export function StanView() {
                 No rotations yet.
               </p>
             ) : (
-              <ul className="space-y-2">
+              <ul className="nb-ledger">
                 {overview?.recentRotations.slice(0, 10).map((rot) => (
                   <li
                     key={rot.id}
-                    className="rounded-xl border border-[#141414]/60 bg-[var(--surface-muted)]/40 px-3 py-2.5 text-xs"
+                    className="nb-ledger-row bg-[var(--surface)]/75 px-3.5 py-2.5 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-full border border-[#141414] bg-[var(--pink-soft)] px-2 py-0.5 text-[10px] font-extrabold">
+                        <span className="rounded-full border border-[#141414]/25 bg-[var(--pink-soft)] px-2 py-0.5 text-[10px] font-extrabold">
                           {rot.topic}
                         </span>
                         <span className="font-mono text-[10px] font-bold text-[var(--ink-muted)]">
                           {truncateAddress(rot.wallet_address, 4, 4)} · {formatTimeAgo(rot.created_at)}
                         </span>
                       </div>
-                      <span className="font-mono font-extrabold text-[#15803d]">
+                      <span className="font-mono font-extrabold text-[#15803d] tabular-nums">
                         {formatUsd(rot.rotated_usdc)}
                       </span>
                     </div>

@@ -320,7 +320,7 @@ export function SocialConvictionFeed({
                 >
                   {/* Subtle Card Header */}
                   <div
-                    className={`flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#141414] px-4 py-2 ${
+                    className={`flex flex-wrap items-center justify-between gap-2 border-b border-[#141414]/15 px-4 py-2 ${
                       isDoom ? 'bg-[var(--doom-soft)]' : 'bg-[var(--bloom-soft)]'
                     }`}
                   >
@@ -400,7 +400,7 @@ export function SocialConvictionFeed({
                       </div>
 
                       {hasActivity && (
-                        <span className="font-mono text-[11px] font-bold text-[var(--ink-muted)] tabular-nums">
+                        <span className="rounded-full border border-[#141414]/15 bg-[var(--surface-muted)]/65 px-2.5 py-1 font-mono text-[11px] font-bold text-[var(--ink-muted)] tabular-nums">
                           {stats.apeCount > 0 ? `APE ${formatUsd(stats.apeUsd)}` : ''}
                           {stats.apeCount > 0 && stats.fadeCount > 0 ? ' · ' : ''}
                           {stats.fadeCount > 0 ? `FADE ${formatUsd(stats.fadeUsd)}` : ''}
