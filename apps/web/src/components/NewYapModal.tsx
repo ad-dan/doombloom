@@ -9,9 +9,10 @@ import {
   type YapDurationPreset,
   type YapWithContext,
 } from '@doomorbloom/shared';
-import { Globe, Loader2, Lock, Plus, Sparkles, X } from 'lucide-react';
+import { Globe, Loader2, Lock, Plus, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useAppState } from '@/components/AppContext';
+import { UsdcAmountInput } from '@/components/UsdcAmountInput';
 import { formatUsd } from '@/lib/format';
 
 interface NewYapModalProps {
@@ -20,15 +21,17 @@ interface NewYapModalProps {
   onCreated: (yap: YapWithContext) => void;
 }
 
-const SEED_PRESETS = [5, 10, 25, 50];
-const DURATION_OPTIONS: Array<{ value: YapDurationPreset; label: string; hint: string }> = [
-  { value: '1d', label: '1 Day', hint: '24h sprint' },
-  { value: '1w', label: '1 Week', hint: '7 days' },
-  { value: '1m', label: '1 Month', hint: '30 days max' },
+const DURATION_OPTIONS: Array<{ value: YapDurationPreset; label: string }> = [
+  { value: '1d', label: '1 Day' },
+  { value: '1w', label: '1 Week' },
+  { value: '1m', label: '1 Month' },
 ];
 
 export function NewYapModal({ open, onClose, onCreated }: NewYapModalProps) {
   const titleId = useId();
+  const questionId = useId();
+  const seedInputId = useId();
+  const whitelistId = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const pressedOutsideRef = useRef(false);
 
@@ -45,7 +48,9 @@ export function NewYapModal({ open, onClose, onCreated }: NewYapModalProps) {
   } = useAppState();
 
   const [question, setQuestion] = useState('');
+  const [questionTouched, setQuestionTouched] = useState(false);
   const [seedInput, setSeedInput] = useState('10');
+  const [seedTouched, setSeedTouched] = useState(false);
   const [durationPreset, setDurationPreset] = useState<YapDurationPreset>('1w');
   const [accessMode, setAccessMode] = useState<YapAccessMode>('open');
   const [whitelistRaw, setWhitelistRaw] = useState('');
@@ -86,15 +91,25 @@ export function NewYapModal({ open, onClose, onCreated }: NewYapModalProps) {
       .filter((s) => s.length >= 32);
   }, [accessMode, whitelistRaw]);
 
+  const questionInvalid = questionTouched && question.trim().length < 5;
+  const seedInvalid =
+    seedTouched && (parsedSeed < YAP_MIN_SEED_USD || parsedSeed > YAP_MAX_SEED_USD);
   const insufficientBalance =
     walletAddress !== null &&
     depositBalance !== null &&
     parsedSeed > 0 &&
     parsedSeed > depositBalance + 1e-6;
 
+  const isOutsideDialog = (e: React.PointerEvent<HTMLDialogElement>, dialog: HTMLDialogElement) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+
   const resetForm = () => {
     setQuestion('');
+    setQuestionTouched(false);
     setSeedInput('10');
+    setSeedTouched(false);
     setDurationPreset('1w');
     setAccessMode('open');
     setWhitelistRaw('');
@@ -109,11 +124,13 @@ export function NewYapModal({ open, onClose, onCreated }: NewYapModalProps) {
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setQuestionTouched(true);
+    setSeedTouched(true);
     setError(null);
 
     const trimmedQ = question.trim();
     if (trimmedQ.length < 5) {
-      setError('Enter a clear YES/NO question (at least 5 characters).');
+      setError('Enter a YES/NO question (at least 5 characters).');
       return;
     }
     if (parsedSeed < YAP_MIN_SEED_USD || parsedSeed > YAP_MAX_SEED_USD) {
@@ -126,7 +143,7 @@ export function NewYapModal({ open, onClose, onCreated }: NewYapModalProps) {
       return;
     }
     if (insufficientBalance) {
-      setError('Insufficient Doblo balance. Top up your balance first.');
+      setError('Top up your Doblo balance first.');
       return;
     }
 
@@ -137,7 +154,7 @@ export function NewYapModal({ open, onClose, onCreated }: NewYapModalProps) {
       badge: 'YAP',
       badgeTone: 'solar',
       title: 'Launching Yap…',
-      description: `Seeding ${formatUsd(parsedSeed)} into pm-AMM pool.`,
+      description: `Seeding ${formatUsd(parsedSeed)} at 50/50 odds.`,
     });
 
     try {
@@ -170,7 +187,7 @@ export function NewYapModal({ open, onClose, onCreated }: NewYapModalProps) {
         title: 'Yap is live',
         description:
           accessMode === 'whitelisted'
-            ? 'Private Yap created. Share your invite link from Hosted.'
+            ? 'Private Yap created. Copy your invite link from Hosted.'
             : `${formatUsd(parsedSeed)} seeded at 50/50 odds.`,
       });
 
@@ -203,124 +220,105 @@ export function NewYapModal({ open, onClose, onCreated }: NewYapModalProps) {
         handleClose();
       }}
       onPointerDown={(e) => {
-        pressedOutsideRef.current = e.target === dialogRef.current;
+        if (dialogRef.current && !submitting) {
+          pressedOutsideRef.current = isOutsideDialog(e, dialogRef.current);
+        }
       }}
-      onClick={(e) => {
-        if (pressedOutsideRef.current && e.target === dialogRef.current) {
+      onPointerUp={(e) => {
+        if (
+          dialogRef.current &&
+          !submitting &&
+          pressedOutsideRef.current &&
+          isOutsideDialog(e, dialogRef.current)
+        ) {
           handleClose();
         }
         pressedOutsideRef.current = false;
       }}
-      className="m-auto w-[min(94vw,540px)] rounded-3xl border-2 border-[#141414] bg-[var(--surface)] p-0 text-[var(--ink)] shadow-[var(--shadow-lg)] backdrop:bg-black/45 backdrop:backdrop-blur-[2px]"
+      className="nb-card m-auto max-h-[88dvh] w-[min(92vw,500px)] overflow-y-auto bg-[var(--surface)] p-5 text-[var(--ink)] sm:p-6"
     >
-      <div className="flex items-center justify-between border-b-2 border-[#141414] bg-[var(--peach)] px-5 py-4">
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-5 w-5" aria-hidden="true" />
-          <h2 id={titleId} className="text-lg font-black tracking-tight">
+      {/* Header — matches WalletModal */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 id={titleId} className="text-xl font-extrabold tracking-tight">
             New Yap
           </h2>
+          <span className="nb-badge bg-[var(--peach)]">pm-AMM</span>
+          <span className="nb-badge bg-[var(--surface-muted)]">Self-resolved</span>
         </div>
         <button
           type="button"
           onClick={handleClose}
           disabled={submitting}
-          aria-label="Close modal"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#141414] bg-[var(--surface)] hover:bg-[var(--solar)] disabled:opacity-50"
+          aria-label="Close new Yap dialog"
+          className="nb-icon-btn bg-[var(--surface-muted)] hover:bg-[var(--doom-soft)] disabled:opacity-50"
         >
-          <X className="h-4 w-4" />
+          <X className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5 p-5">
-        {/* Subject / Question */}
+      <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-4">
+        {/* Question */}
         <div className="space-y-1.5">
-          <label htmlFor="yap-question" className="block text-xs font-black uppercase tracking-wider">
-            Question (Resolves YES / NO)
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor={questionId} className="font-display text-sm font-extrabold tracking-tight">
+              Subject (YES / NO)
+            </label>
+            <span className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums">
+              {question.length}/180
+            </span>
+          </div>
           <textarea
-            id="yap-question"
+            id={questionId}
             rows={2}
             maxLength={180}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder="e.g. Will SOL break $250 before Sunday midnight?"
-            className="w-full resize-none rounded-2xl border-2 border-[#141414] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm font-semibold placeholder:text-[var(--ink-muted)]/70 focus:bg-[var(--surface)]"
+            onBlur={() => setQuestionTouched(true)}
+            placeholder="Will SOL break $250 before Sunday?"
+            className={`nb-input resize-none py-2.5 text-sm ${
+              questionInvalid ? 'user-invalid-fallback' : ''
+            }`}
           />
-          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--ink-muted)]">
-            <span>You resolve this Yap yourself — no oracle.</span>
-            <span className="font-mono tabular-nums">{question.length}/180</span>
-          </div>
         </div>
 
-        {/* Seed Liquidity */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <label htmlFor="yap-seed" className="text-xs font-black uppercase tracking-wider">
-              Seed Liquidity (USDC)
-            </label>
-            <span className="font-mono text-[11px] font-bold text-[var(--ink-muted)] tabular-nums">
-              Balance: {depositBalance !== null ? formatUsd(depositBalance) : '—'}
-            </span>
+        {/* Seed Liquidity — reuses Doblo's UsdcAmountInput */}
+        <UsdcAmountInput
+          id={seedInputId}
+          label="Seed liquidity"
+          value={seedInput}
+          onChange={setSeedInput}
+          onBlur={() => setSeedTouched(true)}
+          minUsd={YAP_MIN_SEED_USD}
+          maxUsd={YAP_MAX_SEED_USD}
+          balance={depositBalance}
+          walletConnected={Boolean(walletAddress)}
+          invalid={seedInvalid}
+          accentColor="var(--peach)"
+          insufficientBalance={insufficientBalance}
+        />
+
+        {walletAddress && insufficientBalance && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--solar-soft)] px-3 py-2 text-xs font-bold">
+            <span>Top up your Doblo balance to seed this Yap.</span>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                setWalletDialogOpen(true);
+              }}
+              className="nb-pill-chip bg-[var(--surface)] px-3 text-[11px] font-extrabold hover:bg-[var(--bloom)]"
+            >
+              Deposit / Top Up
+            </button>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {SEED_PRESETS.map((preset) => {
-              const active = parsedSeed === preset;
-              return (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setSeedInput(String(preset))}
-                  className={`rounded-xl border-2 border-[#141414] px-3 py-1.5 font-mono text-xs font-extrabold transition ${
-                    active
-                      ? 'bg-[var(--solar)] shadow-[var(--shadow-sm)]'
-                      : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
-                  }`}
-                >
-                  ${preset}
-                </button>
-              );
-            })}
-            <div className="relative flex-1 min-w-[110px]">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs font-black text-[var(--ink-muted)]">
-                $
-              </span>
-              <input
-                id="yap-seed"
-                type="number"
-                min={YAP_MIN_SEED_USD}
-                max={YAP_MAX_SEED_USD}
-                step="1"
-                value={seedInput}
-                onChange={(e) => setSeedInput(e.target.value)}
-                className="w-full rounded-xl border-2 border-[#141414] bg-[var(--bg-canvas)] py-1.5 pl-6 pr-3 font-mono text-xs font-extrabold tabular-nums focus:bg-[var(--surface)]"
-              />
-            </div>
-          </div>
-          {impactPreviewPct !== null && (
-            <p className="text-[11px] font-semibold text-[var(--ink-muted)]">
-              Starts at 50/50 · A $1 bet moves odds ~{impactPreviewPct.toFixed(1)}% · You earn 1% fees &amp; reclaim remaining pool on resolve.
-            </p>
-          )}
-          {insufficientBalance && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border-2 border-[#141414] bg-[var(--solar-soft)] px-3 py-2 text-xs font-bold">
-              <span>Not enough Doblo balance.</span>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  setWalletDialogOpen(true);
-                }}
-                className="rounded-full border-2 border-[#141414] bg-[var(--surface)] px-3 py-0.5 text-[11px] font-black hover:bg-[var(--bloom)]"
-              >
-                Top Up
-              </button>
-            </div>
-          )}
-        </div>
+        )}
 
         {/* Duration */}
-        <div className="space-y-1.5">
-          <span className="block text-xs font-black uppercase tracking-wider">Duration</span>
+        <div className="space-y-2">
+          <span className="block font-display text-sm font-extrabold tracking-tight">
+            Duration
+          </span>
           <div className="grid grid-cols-3 gap-2">
             {DURATION_OPTIONS.map((opt) => {
               const active = durationPreset === opt.value;
@@ -328,114 +326,137 @@ export function NewYapModal({ open, onClose, onCreated }: NewYapModalProps) {
                 <button
                   key={opt.value}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setDurationPreset(opt.value)}
-                  className={`rounded-2xl border-2 border-[#141414] px-3 py-2 text-left transition ${
+                  className={`nb-pill-chip w-full ${
                     active
-                      ? 'bg-[var(--bloom)] shadow-[var(--shadow-sm)]'
+                      ? 'bg-[var(--solar)]'
                       : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
                   }`}
                 >
-                  <div className="text-xs font-black">{opt.label}</div>
-                  <div className="text-[10px] font-semibold text-[var(--ink-muted)]">{opt.hint}</div>
+                  {opt.label}
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Access Mode */}
+        {/* Access Mode — uses Doblo's nb-stance-card */}
         <div className="space-y-2">
-          <span className="block text-xs font-black uppercase tracking-wider">Who can trade?</span>
-          <div className="grid grid-cols-2 gap-2">
+          <span className="block font-display text-sm font-extrabold tracking-tight">
+            Trading access
+          </span>
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
+              aria-pressed={accessMode === 'open'}
               onClick={() => setAccessMode('open')}
-              className={`flex items-start gap-2.5 rounded-2xl border-2 border-[#141414] p-3 text-left transition ${
+              className={`nb-stance-card p-3.5 text-left ${
                 accessMode === 'open'
-                  ? 'bg-[var(--sky)] shadow-[var(--shadow-sm)]'
-                  : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
+                  ? 'bg-[var(--sky-soft)] shadow-[var(--shadow-sm)]'
+                  : 'bg-[var(--surface)] opacity-80 hover:opacity-100'
               }`}
             >
-              <Globe className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>
-                <div className="text-xs font-black">Open</div>
-                <div className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                  Listed publicly for anyone
-                </div>
+              <div className="flex items-center gap-2 text-sm font-extrabold">
+                <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Open</span>
               </div>
+              <p className="mt-1 text-xs font-medium text-[var(--ink-muted)]">
+                Anyone on Doblo can trade.
+              </p>
             </button>
+
             <button
               type="button"
+              aria-pressed={accessMode === 'whitelisted'}
               onClick={() => setAccessMode('whitelisted')}
-              className={`flex items-start gap-2.5 rounded-2xl border-2 border-[#141414] p-3 text-left transition ${
+              className={`nb-stance-card p-3.5 text-left ${
                 accessMode === 'whitelisted'
-                  ? 'bg-[var(--lilac)] shadow-[var(--shadow-sm)]'
-                  : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
+                  ? 'bg-[var(--lilac-soft)] shadow-[var(--shadow-sm)]'
+                  : 'bg-[var(--surface)] opacity-80 hover:opacity-100'
               }`}
             >
-              <Lock className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>
-                <div className="text-xs font-black">Whitelisted</div>
-                <div className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                  Invite link or allowlist
-                </div>
+              <div className="flex items-center gap-2 text-sm font-extrabold">
+                <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Whitelisted</span>
               </div>
+              <p className="mt-1 text-xs font-medium text-[var(--ink-muted)]">
+                Invite link or allowlist only.
+              </p>
             </button>
           </div>
 
           {accessMode === 'whitelisted' && (
-            <div className="space-y-1.5 rounded-2xl border-2 border-[#141414] bg-[var(--lilac-soft)] p-3">
-              <label htmlFor="yap-whitelist" className="block text-[11px] font-black uppercase tracking-wider">
-                Optional Wallet Allowlist (one per line or comma-separated)
+            <div className="nb-card-inset space-y-2 p-3.5">
+              <label htmlFor={whitelistId} className="block text-xs font-bold">
+                Pre-approved wallets (optional)
               </label>
               <textarea
-                id="yap-whitelist"
+                id={whitelistId}
                 rows={2}
                 value={whitelistRaw}
                 onChange={(e) => setWhitelistRaw(e.target.value)}
-                placeholder="Paste Solana wallet addresses (optional — you'll also get a shareable invite link)"
-                className="w-full resize-none rounded-xl border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-2 font-mono text-[11px] font-semibold placeholder:font-sans placeholder:text-[var(--ink-muted)]/70"
+                placeholder="Paste Solana addresses separated by commas or new lines"
+                className="nb-input resize-none py-2 font-mono text-xs"
               />
-              <div className="text-[11px] font-semibold text-[var(--ink-muted)]">
+              <p className="text-xs font-medium text-[var(--ink-muted)]">
                 {parsedWhitelist.length > 0
-                  ? `${parsedWhitelist.length} wallet${parsedWhitelist.length === 1 ? '' : 's'} will be pre-approved + invite link generated.`
-                  : 'A private invite link will be generated automatically when you launch.'}
-              </div>
+                  ? `${parsedWhitelist.length} wallet${parsedWhitelist.length === 1 ? '' : 's'} pre-approved, plus a shareable invite link.`
+                  : 'A private invite link is generated automatically when you launch.'}
+              </p>
             </div>
           )}
         </div>
 
+        {/* Live pm-AMM Preview Ledger */}
+        {impactPreviewPct !== null && (
+          <div className="nb-ledger text-xs">
+            <div className="flex items-center justify-between px-3.5 py-2.5">
+              <span className="font-semibold text-[var(--ink-muted)]">Starting odds</span>
+              <span className="font-bold tabular-nums">50¢ YES / 50¢ NO</span>
+            </div>
+            <div className="nb-ledger-row flex items-center justify-between px-3.5 py-2.5">
+              <span className="font-semibold text-[var(--ink-muted)]">$1 bet price impact</span>
+              <span className="font-bold tabular-nums">~{impactPreviewPct.toFixed(1)}%</span>
+            </div>
+            <div className="nb-ledger-row flex items-center justify-between px-3.5 py-2.5">
+              <span className="font-semibold text-[var(--ink-muted)]">Host fee &amp; resolution</span>
+              <span className="font-bold">1% fees · You resolve</span>
+            </div>
+          </div>
+        )}
+
         {error && (
-          <div className="rounded-xl border-2 border-[#141414] bg-[var(--doom-soft)] px-3 py-2 text-xs font-bold text-[#7f1d1d]">
+          <div className="rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] px-3.5 py-2.5 text-xs font-bold text-[#7f1d1d]">
             {error}
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2 pt-1">
+        <div className="flex items-center justify-end gap-2.5 pt-1">
           <button
             type="button"
             onClick={handleClose}
             disabled={submitting}
-            className="rounded-2xl border-2 border-[#141414] bg-[var(--surface)] px-4 py-2.5 text-xs font-black hover:bg-[var(--surface-muted)] disabled:opacity-50"
+            className="nb-btn bg-[var(--surface)] text-sm hover:bg-[var(--surface-muted)]"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={submitting || insufficientBalance}
-            className="inline-flex items-center gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--solar)] px-5 py-2.5 text-xs font-black shadow-[var(--shadow-sm)] transition hover:-translate-y-0.5 hover:bg-[var(--bloom)] disabled:opacity-50"
+            className="nb-btn bg-[var(--peach)] text-sm hover:bg-[var(--bloom)]"
           >
             {submitting ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 Launching…
               </>
             ) : !walletAddress ? (
-              'Connect Wallet to Launch'
+              'Connect Wallet'
             ) : (
               <>
-                <Plus className="h-4 w-4" />
-                Launch Yap ({formatUsd(Math.max(0, parsedSeed))})
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Launch Yap · {formatUsd(Math.max(0, parsedSeed))}
               </>
             )}
           </button>

@@ -17,7 +17,6 @@ import {
   Link2,
   Loader2,
   Lock,
-  Megaphone,
   Plus,
   RefreshCw,
   UserPlus,
@@ -25,6 +24,7 @@ import {
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAppState } from '@/components/AppContext';
+import { DaisyDoodle } from '@/components/Mascots';
 import { NewYapModal } from '@/components/NewYapModal';
 import { formatUsd, truncateAddress } from '@/lib/format';
 
@@ -43,20 +43,12 @@ function formatTimeRemaining(expiresAt: string): { label: string; expired: boole
   return { label: `${Math.max(1, mins)}m left`, expired: false };
 }
 
-function statusPill(yap: YapWithContext, expired: boolean): { text: string; className: string } {
-  if (yap.status === 'RESOLVED_YES') {
-    return { text: 'RESOLVED YES', className: 'bg-[var(--bloom)] text-[#141414]' };
-  }
-  if (yap.status === 'RESOLVED_NO') {
-    return { text: 'RESOLVED NO', className: 'bg-[var(--doom)] text-[#141414]' };
-  }
-  if (yap.status === 'VOID') {
-    return { text: 'VOID · REFUNDED', className: 'bg-[var(--surface-muted)] text-[#141414]' };
-  }
-  if (expired) {
-    return { text: 'AWAITING RESOLVE', className: 'bg-[var(--solar)] text-[#141414]' };
-  }
-  return { text: 'LIVE', className: 'bg-[var(--bloom-soft)] text-[#141414]' };
+function getStatusBadge(yap: YapWithContext, expired: boolean): { text: string; bg: string } {
+  if (yap.status === 'RESOLVED_YES') return { text: 'Resolved YES', bg: 'bg-[var(--bloom)]' };
+  if (yap.status === 'RESOLVED_NO') return { text: 'Resolved NO', bg: 'bg-[var(--doom)]' };
+  if (yap.status === 'VOID') return { text: 'Voided', bg: 'bg-[var(--surface-muted)]' };
+  if (expired) return { text: 'Awaiting resolve', bg: 'bg-[var(--solar)]' };
+  return { text: 'Live', bg: 'bg-[var(--bloom-soft)]' };
 }
 
 interface YapCardProps {
@@ -83,20 +75,18 @@ function YapCard({
   const [selectedSide, setSelectedSide] = useState<'YES' | 'NO'>('YES');
   const [amountInput, setAmountInput] = useState('1');
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [resolveOpen, setResolveOpen] = useState(false);
-  const [whitelistOpen, setWhitelistOpen] = useState(false);
+  const [hostDrawer, setHostDrawer] = useState<'none' | 'resolve' | 'whitelist'>('none');
   const [whitelistInput, setWhitelistInput] = useState('');
   const [copiedInvite, setCopiedInvite] = useState(false);
 
   const isCreator = Boolean(walletAddress && yap.creator_address === walletAddress);
   const { label: timeLabel, expired } = formatTimeRemaining(yap.expires_at);
-  const pill = statusPill(yap, expired);
+  const badge = getStatusBadge(yap, expired);
   const isOpenForTrading = yap.status === 'OPEN' && !expired;
 
   const yesPct = Math.round(yap.yes_price * 100);
   const noPct = 100 - yesPct;
   const parsedAmount = Number(amountInput) || 0;
-
   const buyAction: YapTradeAction = selectedSide === 'YES' ? 'BUY_YES' : 'BUY_NO';
 
   const buyQuote = useMemo(() => {
@@ -115,7 +105,15 @@ function YapCard({
     } catch {
       return null;
     }
-  }, [buyAction, isOpenForTrading, parsedAmount, yap.fee_bps, yap.l_param, yap.reserve_no, yap.reserve_yes]);
+  }, [
+    buyAction,
+    isOpenForTrading,
+    parsedAmount,
+    yap.fee_bps,
+    yap.l_param,
+    yap.reserve_no,
+    yap.reserve_yes,
+  ]);
 
   const pos = yap.user_position;
   const hasYes = (pos?.yes_shares ?? 0) > 0.0001;
@@ -134,6 +132,12 @@ function YapCard({
     !isCreator &&
     !yap.is_whitelisted &&
     Boolean(inviteParam && yap.invite_code === inviteParam);
+
+  const insufficientBalance =
+    walletAddress !== null &&
+    depositBalance !== null &&
+    parsedAmount > 0 &&
+    parsedAmount > depositBalance + 1e-6;
 
   const handleCopyInvite = async () => {
     if (!yap.invite_code || typeof window === 'undefined') return;
@@ -160,7 +164,7 @@ function YapCard({
     setBusyAction(`RESOLVE_${outcome}`);
     try {
       await onResolve(yap, outcome);
-      setResolveOpen(false);
+      setHostDrawer('none');
     } finally {
       setBusyAction(null);
     }
@@ -176,101 +180,98 @@ function YapCard({
     try {
       await onAddWhitelist(yap, wallets);
       setWhitelistInput('');
-      setWhitelistOpen(false);
+      setHostDrawer('none');
     } finally {
       setBusyAction(null);
     }
   };
 
-  const insufficientBalance =
-    walletAddress !== null &&
-    depositBalance !== null &&
-    parsedAmount > 0 &&
-    parsedAmount > depositBalance + 1e-6;
-
   return (
-    <article className="flex flex-col justify-between rounded-3xl border-2 border-[#141414] bg-[var(--surface)] p-4 shadow-[var(--shadow-md)]">
-      <div className="space-y-3">
-        {/* Top Meta Badges */}
+    <article className="nb-card flex flex-col justify-between bg-[var(--surface)] p-5">
+      <div className="space-y-4">
+        {/* Top Row: Status + Access + Countdown */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
+            <span className={`nb-badge ${badge.bg}`}>{badge.text}</span>
             <span
-              className={`inline-flex items-center rounded-full border-2 border-[#141414] px-2.5 py-0.5 text-[10px] font-black tracking-wide ${pill.className}`}
-            >
-              {pill.text}
-            </span>
-            <span
-              className={`inline-flex items-center gap-1 rounded-full border-2 border-[#141414] px-2 py-0.5 text-[10px] font-extrabold ${
+              className={`nb-badge ${
                 yap.access_mode === 'whitelisted' ? 'bg-[var(--lilac-soft)]' : 'bg-[var(--sky-soft)]'
               }`}
             >
               {yap.access_mode === 'whitelisted' ? (
                 <>
-                  <Lock className="h-3 w-3" /> Private
+                  <Lock className="h-3 w-3" aria-hidden="true" /> Private
                 </>
               ) : (
                 <>
-                  <Globe className="h-3 w-3" /> Open
+                  <Globe className="h-3 w-3" aria-hidden="true" /> Open
                 </>
               )}
             </span>
-            {isCreator && (
-              <span className="inline-flex items-center rounded-full border-2 border-[#141414] bg-[var(--peach-soft)] px-2 py-0.5 text-[10px] font-black">
-                Host
-              </span>
-            )}
+            {isCreator && <span className="nb-badge bg-[var(--peach-soft)]">Host</span>}
           </div>
 
-          <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-[var(--ink-muted)] tabular-nums">
-            <Clock className="h-3.5 w-3.5" />
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ink-muted)] tabular-nums">
+            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
             {yap.status === 'OPEN' ? timeLabel : yap.duration_preset}
           </span>
         </div>
 
         {/* Question */}
-        <h3 className="text-base font-black leading-snug tracking-tight">{yap.question}</h3>
+        <h3 className="text-lg font-extrabold leading-snug tracking-tight">{yap.question}</h3>
 
-        {/* Odds Bar */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between font-mono text-xs font-black tabular-nums">
-            <span className="text-[#141414]">YES {yesPct}¢</span>
-            <span className="text-[#141414]">NO {noPct}¢</span>
+        {/* Odds Meter */}
+        <div className="space-y-2">
+          <div className="flex items-baseline justify-between text-sm font-extrabold tabular-nums">
+            <span>YES {yesPct}¢</span>
+            <span>NO {noPct}¢</span>
           </div>
-          <div className="flex h-3.5 overflow-hidden rounded-full border-2 border-[#141414] bg-[var(--doom)]">
+          <div className="flex h-3 overflow-hidden rounded-full border-2 border-[#141414] bg-[var(--doom)]">
             <div
               className="h-full bg-[var(--bloom)] transition-all duration-300"
-              style={{ width: `${Math.max(2, Math.min(98, yesPct))}%` }}
+              style={{ width: `${Math.max(3, Math.min(97, yesPct))}%` }}
             />
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[var(--ink-muted)]">
-            <span className="font-mono tabular-nums">
-              Seed {formatUsd(yap.seed_liquidity_usdc)} · Vol {formatUsd(yap.volume_usdc)} · {yap.trade_count}{' '}
-              {yap.trade_count === 1 ? 'bet' : 'bets'}
-            </span>
-            <span>
-              by {isCreator ? 'You' : truncateAddress(yap.creator_address)}
-            </span>
           </div>
         </div>
 
-        {/* User Position Strip */}
+        {/* Clean Metric Strip */}
+        <div className="nb-metric-strip grid grid-cols-3 divide-x divide-[#141414]/12 px-2 py-2.5 text-center text-xs">
+          <div className="px-2">
+            <div className="text-[11px] font-medium text-[var(--ink-muted)]">Seed</div>
+            <div className="mt-0.5 font-extrabold tabular-nums">
+              {formatUsd(yap.seed_liquidity_usdc)}
+            </div>
+          </div>
+          <div className="px-2">
+            <div className="text-[11px] font-medium text-[var(--ink-muted)]">Volume</div>
+            <div className="mt-0.5 font-extrabold tabular-nums">{formatUsd(yap.volume_usdc)}</div>
+          </div>
+          <div className="px-2">
+            <div className="text-[11px] font-medium text-[var(--ink-muted)]">Host</div>
+            <div className="mt-0.5 truncate font-bold">
+              {isCreator ? 'You' : truncateAddress(yap.creator_address, 4, 4)}
+            </div>
+          </div>
+        </div>
+
+        {/* User Position Ledger */}
         {hasPosition && pos && (
-          <div className="rounded-2xl border-2 border-[#141414] bg-[var(--bg-canvas)] p-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 font-mono font-extrabold tabular-nums">
-                <span className="text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">Your position</span>
+          <div className="nb-ledger">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-[var(--ink-muted)]">Your shares</span>
                 {hasYes && (
-                  <span className="rounded-lg border border-[#141414] bg-[var(--bloom)] px-2 py-0.5 text-[11px]">
+                  <span className="rounded-full border border-[#141414] bg-[var(--bloom)] px-2 py-0.5 font-bold tabular-nums">
                     {pos.yes_shares.toFixed(2)} YES
                   </span>
                 )}
                 {hasNo && (
-                  <span className="rounded-lg border border-[#141414] bg-[var(--doom)] px-2 py-0.5 text-[11px]">
+                  <span className="rounded-full border border-[#141414] bg-[var(--doom)] px-2 py-0.5 font-bold tabular-nums">
                     {pos.no_shares.toFixed(2)} NO
                   </span>
                 )}
               </div>
-              <span className="font-mono text-[11px] font-black tabular-nums">
+              <span className="font-extrabold tabular-nums">
                 {yap.status === 'OPEN'
                   ? `Est. ${formatUsd(estPosValue)}`
                   : `Payout ${formatUsd(pos.payout_usdc)}`}
@@ -278,15 +279,15 @@ function YapCard({
             </div>
 
             {isOpenForTrading && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="nb-ledger-row flex flex-wrap items-center justify-end gap-2 px-3.5 py-2">
                 {hasYes && (
                   <button
                     type="button"
                     disabled={busyAction !== null}
                     onClick={() => void runTrade('SELL_YES', pos.yes_shares)}
-                    className="rounded-lg border border-[#141414] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-black hover:bg-[var(--solar)] disabled:opacity-50"
+                    className="nb-pill-chip min-h-8 bg-[var(--surface)] px-3 py-1 text-xs hover:bg-[var(--solar)] disabled:opacity-50"
                   >
-                    {busyAction === 'SELL_YES' ? 'Selling…' : 'Sell All YES'}
+                    {busyAction === 'SELL_YES' ? 'Selling…' : 'Sell YES'}
                   </button>
                 )}
                 {hasNo && (
@@ -294,9 +295,9 @@ function YapCard({
                     type="button"
                     disabled={busyAction !== null}
                     onClick={() => void runTrade('SELL_NO', pos.no_shares)}
-                    className="rounded-lg border border-[#141414] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-black hover:bg-[var(--solar)] disabled:opacity-50"
+                    className="nb-pill-chip min-h-8 bg-[var(--surface)] px-3 py-1 text-xs hover:bg-[var(--solar)] disabled:opacity-50"
                   >
-                    {busyAction === 'SELL_NO' ? 'Selling…' : 'Sell All NO'}
+                    {busyAction === 'SELL_NO' ? 'Selling…' : 'Sell NO'}
                   </button>
                 )}
               </div>
@@ -304,19 +305,19 @@ function YapCard({
           </div>
         )}
 
-        {/* Resolved Creator Summary */}
+        {/* Resolved Host Return */}
         {yap.status !== 'OPEN' && isCreator && (
-          <div className="flex items-center justify-between rounded-2xl border-2 border-[#141414] bg-[var(--peach-soft)] px-3 py-2 text-xs font-bold">
-            <span>Host LP + Fees Returned</span>
-            <span className="font-mono font-black tabular-nums">
+          <div className="nb-ledger flex items-center justify-between px-3.5 py-2.5 text-xs">
+            <span className="font-semibold text-[var(--ink-muted)]">Host LP + fees returned</span>
+            <span className="font-extrabold tabular-nums">
               {formatUsd(yap.creator_payout_usdc)}
             </span>
           </div>
         )}
       </div>
 
-      {/* Bottom Action Area */}
-      <div className="mt-4 space-y-2.5 border-t-2 border-[#141414]/15 pt-3">
+      {/* Bottom Interactive Area */}
+      <div className="mt-5 space-y-3 border-t border-[#141414]/14 pt-4">
         {needsJoin && inviteParam ? (
           <button
             type="button"
@@ -329,20 +330,26 @@ function YapCard({
                 setBusyAction(null);
               }
             }}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--lilac)] px-4 py-2.5 text-xs font-black shadow-[var(--shadow-sm)] hover:-translate-y-0.5 disabled:opacity-50"
+            className="nb-btn w-full bg-[var(--lilac)] text-sm"
           >
-            {busyAction === 'JOIN' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
-            Accept Invite &amp; Unlock Trading
+            {busyAction === 'JOIN' ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Link2 className="h-4 w-4" aria-hidden="true" />
+            )}
+            Accept Invite &amp; Trade
           </button>
         ) : isOpenForTrading ? (
-          <div className="space-y-2">
-            <div className="grid grid-cols-2 gap-1.5">
+          <div className="space-y-3">
+            {/* Side Picker */}
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
+                aria-pressed={selectedSide === 'YES'}
                 onClick={() => setSelectedSide('YES')}
-                className={`rounded-xl border-2 border-[#141414] py-1.5 text-xs font-black transition ${
+                className={`nb-pill-chip w-full ${
                   selectedSide === 'YES'
-                    ? 'bg-[var(--bloom)] shadow-[var(--shadow-sm)]'
+                    ? 'bg-[var(--bloom)]'
                     : 'bg-[var(--surface)] hover:bg-[var(--bloom-soft)]'
                 }`}
               >
@@ -350,10 +357,11 @@ function YapCard({
               </button>
               <button
                 type="button"
+                aria-pressed={selectedSide === 'NO'}
                 onClick={() => setSelectedSide('NO')}
-                className={`rounded-xl border-2 border-[#141414] py-1.5 text-xs font-black transition ${
+                className={`nb-pill-chip w-full ${
                   selectedSide === 'NO'
-                    ? 'bg-[var(--doom)] shadow-[var(--shadow-sm)]'
+                    ? 'bg-[var(--doom)]'
                     : 'bg-[var(--surface)] hover:bg-[var(--doom-soft)]'
                 }`}
               >
@@ -361,23 +369,28 @@ function YapCard({
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              {QUICK_BET_AMOUNTS.map((amt) => (
-                <button
-                  key={amt}
-                  type="button"
-                  onClick={() => setAmountInput(String(amt))}
-                  className={`rounded-lg border-2 border-[#141414] px-2.5 py-1 font-mono text-[11px] font-extrabold ${
-                    parsedAmount === amt
-                      ? 'bg-[var(--solar)]'
-                      : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
-                  }`}
-                >
-                  ${amt}
-                </button>
-              ))}
-              <div className="relative flex-1">
-                <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono text-[11px] font-black text-[var(--ink-muted)]">
+            {/* Amount Presets + Input + Submit */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                {QUICK_BET_AMOUNTS.map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    aria-pressed={parsedAmount === amt}
+                    onClick={() => setAmountInput(String(amt))}
+                    className={`nb-pill-chip px-2.5 text-xs tabular-nums ${
+                      parsedAmount === amt
+                        ? 'bg-[var(--solar)]'
+                        : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
+                    }`}
+                  >
+                    ${amt}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative min-w-[74px] flex-1">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[var(--ink-muted)]">
                   $
                 </span>
                 <input
@@ -387,54 +400,61 @@ function YapCard({
                   step="0.5"
                   value={amountInput}
                   onChange={(e) => setAmountInput(e.target.value)}
-                  aria-label="Bet amount in USDC"
-                  className="w-full rounded-lg border-2 border-[#141414] bg-[var(--bg-canvas)] py-1 pl-5 pr-2 font-mono text-[11px] font-extrabold tabular-nums focus:bg-[var(--surface)]"
+                  aria-label="Trade amount in USDC"
+                  className="h-9 w-full rounded-full border-2 border-[#141414] bg-[var(--surface)] pl-6 pr-3 text-xs font-bold tabular-nums focus:bg-[var(--surface)]"
                 />
               </div>
+
               <button
                 type="button"
-                disabled={busyAction !== null || parsedAmount < YAP_MIN_TRADE_USD || insufficientBalance}
+                disabled={
+                  busyAction !== null || parsedAmount < YAP_MIN_TRADE_USD || insufficientBalance
+                }
                 onClick={() => void runTrade(buyAction, parsedAmount)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#141414] px-3.5 py-1.5 text-xs font-black shadow-[var(--shadow-sm)] transition hover:-translate-y-0.5 disabled:opacity-50 ${
+                className={`nb-btn min-h-[40px] px-4 py-1.5 text-xs ${
                   selectedSide === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
                 }`}
               >
                 {busyAction === buyAction ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                 ) : (
                   `Buy ${selectedSide}`
                 )}
               </button>
             </div>
 
+            {/* Quote Preview */}
             {buyQuote && (
-              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-semibold text-[var(--ink-muted)] font-mono tabular-nums">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[var(--ink-muted)] tabular-nums">
                 <span>
-                  ~{buyQuote.sharesAmount.toFixed(2)} shares ({(buyQuote.avgPrice * 100).toFixed(1)}¢ avg)
+                  Est. {buyQuote.sharesAmount.toFixed(2)} shares ({(buyQuote.avgPrice * 100).toFixed(1)}¢ avg)
                 </span>
-                <span>
-                  Odds → {Math.round(buyQuote.priceAfter * 100)}¢ YES
-                </span>
+                <span>Odds → {Math.round(buyQuote.priceAfter * 100)}¢ YES</span>
               </div>
             )}
             {insufficientBalance && (
-              <p className="text-[11px] font-bold text-[#991b1b]">
-                Insufficient Doblo balance ({formatUsd(depositBalance ?? 0)} available).
+              <p className="text-xs font-bold text-[#991b1b]">
+                Insufficient Doblo balance ({formatUsd(depositBalance ?? 0)} avail).
               </p>
             )}
           </div>
         ) : null}
 
-        {/* Host Controls (Resolve + Private Invite/Whitelist) */}
+        {/* Host Action Strip */}
         {isCreator && yap.status === 'OPEN' && (
-          <div className="space-y-2 pt-1">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="space-y-2.5 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setResolveOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#141414] bg-[var(--solar)] px-3 py-1.5 text-[11px] font-black hover:bg-[var(--peach)]"
+                aria-pressed={hostDrawer === 'resolve'}
+                onClick={() => setHostDrawer((d) => (d === 'resolve' ? 'none' : 'resolve'))}
+                className={`nb-pill-chip text-xs ${
+                  hostDrawer === 'resolve'
+                    ? 'bg-[var(--solar)]'
+                    : 'bg-[var(--surface)] hover:bg-[var(--solar-soft)]'
+                }`}
               >
-                <Gavel className="h-3.5 w-3.5" />
+                <Gavel className="h-3.5 w-3.5" aria-hidden="true" />
                 Resolve
               </button>
 
@@ -442,36 +462,45 @@ function YapCard({
                 <button
                   type="button"
                   onClick={() => void handleCopyInvite()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#141414] bg-[var(--lilac-soft)] px-3 py-1.5 text-[11px] font-black hover:bg-[var(--lilac)]"
+                  className="nb-pill-chip bg-[var(--lilac-soft)] text-xs hover:bg-[var(--lilac)]"
                 >
-                  {copiedInvite ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copiedInvite ? 'Copied Link' : 'Invite Link'}
+                  {copiedInvite ? (
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {copiedInvite ? 'Copied link' : 'Copy invite'}
                 </button>
               )}
 
               {yap.access_mode === 'whitelisted' && (
                 <button
                   type="button"
-                  onClick={() => setWhitelistOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#141414] bg-[var(--surface)] px-3 py-1.5 text-[11px] font-black hover:bg-[var(--surface-muted)]"
+                  aria-pressed={hostDrawer === 'whitelist'}
+                  onClick={() => setHostDrawer((d) => (d === 'whitelist' ? 'none' : 'whitelist'))}
+                  className={`nb-pill-chip text-xs ${
+                    hostDrawer === 'whitelist'
+                      ? 'bg-[var(--lilac)]'
+                      : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
+                  }`}
                 >
-                  <UserPlus className="h-3.5 w-3.5" />
+                  <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
                   Whitelist ({yap.whitelist_count})
                 </button>
               )}
             </div>
 
-            {resolveOpen && (
-              <div className="rounded-2xl border-2 border-[#141414] bg-[var(--solar-soft)] p-2.5 space-y-2">
-                <div className="text-[11px] font-black">
-                  Settle this Yap? Winners &amp; your remaining pool auto-credit to Doblo Balances.
-                </div>
-                <div className="flex flex-wrap gap-1.5">
+            {hostDrawer === 'resolve' && (
+              <div className="nb-card-inset space-y-2.5 p-3.5">
+                <p className="text-xs font-semibold text-[var(--ink-muted)]">
+                  Settle this Yap? Winners and your remaining pool credit straight to Doblo balances.
+                </p>
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     disabled={busyAction !== null}
                     onClick={() => void runResolve('YES')}
-                    className="rounded-xl border-2 border-[#141414] bg-[var(--bloom)] px-3 py-1 text-[11px] font-black hover:-translate-y-0.5 disabled:opacity-50"
+                    className="nb-pill-chip bg-[var(--bloom)] text-xs"
                   >
                     {busyAction === 'RESOLVE_YES' ? 'Resolving…' : 'Resolve YES'}
                   </button>
@@ -479,7 +508,7 @@ function YapCard({
                     type="button"
                     disabled={busyAction !== null}
                     onClick={() => void runResolve('NO')}
-                    className="rounded-xl border-2 border-[#141414] bg-[var(--doom)] px-3 py-1 text-[11px] font-black hover:-translate-y-0.5 disabled:opacity-50"
+                    className="nb-pill-chip bg-[var(--doom)] text-xs"
                   >
                     {busyAction === 'RESOLVE_NO' ? 'Resolving…' : 'Resolve NO'}
                   </button>
@@ -487,28 +516,28 @@ function YapCard({
                     type="button"
                     disabled={busyAction !== null}
                     onClick={() => void runResolve('VOID')}
-                    className="rounded-xl border-2 border-[#141414] bg-[var(--surface)] px-3 py-1 text-[11px] font-black hover:bg-[var(--surface-muted)] disabled:opacity-50"
+                    className="nb-pill-chip bg-[var(--surface)] text-xs hover:bg-[var(--surface-muted)]"
                   >
-                    {busyAction === 'RESOLVE_VOID' ? 'Refunding…' : 'Void & Refund'}
+                    {busyAction === 'RESOLVE_VOID' ? 'Refunding…' : 'Void & refund'}
                   </button>
                 </div>
               </div>
             )}
 
-            {whitelistOpen && (
-              <div className="rounded-2xl border-2 border-[#141414] bg-[var(--lilac-soft)] p-2.5 space-y-2">
+            {hostDrawer === 'whitelist' && (
+              <div className="nb-card-inset space-y-2.5 p-3.5">
                 <textarea
                   rows={2}
                   value={whitelistInput}
                   onChange={(e) => setWhitelistInput(e.target.value)}
-                  placeholder="Paste Solana wallet addresses (comma or newline separated)"
-                  className="w-full resize-none rounded-xl border-2 border-[#141414] bg-[var(--surface)] px-2.5 py-1.5 font-mono text-[11px] font-semibold"
+                  placeholder="Paste Solana addresses (comma or newline separated)"
+                  className="nb-input resize-none py-2 font-mono text-xs"
                 />
-                <div className="flex justify-end gap-1.5">
+                <div className="flex justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => setWhitelistOpen(false)}
-                    className="rounded-lg border border-[#141414] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-bold"
+                    onClick={() => setHostDrawer('none')}
+                    className="nb-pill-chip bg-[var(--surface)] text-xs"
                   >
                     Close
                   </button>
@@ -516,9 +545,9 @@ function YapCard({
                     type="button"
                     disabled={busyAction !== null || whitelistInput.trim().length < 32}
                     onClick={() => void runAddWhitelist()}
-                    className="rounded-lg border-2 border-[#141414] bg-[var(--lilac)] px-3 py-1 text-[11px] font-black disabled:opacity-50"
+                    className="nb-pill-chip bg-[var(--lilac)] text-xs disabled:opacity-50"
                   >
-                    {busyAction === 'WHITELIST' ? 'Adding…' : 'Add Wallets'}
+                    {busyAction === 'WHITELIST' ? 'Adding…' : 'Add wallets'}
                   </button>
                 </div>
               </div>
@@ -741,7 +770,16 @@ export function YapsView() {
         });
       }
     },
-    [authorizedFetch, ensureSession, fetchYaps, pushToast, refreshBalances, setWalletDialogOpen, updateToast, walletAddress],
+    [
+      authorizedFetch,
+      ensureSession,
+      fetchYaps,
+      pushToast,
+      refreshBalances,
+      setWalletDialogOpen,
+      updateToast,
+      walletAddress,
+    ],
   );
 
   const handleJoin = useCallback(
@@ -825,54 +863,51 @@ export function YapsView() {
   );
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-      {/* Header */}
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#141414] bg-[var(--peach)] px-3 py-0.5 text-[11px] font-black uppercase tracking-wider">
-            <Megaphone className="h-3.5 w-3.5" />
-            Custom pm-AMM · Self-Resolved
-          </div>
-          <h1 className="text-3xl font-black tracking-tight sm:text-4xl">Yaps</h1>
-          <p className="max-w-xl text-sm font-medium text-[var(--ink-muted)]">
-            Spin up a custom YES/NO market in seconds—open to everyone or invite-only for your group.
-            Seed with your Doblo balance, resolve it yourself.
+    <div className="nb-enter space-y-6">
+      {/* Page Header — matches Doblo & Stan pages */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+            <span>Start a </span>
+            <span className="nb-sticker-word mx-0.5 -rotate-1 bg-[var(--peach)] text-[var(--ink)]">
+              Yap
+            </span>
+            <DaisyDoodle className="ms-1.5 inline-block h-6 w-6 align-text-bottom" />
+          </h1>
+          <p className="mt-1.5 text-sm font-medium text-[var(--ink-muted)]">
+            Custom YES/NO pm-AMM markets—open or invite-only, seeded and resolved by you.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => void fetchYaps(true)}
             disabled={refreshing}
             aria-label="Refresh Yaps"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-[#141414] bg-[var(--surface)] shadow-[var(--shadow-sm)] hover:bg-[var(--surface-muted)] disabled:opacity-50"
+            className="nb-icon-btn bg-[var(--surface)] hover:bg-[var(--surface-muted)] disabled:opacity-50"
           >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={() => setModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--solar)] px-5 py-2.5 text-sm font-black shadow-[var(--shadow-md)] transition hover:-translate-y-0.5 hover:bg-[var(--bloom)]"
+            className="nb-btn bg-[var(--peach)] text-sm hover:bg-[var(--bloom)]"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
             New Yap
           </button>
         </div>
-      </header>
+      </div>
 
-      {/* Segmented Section Tabs */}
+      {/* Tab Rail — uses Doblo's nb-tab-rail & nb-tab */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="tablist"
-          aria-label="Yaps sections"
-          className="inline-flex rounded-2xl border-2 border-[#141414] bg-[var(--surface)] p-1 shadow-[var(--shadow-sm)]"
-        >
+        <div role="tablist" aria-label="Yaps sections" className="nb-tab-rail">
           {(
             [
-              { id: 'explore', label: 'Explore', count: exploreYaps.length, bg: 'bg-[var(--sky)]' },
-              { id: 'in_play', label: 'In Play', count: inPlayYaps.length, bg: 'bg-[var(--bloom)]' },
-              { id: 'hosted', label: 'Hosted', count: hostedYaps.length, bg: 'bg-[var(--peach)]' },
+              { id: 'explore', label: 'Explore', count: exploreYaps.length },
+              { id: 'in_play', label: 'In Play', count: inPlayYaps.length },
+              { id: 'hosted', label: 'Hosted', count: hostedYaps.length },
             ] as const
           ).map((tab) => {
             const active = activeTab === tab.id;
@@ -883,14 +918,10 @@ export function YapsView() {
                 type="button"
                 aria-selected={active}
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-black transition ${
-                  active
-                    ? `border-2 border-[#141414] ${tab.bg} shadow-[var(--shadow-sm)]`
-                    : 'border-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`}
+                className="nb-tab inline-flex items-center gap-2"
               >
                 <span>{tab.label}</span>
-                <span className="rounded-full border border-[#141414]/40 bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums">
+                <span className="rounded-full bg-[var(--surface)]/80 px-1.5 py-0.5 text-[11px] font-extrabold tabular-nums">
                   {tab.count}
                 </span>
               </button>
@@ -899,64 +930,63 @@ export function YapsView() {
         </div>
 
         {inviteParam && (
-          <div className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#141414] bg-[var(--lilac-soft)] px-3 py-1 text-xs font-bold">
-            <Lock className="h-3.5 w-3.5" />
+          <span className="nb-badge bg-[var(--lilac-soft)]">
+            <Lock className="h-3 w-3" aria-hidden="true" />
             Invite link active
-          </div>
+          </span>
         )}
       </div>
 
-      {/* Error State */}
+      {/* Error */}
       {error && (
-        <div className="rounded-2xl border-2 border-[#141414] bg-[var(--doom-soft)] p-4 text-sm font-bold text-[#7f1d1d]">
+        <div className="nb-card-sm bg-[var(--doom-soft)] px-4 py-3 text-sm font-bold text-[#7f1d1d]">
           {error}
         </div>
       )}
 
-      {/* Content Grid */}
+      {/* Grid */}
       {loading ? (
-        <div className="grid gap-4 md:grid-cols-2">
-          {[0, 1, 2, 3].map((idx) => (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          {[0, 1].map((idx) => (
             <div
               key={idx}
-              className="h-56 animate-pulse rounded-3xl border-2 border-[#141414]/25 bg-[var(--surface)]"
+              className="nb-card-inset h-64 animate-pulse"
             />
           ))}
         </div>
       ) : displayedYaps.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#141414]/40 bg-[var(--surface)]/70 px-6 py-14 text-center">
-          <Megaphone className="mb-3 h-8 w-8 text-[var(--ink-muted)]" />
-          <h2 className="text-lg font-black">
+        <div className="nb-card flex flex-col items-center justify-center bg-[var(--surface)] px-6 py-12 text-center">
+          <h2 className="text-lg font-extrabold tracking-tight">
             {activeTab === 'hosted'
-              ? 'You haven’t hosted a Yap yet'
+              ? 'No hosted Yaps yet'
               : activeTab === 'in_play'
                 ? 'No Yaps in play yet'
                 : 'No open Yaps yet'}
           </h2>
-          <p className="mt-1 max-w-sm text-xs font-semibold text-[var(--ink-muted)]">
+          <p className="mt-1.5 max-w-sm text-sm font-medium text-[var(--ink-muted)]">
             {activeTab === 'hosted'
-              ? 'Launch your first custom YES/NO market with as little as $5 from your Doblo balance.'
+              ? 'Launch a custom YES/NO market with as little as $5 from your Doblo balance.'
               : activeTab === 'in_play'
-                ? 'Jump into an open Yap or accept a friend’s private invite link to see your positions here.'
-                : 'Be the first to open a Yap and let people bet YES or NO on your take.'}
+                ? 'Pick a side on an open Yap or open a friend’s invite link to see positions here.'
+                : 'Be the first to open a Yap and let people trade YES or NO on your take.'}
           </p>
           <button
             type="button"
             onClick={() => (activeTab === 'in_play' ? setActiveTab('explore') : setModalOpen(true))}
-            className="mt-4 inline-flex items-center gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--solar)] px-4 py-2 text-xs font-black shadow-[var(--shadow-sm)] hover:bg-[var(--bloom)]"
+            className="nb-btn mt-5 bg-[var(--solar)] text-sm hover:bg-[var(--bloom)]"
           >
             {activeTab === 'in_play' ? (
-              'Browse Open Yaps'
+              'Explore open Yaps'
             ) : (
               <>
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4" aria-hidden="true" />
                 New Yap
               </>
             )}
           </button>
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           {displayedYaps.map((yap) => (
             <YapCard
               key={yap.id}
