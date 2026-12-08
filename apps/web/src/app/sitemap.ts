@@ -48,5 +48,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: 'hourly',
       priority: 0.7,
     },
+    {
+      url: `${siteUrl}/docs`,
+      lastModified,
+      changeFrequency: 'weekly',
+      priority: 0.85,
+    },
   ];
 }

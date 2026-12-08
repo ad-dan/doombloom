@@ -3,6 +3,7 @@
 import {
   AlertTriangle,
   ArrowUpRight,
+  BookOpen,
   Bot,
   Briefcase,
   Flame,
@@ -30,7 +31,7 @@ import { isActiveConvictionLifecycle, summarizeConviction } from '@/lib/position
 import { formatDevnetMismatchMessage } from '@/lib/solana';
 
 interface NavItem {
-  id: 'thesis' | 'doblo' | 'stan' | 'portfolio' | 'agents' | 'rep';
+  id: 'thesis' | 'doblo' | 'stan' | 'portfolio' | 'agents' | 'rep' | 'docs';
   href: string;
   label: string;
   activeBg: string;
@@ -51,6 +52,7 @@ function isNavCurrent(item: NavItem, pathname: string): boolean {
     );
   }
   if (item.id === 'rep') return pathname === '/rep' || pathname.startsWith('/rep/');
+  if (item.id === 'docs') return pathname === '/docs' || pathname.startsWith('/docs/');
   return pathname === '/agents' || pathname.startsWith('/agents/');
 }
 
@@ -143,6 +145,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         activeBg: 'bg-[var(--peach)]',
         secondary: true,
       },
+      {
+        id: 'docs',
+        href: '/docs',
+        label: 'Docs',
+        activeBg: 'bg-[var(--solar)]',
+        secondary: true,
+      },
     ],
     [activeStanTopicsCount, health?.ok, openPositionsCount],
   );
@@ -162,6 +171,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         return <Briefcase className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case 'rep':
         return <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />;
+      case 'docs':
+        return <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case 'agents':
       default:
         return <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />;

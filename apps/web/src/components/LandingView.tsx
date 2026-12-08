@@ -299,6 +299,12 @@ export function LandingView() {
               How it routes
             </a>
             <Link
+              href="/docs"
+              className="hidden text-sm font-bold text-[var(--ink-muted)] no-underline hover:text-[var(--ink)] sm:inline-block"
+            >
+              Docs
+            </Link>
+            <Link
               href="/thesis"
               className="nb-btn bg-[var(--solar)] px-4 py-2 text-sm no-underline hover:bg-[var(--bloom)]"
             >
@@ -1065,6 +1071,9 @@ export function LandingView() {
             </Link>
             <Link href="/positions" className="hover:text-[var(--ink)] hover:underline">
               Portfolio
+            </Link>
+            <Link href="/docs" className="hover:text-[var(--ink)] hover:underline">
+              Docs
             </Link>
           </nav>
         </div>

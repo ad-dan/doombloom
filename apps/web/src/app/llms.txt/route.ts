@@ -26,6 +26,7 @@ Users connect a Solana wallet (Phantom, Solflare, or Instant Demo Wallet), sign 
 - [Portfolio](${siteUrl}/positions): Active and settled positions with early sell and winning claim actions.
 - [Agent Activity](${siteUrl}/agents): Real-time execution stream for Bloomer, Doomer, Zoomer, and Boomer.
 - [Trusted Resolvers](${siteUrl}/rep): Market authority leaderboard ranked by reliability score.
+- [Docs](${siteUrl}/docs): Plain-English and technical overview of Doblo, the three flows, the 4-agent pipeline, and \`pm-AMM\` mechanics.
 
 ## Agents
 
