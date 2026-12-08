@@ -14,7 +14,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LandingRoutingSimulator } from '@/components/LandingRoutingSimulator';
 import { LandingTickerTape } from '@/components/LandingTickerTape';
 import {
@@ -195,7 +195,72 @@ export function LandingView() {
   const [customTake, setCustomTake] = useState('');
   const [previewSide, setPreviewSide] = useState<PreviewSide>('ape');
   const [heroStake, setHeroStake] = useState<(typeof STAKE_PRESETS)[number]>(10);
-  const [cardAnimKey, setCardAnimKey] = useState(0);
+  const [presetPopKey, setPresetPopKey] = useState(0);
+  const [mascotCheerKey, setMascotCheerKey] = useState(0);
+
+  // Refs for compositor-friendly cursor-reactive peeking mascots (no per-pixel React re-renders)
+  const heroCardColumnRef = useRef<HTMLDivElement>(null);
+  const mascotStageRef = useRef<HTMLDivElement>(null);
+  const pointerRafRef = useRef<number | null>(null);
+  const canTrackPointerRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: no-preference)');
+    const pointerQuery = window.matchMedia('(pointer: fine)');
+    const syncCapability = () => {
+      canTrackPointerRef.current = motionQuery.matches && pointerQuery.matches;
+      if (!canTrackPointerRef.current && mascotStageRef.current) {
+        mascotStageRef.current.style.setProperty('--mx', '0');
+        mascotStageRef.current.style.setProperty('--my', '0');
+      }
+    };
+    syncCapability();
+    motionQuery.addEventListener('change', syncCapability);
+    pointerQuery.addEventListener('change', syncCapability);
+    return () => {
+      motionQuery.removeEventListener('change', syncCapability);
+      pointerQuery.removeEventListener('change', syncCapability);
+      if (pointerRafRef.current !== null) {
+        window.cancelAnimationFrame(pointerRafRef.current);
+      }
+    };
+  }, []);
+
+  const handleHeroPointerMove = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    if (!canTrackPointerRef.current || !heroCardColumnRef.current || !mascotStageRef.current) {
+      return;
+    }
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    if (pointerRafRef.current !== null) {
+      window.cancelAnimationFrame(pointerRafRef.current);
+    }
+    pointerRafRef.current = window.requestAnimationFrame(() => {
+      pointerRafRef.current = null;
+      const anchor = heroCardColumnRef.current;
+      const stage = mascotStageRef.current;
+      if (!anchor || !stage) return;
+      const rect = anchor.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height * 0.25;
+      const dx = Math.max(-1, Math.min(1, (clientX - cx) / (rect.width * 0.85)));
+      const dy = Math.max(-1, Math.min(1, (clientY - cy) / (rect.height * 0.85)));
+      stage.style.setProperty('--mx', dx.toFixed(3));
+      stage.style.setProperty('--my', dy.toFixed(3));
+    });
+  }, []);
+
+  const handleHeroPointerLeave = useCallback(() => {
+    if (pointerRafRef.current !== null) {
+      window.cancelAnimationFrame(pointerRafRef.current);
+      pointerRafRef.current = null;
+    }
+    if (mascotStageRef.current) {
+      mascotStageRef.current.style.setProperty('--mx', '0');
+      mascotStageRef.current.style.setProperty('--my', '0');
+    }
+  }, []);
 
   // Enhancement #4: Interactive toys for the 3 Ways to Play
   const [tugApeVotes, setTugApeVotes] = useState(64);
@@ -229,28 +294,31 @@ export function LandingView() {
       ? 'bloom'
       : 'doom';
 
-  // Average leg price in cents for active side -> estimated payout on $heroStake
-  const avgEntryCents = useMemo(() => {
+  // Compute estimated payout for a specific face ('ape' front or 'fade' back)
+  const getFacePayout = (faceSide: PreviewSide) => {
+    const faceIsApe = faceSide === 'ape';
     const sum = activePreset.legs.reduce((acc, leg) => {
-      const price = isApe ? leg.apePrice : 100 - leg.apePrice;
+      const price = faceIsApe ? leg.apePrice : 100 - leg.apePrice;
       return acc + price;
     }, 0);
-    return Math.max(15, Math.min(85, Math.round(sum / activePreset.legs.length)));
-  }, [activePreset, isApe]);
+    const avgCents = Math.max(15, Math.min(85, Math.round(sum / activePreset.legs.length)));
+    return (heroStake / (avgCents / 100)).toFixed(2);
+  };
 
-  const estPayout = (heroStake / (avgEntryCents / 100)).toFixed(2);
   const heroThesisHref = `/thesis?q=${encodeURIComponent(activePreset.quote)}`;
 
   const handleFlipSide = (next: PreviewSide) => {
+    if (next === previewSide) return;
     setPreviewSide(next);
-    setCardAnimKey((k) => k + 1);
+    setMascotCheerKey((k) => k + 1);
   };
 
   const handleSelectPreset = (idx: number) => {
     setCustomTake('');
     setPresetIndex(idx);
     setPreviewSide('ape');
-    setCardAnimKey((k) => k + 1);
+    setPresetPopKey((k) => k + 1);
+    setMascotCheerKey((k) => k + 1);
   };
 
   // Toy 1: Thesis tug-of-war
@@ -271,6 +339,186 @@ export function LandingView() {
   const weeklyFeePool = weeklyVolumeK * 10; // 1% of ($weeklyVolumeK * 1000)
   const estStanWeekly = (weeklyFeePool * 0.01).toFixed(2);
   const sliderProgressPct = `${Math.round(((weeklyVolumeK - 5) / (250 - 5)) * 100)}%`;
+
+  const renderSpecimenFace = (faceSide: PreviewSide) => {
+    const faceIsApe = faceSide === 'ape';
+    const faceConviction: StanceChoice = faceIsApe
+      ? activePreset.baseStance
+      : activePreset.baseStance === 'doom'
+        ? 'bloom'
+        : 'doom';
+    const isHidden = faceIsApe ? !isApe : isApe;
+    const facePayout = getFacePayout(faceSide);
+    const nextFlipSide: PreviewSide = faceIsApe ? 'fade' : 'ape';
+
+    return (
+      <div
+        aria-hidden={isHidden}
+        inert={isHidden}
+        className={`nb-flip-face ${
+          faceIsApe
+            ? 'nb-flip-face-front bg-[var(--surface)]'
+            : 'nb-flip-face-back bg-[var(--surface-muted)]'
+        } nb-card-hero relative flex flex-col justify-between p-5 sm:p-6`}
+      >
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#141414]/15 pb-3.5">
+            <div className="flex items-center gap-2">
+              {faceConviction === 'doom' ? (
+                <DoomMascot variant="badge" className="h-8 w-8 shrink-0" />
+              ) : (
+                <BloomMascot variant="badge" className="h-8 w-8 shrink-0" />
+              )}
+              <div>
+                <div className="font-display text-xs font-extrabold text-[var(--ink-muted)]">
+                  {faceIsApe
+                    ? customTake.trim().length >= 5
+                      ? 'Your take preview'
+                      : 'How a take looks'
+                    : 'Flipped counter-take'}
+                </div>
+                <div className="text-xs font-bold text-[var(--ink)]">
+                  {faceIsApe ? 'Backing this take (APE)' : 'Betting against it (FADE)'}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleFlipSide(nextFlipSide)}
+              title={faceIsApe ? 'Flip card to FADE side' : 'Flip card back to APE side'}
+              className={`nb-badge cursor-pointer uppercase transition-colors ${
+                faceConviction === 'doom'
+                  ? 'bg-[var(--doom)] hover:bg-[var(--doom-soft)]'
+                  : 'bg-[var(--bloom)] hover:bg-[var(--bloom-soft)]'
+              }`}
+            >
+              <span>
+                {faceConviction === 'doom' ? 'Doom' : 'Bloom'}
+                {!faceIsApe ? ' · Flipped' : ''}
+              </span>
+              <RefreshCw className="h-3 w-3 shrink-0" aria-hidden="true" />
+            </button>
+          </div>
+
+          <blockquote className="mt-4 font-display text-lg font-extrabold tracking-tight text-[var(--ink)] sm:text-xl">
+            “{faceIsApe ? activePreset.quote : activePreset.counterTake}”
+          </blockquote>
+
+          {/* Market Legs */}
+          <ul role="list" className="nb-ledger mt-4">
+            {activePreset.legs.map((leg) => {
+              const side = faceIsApe ? leg.apeSide : leg.fadeSide;
+              const price = faceIsApe ? leg.apePrice : 100 - leg.apePrice;
+              return (
+                <li
+                  key={leg.question}
+                  className="nb-ledger-row flex items-center justify-between gap-3 bg-[var(--surface)]/80 px-3.5 py-2.5 text-sm"
+                >
+                  <span className="min-w-0 flex-1 font-bold text-[var(--ink)]">
+                    {leg.question}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2 font-mono text-xs font-extrabold tabular-nums">
+                    <span
+                      className={`rounded-full border border-[#141414] px-2.5 py-0.5 transition-colors ${
+                        side === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
+                      }`}
+                    >
+                      {side}
+                    </span>
+                    <span className="text-[var(--ink-muted)]">{price}¢</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+
+          {/* Counter-Take / Original Take Inset */}
+          <div className="nb-card-inset mt-3.5 px-3.5 py-2.5">
+            <div className="font-display text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+              {faceIsApe ? 'The other side' : 'Original take'}
+            </div>
+            <p className="mt-1 text-xs font-semibold leading-relaxed text-[var(--ink)]">
+              {faceIsApe ? activePreset.counterTake : activePreset.quote}
+            </p>
+          </div>
+        </div>
+
+        <div>
+          {/* Live Stake & Payout Preview */}
+          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--bg-canvas)] px-3.5 py-2.5">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                Stake
+              </span>
+              {STAKE_PRESETS.map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  aria-pressed={heroStake === amt}
+                  onClick={() => setHeroStake(amt)}
+                  className={`rounded-full border border-[#141414] px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums transition-colors ${
+                    heroStake === amt
+                      ? 'bg-[var(--solar)] text-[var(--ink)]'
+                      : 'bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  ${amt}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1.5 font-mono text-xs font-extrabold tabular-nums">
+              <span className="text-[var(--ink-muted)]">Est. win</span>
+              <span className="rounded-full border border-[#141414] bg-[var(--bloom-soft)] px-2.5 py-0.5 text-[var(--ink)]">
+                ~${facePayout}
+              </span>
+            </div>
+          </div>
+
+          {/* Interactive APE / FADE Switch + Direct Trade Link */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-0.5">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={isApe}
+                onClick={() => handleFlipSide('ape')}
+                className={`nb-pill-chip px-3.5 ${
+                  isApe
+                    ? 'bg-[var(--bloom)]'
+                    : 'bg-[var(--surface)] hover:bg-[var(--bloom-soft)]'
+                }`}
+              >
+                <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>APE</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={!isApe}
+                onClick={() => handleFlipSide('fade')}
+                className={`nb-pill-chip px-3.5 ${
+                  !isApe
+                    ? 'bg-[var(--doom)]'
+                    : 'bg-[var(--surface)] hover:bg-[var(--doom-soft)]'
+                }`}
+              >
+                <TrendingDown className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>FADE</span>
+              </button>
+            </div>
+
+            <Link
+              href={heroThesisHref}
+              className="inline-flex items-center gap-1.5 font-display text-xs font-extrabold text-[var(--ink)] underline decoration-2 underline-offset-4 hover:text-[var(--ink-muted)]"
+            >
+              <span>Open in App</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div id="top" data-conviction={effectiveConviction} className="flex min-h-dvh flex-col">
@@ -317,7 +565,11 @@ export function LandingView() {
 
       <main id="main-content" tabIndex={-1} className="flex-1">
         {/* Hero */}
-        <section className="mx-auto max-w-6xl px-4 pb-12 pt-8 sm:px-6 sm:pb-16 sm:pt-12 lg:pt-16">
+        <section
+          onPointerMove={handleHeroPointerMove}
+          onPointerLeave={handleHeroPointerLeave}
+          className="mx-auto max-w-6xl px-4 pb-12 pt-8 sm:px-6 sm:pb-16 sm:pt-12 lg:pt-16"
+        >
           <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-10">
             {/* Hero Pitch */}
             <div className="nb-enter space-y-5 lg:col-span-6">
@@ -429,187 +681,64 @@ export function LandingView() {
               </div>
             </div>
 
-            {/* Interactive Thesis Specimen Card with Peeking Mascots */}
-            <div className="nb-enter relative pt-6 lg:col-span-6 lg:pt-8">
-              {/* Peeking Mascots reacting to active conviction */}
+            {/* Interactive Thesis Specimen Card with Reactive Peeking Mascots & 3D Flip */}
+            <div ref={heroCardColumnRef} className="nb-enter relative pt-6 lg:col-span-6 lg:pt-8">
+              {/* Peeking Mascots reacting to active conviction + cursor position */}
               <div
+                ref={mascotStageRef}
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-2 left-6 right-8 z-0 flex items-end justify-between"
+                className="nb-mascot-stage pointer-events-none absolute -top-2 left-6 right-8 z-0 flex items-end justify-between"
               >
                 <div
-                  className={`transition-transform duration-300 ${
-                    effectiveConviction === 'doom'
-                      ? '-translate-y-2 scale-105'
-                      : 'translate-y-3 opacity-80'
-                  }`}
+                  data-active={effectiveConviction === 'doom'}
+                  style={{ '--tilt-rest': '-6deg' } as CSSProperties}
+                  className="nb-mascot-peek"
                 >
-                  <DoomMascot
-                    variant="card"
-                    mood={effectiveConviction === 'doom' ? 'excited' : 'default'}
-                    className="h-16 w-16 sm:h-20 sm:w-20"
-                  />
+                  <div
+                    key={effectiveConviction === 'doom' ? `doom-${mascotCheerKey}` : 'doom-idle'}
+                    className={
+                      effectiveConviction === 'doom' && mascotCheerKey > 0 ? 'nb-mascot-cheer' : ''
+                    }
+                  >
+                    <DoomMascot
+                      variant="card"
+                      mood={effectiveConviction === 'doom' ? 'excited' : 'default'}
+                      className="h-16 w-16 sm:h-20 sm:w-20"
+                    />
+                  </div>
                 </div>
                 <div
-                  className={`transition-transform duration-300 ${
-                    effectiveConviction === 'bloom'
-                      ? '-translate-y-2 scale-105'
-                      : 'translate-y-3 opacity-80'
-                  }`}
+                  data-active={effectiveConviction === 'bloom'}
+                  style={{ '--tilt-rest': '6deg' } as CSSProperties}
+                  className="nb-mascot-peek"
                 >
-                  <BloomMascot
-                    variant="card"
-                    mood={effectiveConviction === 'bloom' ? 'excited' : 'default'}
-                    className="h-16 w-16 sm:h-20 sm:w-20"
-                  />
+                  <div
+                    key={
+                      effectiveConviction === 'bloom' ? `bloom-${mascotCheerKey}` : 'bloom-idle'
+                    }
+                    className={
+                      effectiveConviction === 'bloom' && mascotCheerKey > 0 ? 'nb-mascot-cheer' : ''
+                    }
+                  >
+                    <BloomMascot
+                      variant="card"
+                      mood={effectiveConviction === 'bloom' ? 'excited' : 'default'}
+                      className="h-16 w-16 sm:h-20 sm:w-20"
+                    />
+                  </div>
                 </div>
               </div>
 
               <DaisyDoodle className="nb-scroll-tilt pointer-events-none absolute top-2 -right-2 z-20 hidden h-9 w-9 rotate-12 sm:block" />
 
+              {/* 3D APE <-> FADE Flip Stage */}
               <div
-                key={cardAnimKey}
-                className="nb-card-hero nb-card-flip-pop relative z-10 bg-[var(--surface)] p-5 sm:p-6"
+                key={presetPopKey}
+                className={`nb-flip-stage relative z-10 ${presetPopKey > 0 ? 'nb-card-flip-pop' : ''}`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#141414]/15 pb-3.5">
-                  <div className="flex items-center gap-2">
-                    {effectiveConviction === 'doom' ? (
-                      <DoomMascot variant="badge" className="h-8 w-8 shrink-0" />
-                    ) : (
-                      <BloomMascot variant="badge" className="h-8 w-8 shrink-0" />
-                    )}
-                    <div>
-                      <div className="font-display text-xs font-extrabold text-[var(--ink-muted)]">
-                        {customTake.trim().length >= 5
-                          ? 'Your take preview'
-                          : 'How a take looks'}
-                      </div>
-                      <div className="text-xs font-bold text-[var(--ink)]">
-                        {isApe ? 'Backing this take (APE)' : 'Betting against it (FADE)'}
-                      </div>
-                    </div>
-                  </div>
-
-                  <span
-                    className={`nb-badge uppercase transition-colors ${
-                      effectiveConviction === 'doom' ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
-                    }`}
-                  >
-                    {effectiveConviction === 'doom' ? 'Doom' : 'Bloom'}
-                    {!isApe ? ' · Flipped' : ''}
-                  </span>
-                </div>
-
-                <blockquote className="mt-4 font-display text-lg font-extrabold tracking-tight text-[var(--ink)] sm:text-xl">
-                  “{activePreset.quote}”
-                </blockquote>
-
-                {/* Market Legs */}
-                <ul role="list" className="nb-ledger mt-4">
-                  {activePreset.legs.map((leg) => {
-                    const side = isApe ? leg.apeSide : leg.fadeSide;
-                    const price = isApe ? leg.apePrice : 100 - leg.apePrice;
-                    return (
-                      <li
-                        key={leg.question}
-                        className="nb-ledger-row flex items-center justify-between gap-3 bg-[var(--surface)]/75 px-3.5 py-2.5 text-sm"
-                      >
-                        <span className="min-w-0 flex-1 font-bold text-[var(--ink)]">
-                          {leg.question}
-                        </span>
-                        <span className="flex shrink-0 items-center gap-2 font-mono text-xs font-extrabold tabular-nums">
-                          <span
-                            className={`rounded-full border border-[#141414] px-2.5 py-0.5 transition-colors ${
-                              side === 'YES' ? 'bg-[var(--bloom)]' : 'bg-[var(--doom)]'
-                            }`}
-                          >
-                            {side}
-                          </span>
-                          <span className="text-[var(--ink-muted)]">{price}¢</span>
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-
-                {/* Counter-Take */}
-                <div className="nb-card-inset mt-3.5 px-3.5 py-2.5">
-                  <div className="font-display text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                    The other side
-                  </div>
-                  <p className="mt-1 text-xs font-semibold leading-relaxed text-[var(--ink)]">
-                    {activePreset.counterTake}
-                  </p>
-                </div>
-
-                {/* Live Stake & Payout Preview */}
-                <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141414] bg-[var(--bg-canvas)] px-3.5 py-2.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                      Stake
-                    </span>
-                    {STAKE_PRESETS.map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        aria-pressed={heroStake === amt}
-                        onClick={() => setHeroStake(amt)}
-                        className={`rounded-full border border-[#141414] px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums transition-colors ${
-                          heroStake === amt
-                            ? 'bg-[var(--solar)] text-[var(--ink)]'
-                            : 'bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                        }`}
-                      >
-                        ${amt}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 font-mono text-xs font-extrabold tabular-nums">
-                    <span className="text-[var(--ink-muted)]">Est. win</span>
-                    <span className="rounded-full border border-[#141414] bg-[var(--bloom-soft)] px-2.5 py-0.5 text-[var(--ink)]">
-                      ~${estPayout}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Interactive APE / FADE Switch + Direct Trade Link */}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-0.5">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      aria-pressed={isApe}
-                      onClick={() => handleFlipSide('ape')}
-                      className={`nb-pill-chip px-3.5 ${
-                        isApe
-                          ? 'bg-[var(--bloom)]'
-                          : 'bg-[var(--surface)] hover:bg-[var(--bloom-soft)]'
-                      }`}
-                    >
-                      <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>APE</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={!isApe}
-                      onClick={() => handleFlipSide('fade')}
-                      className={`nb-pill-chip px-3.5 ${
-                        !isApe
-                          ? 'bg-[var(--doom)]'
-                          : 'bg-[var(--surface)] hover:bg-[var(--doom-soft)]'
-                      }`}
-                    >
-                      <TrendingDown className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>FADE</span>
-                    </button>
-                  </div>
-
-                  <Link
-                    href={heroThesisHref}
-                    className="inline-flex items-center gap-1.5 font-display text-xs font-extrabold text-[var(--ink)] underline decoration-2 underline-offset-4 hover:text-[var(--ink-muted)]"
-                  >
-                    <span>Open in App</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Link>
+                <div className="nb-flip-card" data-flipped={!isApe}>
+                  {renderSpecimenFace('ape')}
+                  {renderSpecimenFace('fade')}
                 </div>
               </div>
             </div>
