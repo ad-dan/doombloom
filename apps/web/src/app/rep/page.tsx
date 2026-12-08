@@ -3,8 +3,8 @@ import { RepView } from '@/components/RepView';
 import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = buildPageMetadata({
-  title: 'Trusted Resolvers',
-  description: 'Market resolvers ranked by reliability score.',
+  title: 'Market Resolvers',
+  description: 'Public sources that settle market outcomes, ranked by track record.',
   path: '/rep',
 });
 

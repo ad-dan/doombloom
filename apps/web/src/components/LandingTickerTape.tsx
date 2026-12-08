@@ -16,20 +16,20 @@ interface TickerItem {
 
 const CURATED_TICKER_ITEMS: TickerItem[] = [
   {
-    id: 'ai-capex',
-    label: 'AI capex cools while Fed cuts twice',
+    id: 'ai-hype',
+    label: 'AI spending slows while the Fed cuts twice',
     stance: 'doom',
     odds: '62% Doom',
-    meta: 'Macro & AI',
-    href: '/thesis?q=AI+capex+cools+off+this+year+while+the+Fed+still+cuts+twice.',
+    meta: 'Tech & Rates',
+    href: '/thesis?q=AI+spending+slows+down+this+year+while+the+Fed+cuts+rates+twice.',
   },
   {
     id: 'btc-ath',
-    label: 'Bitcoin breaks new highs on ETF inflows',
+    label: 'Bitcoin hits a new high as funds keep buying',
     stance: 'bloom',
     odds: '68% Bloom',
     meta: 'Crypto',
-    href: '/thesis?q=Bitcoin+breaks+new+highs+as+ETF+inflows+keep+climbing.',
+    href: '/thesis?q=Bitcoin+hits+a+new+all-time+high+as+big+funds+keep+buying.',
   },
   {
     id: 'energy-ai',
@@ -41,26 +41,26 @@ const CURATED_TICKER_ITEMS: TickerItem[] = [
   },
   {
     id: 'tariffs',
-    label: 'Tariffs keep inflation sticky through Q4',
+    label: 'Tariffs keep prices high into fall',
     stance: 'doom',
     odds: '54% Doom',
-    meta: 'Rates',
-    href: '/thesis?q=Tariffs+keep+inflation+sticky+and+delay+Fed+rate+cuts.',
+    meta: 'Economy',
+    href: '/thesis?q=New+tariffs+keep+prices+high+and+push+rate+cuts+into+next+year.',
   },
   {
-    id: 'solana-defi',
-    label: 'Solana DeFi TVL hits new cycle high',
+    id: 'solana-growth',
+    label: 'Solana trading volume hits a new high',
     stance: 'bloom',
     odds: '71% Bloom',
     meta: 'Solana',
-    href: '/thesis?q=Solana+DeFi+TVL+hits+a+new+cycle+high+this+quarter.',
+    href: '/thesis?q=More+traders+move+to+Solana+as+new+apps+take+off.',
   },
   {
     id: 'oil-spike',
-    label: 'Crude oil spikes above $95',
+    label: 'Oil prices pass $95',
     stance: 'doom',
     odds: '41% Doom',
-    meta: 'Commodities',
+    meta: 'Energy',
     href: '/doblo?topic=Oil+%26+Energy&stance=doom',
   },
 ];
@@ -86,7 +86,7 @@ export function LandingTickerTape() {
             label: t.topic,
             stance: isBloom ? 'bloom' : 'doom',
             odds: `${pct}% ${isBloom ? 'Bloom' : 'Doom'}`,
-            meta: `${t.marketCount} live mkts`,
+            meta: `${t.marketCount} markets`,
             href: `/doblo?topic=${encodeURIComponent(t.topic)}&stance=${isBloom ? 'bloom' : 'doom'}`,
           };
         });
@@ -118,7 +118,7 @@ export function LandingTickerTape() {
             <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[var(--bloom)]" />
           </span>
           <span className="font-mono text-[11px] font-extrabold uppercase tracking-wider text-[var(--term-ink)]">
-            {isLiveFeed ? 'Live Pulse' : 'Trending'}
+            {isLiveFeed ? 'Live now' : 'Trending'}
           </span>
         </div>
 

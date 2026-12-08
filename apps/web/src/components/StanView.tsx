@@ -227,7 +227,7 @@ export function StanView() {
       }
 
       setLastTxSig(json.vaultTxSigs?.[0] ?? null);
-      setActionStatus(`Liquidity added for ${topicTrimmed}.`);
+      setActionStatus(`You’re now backing ${topicTrimmed}.`);
       await Promise.all([
         fetchOverview(),
         refreshSnapshot(),
@@ -272,7 +272,7 @@ export function StanView() {
         return;
       }
 
-      setActionStatus(`Crediting ${formatUsd(prepared.claimableFeeUsdc)}…`);
+      setActionStatus(`Adding ${formatUsd(prepared.claimableFeeUsdc)} to your balance…`);
       const confRes = await authorizedFetch('/api/backend/api/stan/claim/confirm', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -293,7 +293,7 @@ export function StanView() {
 
       setLastTxSig(confirmed.feeTxSig ?? null);
       setActionStatus(
-        `Credited ${formatUsd(confirmed.claimedFeeUsdc ?? 0)} fees to your Doblo balance.`,
+        `Added ${formatUsd(confirmed.claimedFeeUsdc ?? 0)} in fees to your balance.`,
       );
       await Promise.all([fetchOverview(), refreshSnapshot(), refreshBalances()]);
     } catch (err) {
@@ -329,7 +329,7 @@ export function StanView() {
         throw new Error(prepared.error || `Exit prepare failed (${prepRes.status})`);
       }
 
-      setActionStatus(`Exiting ~${formatUsd(prepared.estimatedUsdcOut)}…`);
+      setActionStatus(`Withdrawing ~${formatUsd(prepared.estimatedUsdcOut)}…`);
       const confRes = await authorizedFetch('/api/backend/api/stan/exit/confirm', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -351,11 +351,11 @@ export function StanView() {
 
       setLastTxSig(confirmed.payoutTxSig ?? null);
       setActionStatus(
-        `Exited ${targetTopic} for ${formatUsd(confirmed.exitedUsdc ?? 0)}${
+        `Withdrew ${formatUsd(confirmed.exitedUsdc ?? 0)} from ${targetTopic}${
           (confirmed.paidFeeUsdc ?? 0) > 0
             ? ` + ${formatUsd(confirmed.paidFeeUsdc ?? 0)} fees`
             : ''
-        } · credited to Doblo balance.`,
+        } · added to your balance.`,
       );
       await Promise.all([fetchOverview(), refreshSnapshot(), refreshBalances()]);
     } catch (err) {
@@ -478,7 +478,7 @@ export function StanView() {
           <span>a topic</span>
         </h1>
         <p className="mt-1.5 text-sm font-medium text-[var(--ink-muted)]">
-          Back a topic with liquidity and earn 1% fees on every trade.
+          Back a topic and earn 1% fees on every trade.
         </p>
       </div>
 
@@ -504,7 +504,7 @@ export function StanView() {
               rel="noreferrer"
               className="inline-flex items-center gap-1 rounded-full border border-[#141414] bg-[var(--surface)] px-2.5 py-0.5 font-mono text-[11px] font-extrabold hover:bg-[var(--solar)]"
             >
-              View Tx
+              View receipt
               <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
             </a>
           )}
@@ -616,7 +616,7 @@ export function StanView() {
                 <span>How it works</span>
               </summary>
               <p className="mt-1.5 font-medium text-[var(--ink-muted)]">
-                Your deposit splits across active markets for this topic, collects 1% fees from every trade, and automatically rotates into fresh markets as old ones expire.
+                Your USDC spreads across active markets in this topic, earns 1% on every trade, and moves into new markets automatically when old ones end.
               </p>
             </details>
 
@@ -736,7 +736,7 @@ export function StanView() {
                         {group.isSeeder && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-[#141414] bg-[var(--solar)] px-2 py-0.5 font-mono text-[10px] font-extrabold">
                             <Crown className="h-3 w-3" aria-hidden="true" />
-                            Seeder
+                            First backer
                           </span>
                         )}
                         {group.rotationCount > 0 && (
@@ -881,7 +881,7 @@ export function StanView() {
               [
                 { id: 'leaderboard', label: 'Leaderboard' },
                 { id: 'fees', label: 'Fees' },
-                { id: 'rotations', label: 'Rotations' },
+                { id: 'rotations', label: 'Auto-moves' },
               ] as const
             ).map((tab) => (
               <button
@@ -984,7 +984,7 @@ export function StanView() {
                             </span>
                             {entry.isSeeder && (
                               <span className="rounded-full border border-[#141414]/25 bg-[var(--solar)] px-1.5 py-0.5 font-mono text-[9px] font-extrabold">
-                                Seeder
+                                First backer
                               </span>
                             )}
                           </div>
@@ -1061,7 +1061,7 @@ export function StanView() {
           >
             {(overview?.recentRotations.length ?? 0) === 0 ? (
               <p className="rounded-2xl border-2 border-dashed border-[#141414]/25 bg-[var(--surface-muted)]/35 p-6 text-center text-xs font-bold text-[var(--ink-muted)]">
-                No rotations yet.
+                No automatic moves yet.
               </p>
             ) : (
               <ul className="nb-ledger">

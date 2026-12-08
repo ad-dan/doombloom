@@ -56,9 +56,9 @@ export function RepView() {
     <div className="nb-enter space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Trusted Resolvers</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Market Resolvers</h1>
           <p className="mt-0.5 text-sm font-medium text-[var(--ink-muted)]">
-            Market authorities ranked by reliability.
+            Public sources that settle market outcomes, ranked by track record.
           </p>
         </div>
 
@@ -79,7 +79,7 @@ export function RepView() {
       <div className="nb-card overflow-hidden bg-[var(--surface)]">
         {eligibleTop.length === 0 ? (
           <div className="p-6 text-center text-sm font-semibold text-[var(--ink-muted)]">
-            {isLoadingSnapshot ? 'Loading…' : 'No resolvers indexed yet.'}
+            {isLoadingSnapshot ? 'Loading…' : 'No resolvers listed yet.'}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -88,7 +88,7 @@ export function RepView() {
                 <tr className="border-b border-[#141414]/20 bg-[var(--surface-muted)]/75 text-xs font-extrabold text-[var(--ink-muted)]">
                   <th className="w-20 px-4 py-3">Rank</th>
                   <th className="px-4 py-3">Resolver</th>
-                  <th className="w-44 px-4 py-3 text-right">Reliability</th>
+                  <th className="w-44 px-4 py-3 text-right">Track Record</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#141414]/12">

@@ -3,8 +3,8 @@ import { AgentsView } from '@/components/AgentsView';
 import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = buildPageMetadata({
-  title: 'Agent Activity',
-  description: 'Live agent logs and execution activity on Doblo.',
+  title: 'Live Activity',
+  description: 'Live market matching, bets, and settlement updates on Doblo.',
   path: '/agents',
 });
 

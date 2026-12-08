@@ -5,7 +5,7 @@ import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = buildPageMetadata({
   title: 'Stan',
-  description: 'Back a topic with liquidity and earn 1% fees on every trade.',
+  description: 'Back a topic and earn 1% fees on every trade.',
   path: '/stan',
 });
 

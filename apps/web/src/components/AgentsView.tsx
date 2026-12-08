@@ -16,7 +16,7 @@ export function AgentsView() {
   return (
     <div className="nb-enter space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Agent Activity</h1>
+        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Live Activity</h1>
 
         <div className="flex -space-x-2" aria-hidden="true">
           {(['scout', 'critic', 'trader', 'warden'] as const).map((role) => (
@@ -32,7 +32,7 @@ export function AgentsView() {
       {theses.length > 0 && (
         <div className="nb-card-sm bg-[var(--surface)] p-3">
           <div className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-            Filter by thesis ({theses.length})
+            Filter by take ({theses.length})
           </div>
           <div
             className="flex gap-2 overflow-x-auto pb-1"

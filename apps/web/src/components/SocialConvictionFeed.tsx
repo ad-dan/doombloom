@@ -29,8 +29,8 @@ export function extractThesisDisplay(thesis: ThesisRecord): {
       headline: thesis.topic,
       body:
         thesis.stance === 'doom'
-          ? `Bearish outlook on ${thesis.topic}.`
-          : `Bullish outlook on ${thesis.topic}.`,
+          ? `Expecting a drop in ${thesis.topic}.`
+          : `Expecting a rise in ${thesis.topic}.`,
     };
   }
 
@@ -55,9 +55,9 @@ export function extractThesisDisplay(thesis: ThesisRecord): {
 export function SocialConvictionFeed({
   onPreparedTrade,
   entryModeFilter = 'all',
-  heading = 'Live Theses',
-  subtitle = 'Back a thesis with APE or bet against it with FADE.',
-  emptyPrompt = 'No theses match this filter.',
+  heading = 'Live Takes',
+  subtitle = 'Back a take with APE or bet against it with FADE.',
+  emptyPrompt = 'No takes match this filter.',
 }: SocialConvictionFeedProps) {
   const {
     adminMode,

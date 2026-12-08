@@ -39,9 +39,9 @@ function formatWalletTxLabel(tx: SolWalletTransactionRecord): string {
   if (source === 'trade_entry') return 'Trade';
   if (source === 'trade_sell') return 'Sold Position';
   if (source === 'market_settlement') return 'Winnings';
-  if (source === 'stan_deposit') return 'Stan LP';
-  if (source === 'stan_claim') return 'Stan Fees';
-  if (source === 'stan_exit') return 'Stan Exit';
+  if (source === 'stan_deposit') return 'Backed Topic';
+  if (source === 'stan_claim') return 'Topic Fees';
+  if (source === 'stan_exit') return 'Withdrew Topic';
   if (source === 'trade_partial_refund' || source === 'trade_failed_refund' || source === 'stan_deposit_failed_refund') {
     return 'Refund';
   }
@@ -205,7 +205,7 @@ export function WalletModal() {
         simulationWarning: prepared.simulationWarning,
       });
 
-      setPanelStatus('Crediting Doblo balance…');
+      setPanelStatus('Adding to your Doblo balance…');
       const confRes = await fetch('/api/backend/api/wallet/deposit/confirm', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -246,7 +246,7 @@ export function WalletModal() {
     setIsSubmitting(true);
     setPanelError(null);
     setPanelTxSig(null);
-    setPanelStatus('Signing & sending withdrawal…');
+    setPanelStatus('Sending to your wallet…');
     try {
       const res = await authorizedFetch('/api/backend/api/wallet/withdraw', {
         method: 'POST',
@@ -476,8 +476,8 @@ export function WalletModal() {
               <div className="flex items-center justify-between text-xs font-extrabold">
                 <span>
                   {panel === 'deposit'
-                    ? 'Deposit mUSDC to Doblo Balance'
-                    : 'Withdraw mUSDC to Wallet'}
+                    ? 'Add USDC to Doblo'
+                    : 'Withdraw USDC to your wallet'}
                 </span>
                 <button
                   type="button"
@@ -528,7 +528,7 @@ export function WalletModal() {
 
               {panel === 'deposit' && (onchainUsdcBalance ?? 0) <= 0 && (
                 <p className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                  No on-chain Devnet mUSDC detected. Click <strong>Get $25</strong> above to credit your Doblo balance immediately.
+                  No test USDC in your wallet yet. Click <strong>Get $25</strong> above to add free test funds right away.
                 </p>
               )}
 
@@ -695,7 +695,7 @@ export function WalletModal() {
                         </span>
                         {isDemo && (
                           <span className="text-[11px] font-semibold text-[#14532d]">
-                            No extension · auto-funded with $25 Doblo balance
+                            No wallet app needed · starts with $25 free test funds
                           </span>
                         )}
                       </span>

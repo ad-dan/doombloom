@@ -4,7 +4,7 @@ import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = buildPageMetadata({
   title: 'Thesis',
-  description: 'Post a market thesis, review the counter-take, and APE or FADE the crowd.',
+  description: 'Post a take in plain English, see the other side, and APE or FADE in one click.',
   path: '/thesis',
 });
 

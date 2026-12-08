@@ -36,23 +36,23 @@ const ROLE_STYLES: Record<AgentRole, { bg: string; label: string }> = {
 };
 
 const EVENT_LABELS: Record<AgentEventType, string> = {
-  gamma_scan: 'Market scan',
-  llm_mapping: 'Thesis match',
-  critic_audit: 'Review',
-  pm_amm_seed: 'Pool seeded',
-  pm_amm_swap: 'Trade',
+  gamma_scan: 'Found markets',
+  llm_mapping: 'Matched markets',
+  critic_audit: 'Checked',
+  pm_amm_seed: 'Pool opened',
+  pm_amm_swap: 'Bet placed',
   pm_amm_sell: 'Sold',
   pm_amm_claim: 'Claimed',
-  stan_deposit: 'Liquidity added',
+  stan_deposit: 'Backed topic',
   stan_claim: 'Fees claimed',
-  stan_exit: 'Exited',
+  stan_exit: 'Withdrew',
   stan_fee: 'Fee earned',
-  stan_rotate: 'Rebalanced',
-  faucet_mint: 'Faucet',
+  stan_rotate: 'Moved to new market',
+  faucet_mint: 'Test USDC',
   wallet_deposit: 'Deposit',
   wallet_withdraw: 'Withdraw',
   settlement: 'Settled',
-  thesis_seed: 'Daily thesis',
+  thesis_seed: 'Daily take',
 };
 
 function EventIcon({ type }: { type: AgentEventType }) {
@@ -118,7 +118,7 @@ export function LiveAgentFeed({
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--term-border)] pb-3.5">
         <div className="flex flex-wrap items-center gap-2.5">
           <h2 id="feed-heading" className="text-xl font-extrabold tracking-tight text-[var(--term-ink)]">
-            Execution Log
+            Live Updates
           </h2>
           <span
             className={`nb-terminal-pill ${

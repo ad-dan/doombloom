@@ -14,10 +14,10 @@ const AGGREGATION_SOURCES = [
 ] as const;
 
 const ROTATING_MARKETS = [
-  'AI Capex Q4',
-  'NVDA Margin Beat',
-  'Data Center Power',
-  'TSMC Wafer Supply',
+  'AI Spending Q4',
+  'Fed Rate Cut',
+  'Bitcoin High',
+  'Oil Prices',
 ] as const;
 
 function FlowConnector({
@@ -155,11 +155,10 @@ export function LandingRoutingSimulator() {
               Fifty different takes. One shared pool.
             </h2>
             <p className="mt-2.5 text-sm font-medium leading-relaxed text-[var(--ink-muted)] sm:text-base">
-              Here is why all three belong in the same app. Most takes touch multiple markets—so
-              instead of making you hunt across Polymarket, Kalshi, and Jupiter Predict and sign
-              three times, smart agents match your take, check that your YES/NO sides aren&apos;t
-              flipped, and pack every leg into one click. Every overlapping bet collides in the
-              exact same pool, while Stans supply the depth and earn 1% on the action.
+              One big idea often touches a few markets at once. Instead of hunting across
+              Polymarket, Kalshi, and Jupiter Predict and signing three times, Doblo matches your
+              take, checks the YES/NO sides, and packs it into one click. Matching bets meet in the
+              same pool, and Stans earn 1% on every trade.
             </p>
           </div>
 
@@ -205,14 +204,14 @@ export function LandingRoutingSimulator() {
                   className="h-2 w-2 rounded-full bg-[var(--bloom)]"
                   aria-hidden="true"
                 />
-                Solana Devnet · Paradigm pm-AMM engine
+                How trades route · Solana Devnet
               </span>
               <span
                 className={`nb-terminal-pill bg-[var(--term-surface)] ${
                   isBetTrace ? 'text-[var(--bloom)]' : 'text-[var(--pink)]'
                 }`}
               >
-                {isBetTrace ? '1-click v0 bundle' : 'Auto-rotating topic LP'}
+                {isBetTrace ? '1-click trade' : 'Auto-moving pool'}
               </span>
             </div>
 
@@ -225,12 +224,12 @@ export function LandingRoutingSimulator() {
               {isBoosted ? (
                 <>
                   <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{isBetTrace ? 'Routing $10…' : 'Catching fees…'}</span>
+                  <span>{isBetTrace ? 'Sending $10…' : 'Collecting fees…'}</span>
                 </>
               ) : (
                 <>
                   <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                  <span>{isBetTrace ? 'Simulate a $10 trade' : 'Simulate swap burst'}</span>
+                  <span>{isBetTrace ? 'Watch a $10 trade' : 'Watch fees roll in'}</span>
                 </>
               )}
             </button>
@@ -251,13 +250,12 @@ export function LandingRoutingSimulator() {
                     </span>
                     {simStep === 1 && (
                       <span className="font-mono text-[10px] font-extrabold text-[var(--solar)]">
-                        MATCHING…
+                        Finding markets…
                       </span>
                     )}
                   </div>
                   <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--term-ink-muted)]">
-                    Matches live odds across venues, or spawns a new Solana pool for missing
-                    markets.
+                    Finds live odds across markets, or opens a new pool if one is missing.
                   </p>
                 </div>
 
@@ -295,11 +293,10 @@ export function LandingRoutingSimulator() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="font-display text-xs font-extrabold text-[var(--solar)]">
-                      2. Takes collide in one pool
+                      2. Bets meet in one pool
                     </div>
                     <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--term-ink-muted)]">
-                      Overlapping bets from Thesis, Doom/Bloom, and opposing Fades hit the same
-                      pool.
+                      People who agree and people who bet against you trade in the same pool.
                     </p>
                   </div>
                   <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] p-1">
@@ -327,7 +324,7 @@ export function LandingRoutingSimulator() {
                         : 'border-[var(--term-border)] bg-[var(--term-bg)]'
                     }`}
                   >
-                    <span>$4 → AI capex cools</span>
+                    <span>$4 → AI spending slows</span>
                     <span className="shrink-0 rounded-full bg-[var(--doom)] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[var(--ink)] tabular-nums">
                       NO · ${poolTwoDepth.toLocaleString()}
                     </span>
@@ -356,10 +353,10 @@ export function LandingRoutingSimulator() {
 
                 <div>
                   <div className="font-display text-xs font-extrabold text-[var(--bloom)]">
-                    3. One tap
+                    3. One click
                   </div>
                   <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--term-ink-muted)]">
-                    All legs pack into one confirmation. 1% goes to Stans.
+                    Everything goes through in one wallet click. 1% goes to Stans.
                   </p>
                 </div>
 
@@ -374,7 +371,7 @@ export function LandingRoutingSimulator() {
                     <span className="flex items-center gap-1.5">
                       <TokenIcon symbol="USDC" className="h-4 w-4 shrink-0" />
                       <span className="font-mono text-[11px] font-extrabold">
-                        {simStep === 3 ? 'Confirmed!' : '1 Wallet Tx'}
+                        {simStep === 3 ? 'Confirmed!' : '1 wallet click'}
                       </span>
                     </span>
                     {betCount > 0 && (
@@ -399,7 +396,7 @@ export function LandingRoutingSimulator() {
                     1. Back a topic ($10)
                   </div>
                   <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--term-ink-muted)]">
-                    Pick a subject getting volume—no need to guess Yes or No.
+                    Pick a topic people are trading. No need to guess Yes or No.
                   </p>
                 </div>
 
@@ -436,10 +433,10 @@ export function LandingRoutingSimulator() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="font-display text-xs font-extrabold text-[var(--pink)]">
-                      2. Catch 1% on every swap
+                      2. Earn 1% on every trade
                     </div>
                     <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--term-ink-muted)]">
-                      Your USDC spreads across active markets in that topic and earns off every
+                      Your USDC spreads across active markets in that topic and earns from every
                       side.
                     </p>
                   </div>
@@ -457,7 +454,7 @@ export function LandingRoutingSimulator() {
                     }`}
                   >
                     <div className="text-[10px] font-semibold text-[var(--term-ink-muted)]">
-                      Thesis flow
+                      Takes &amp; Fades
                     </div>
                     <div className="font-mono text-xs font-extrabold text-[var(--bloom)]">
                       APE + FADE → 1%
@@ -471,7 +468,7 @@ export function LandingRoutingSimulator() {
                     }`}
                   >
                     <div className="text-[10px] font-semibold text-[var(--term-ink-muted)]">
-                      Accrued fees
+                      Fees earned
                     </div>
                     <div className="font-mono text-xs font-extrabold text-[var(--solar)] tabular-nums">
                       ${stanFeesEarned.toFixed(2)} USDC
@@ -492,10 +489,10 @@ export function LandingRoutingSimulator() {
               >
                 <div>
                   <div className="font-display text-xs font-extrabold text-[var(--lilac)]">
-                    3. Auto-rotates
+                    3. Moves automatically
                   </div>
                   <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--term-ink-muted)]">
-                    Tightens near expiry and rolls into fresh pools automatically.
+                    Protects your money near the end and moves into fresh markets.
                   </p>
                 </div>
 
@@ -524,34 +521,34 @@ export function LandingRoutingSimulator() {
               {simStep === 0 && (
                 <span>
                   {isBetTrace
-                    ? 'Hit Simulate to watch a $10 multi-leg bet collide in the shared pool.'
-                    : 'Hit Simulate to watch live swaps pay 1% fees and auto-rotate.'}
+                    ? 'Click “Watch a $10 trade” to see how one take splits across markets.'
+                    : 'Click “Watch fees roll in” to see how Stans earn 1% and move to new markets.'}
                 </span>
               )}
               {simStep === 1 && (
                 <span className="text-[var(--term-ink)]">
                   {isBetTrace
-                    ? 'Step 1: Scanning venues & building optimal split ($6 + $4)…'
-                    : 'Step 1: Deploying $10 USDC across active AI & Chips pools…'}
+                    ? 'Step 1: Finding the best odds and splitting $10 ($6 + $4)…'
+                    : 'Step 1: Putting $10 USDC to work across active AI markets…'}
                 </span>
               )}
               {simStep === 2 && (
                 <span className="text-[var(--solar)]">
                   {isBetTrace
-                    ? 'Step 2: Legs colliding into shared pm-AMM pools…'
-                    : 'Step 2: Swaps landing from both sides — +$0.18 credited to Stans.'}
+                    ? 'Step 2: Both sides meet in the same pool for better odds.'
+                    : 'Step 2: Trades hit from both sides. +$0.18 earned in fees.'}
                 </span>
               )}
               {simStep === 3 && (
                 <span className="text-[var(--bloom)]">
                   {isBetTrace
-                    ? 'Step 3: Packed into 1 Solana v0 transaction · $0.10 fee sent to Stans.'
-                    : `Step 3: Expiring market closed — liquidity rotated into ${ROTATING_MARKETS[rotationIdx]}.`}
+                    ? 'Step 3: Done in 1 wallet click. $0.10 fee paid to Stans.'
+                    : `Step 3: Old market ended. Your USDC moved into ${ROTATING_MARKETS[rotationIdx]}.`}
                 </span>
               )}
             </span>
             <span className="tabular-nums">
-              Total Stan fees shown: ${stanFeesEarned.toFixed(2)}
+              Demo fees earned: ${stanFeesEarned.toFixed(2)}
             </span>
           </div>
         </div>
@@ -563,8 +560,8 @@ export function LandingRoutingSimulator() {
               If you trade
             </div>
             <p className="mt-1 text-sm font-medium leading-relaxed text-[var(--ink-muted)]">
-              When someone posts a take and another person Fades it, both bets collide in the same
-              pool. More arguments just mean deeper odds and tighter fills.
+              When someone posts a take and another person bets against it, both sides meet in the
+              same pool. More people arguing means better odds for everyone.
             </p>
           </div>
 
@@ -573,8 +570,8 @@ export function LandingRoutingSimulator() {
               If you Stan
             </div>
             <p className="mt-1 text-sm font-medium leading-relaxed text-[var(--ink-muted)]">
-              Most pools get picked off right before an event ends. Ours tighten up near expiry—and
-              roll your liquidity into new markets as old ones settle.
+              Normal pools lose money right before an event ends. Ours tighten up near the finish
+              line and move your USDC into fresh markets automatically.
             </p>
           </div>
         </div>

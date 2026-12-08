@@ -11,16 +11,16 @@ import { formatUsd } from '@/lib/format';
 
 const SAMPLE_TWEETS: Array<{ label: string; text: string }> = [
   {
-    label: 'AI Capex Slowdown',
-    text: 'AI capex slows in 2026 while Fed cuts rates twice — tech valuations cool off.',
+    label: 'AI Spending Slows',
+    text: 'AI spending slows down this year while the Fed cuts rates twice.',
   },
   {
-    label: 'BTC ETF Inflows',
-    text: 'Bitcoin breaks new highs as ETF inflows accelerate and macro liquidity expands.',
+    label: 'Bitcoin New High',
+    text: 'Bitcoin hits a new all-time high as big funds keep buying.',
   },
   {
-    label: 'Tariff Inflation',
-    text: 'Geopolitical tariff escalation keeps inflation sticky and delays rate cuts.',
+    label: 'Prices Stay High',
+    text: 'New tariffs keep prices high and push Fed rate cuts into next year.',
   },
 ];
 
@@ -187,7 +187,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
               onBlur={() => setTweetTouched(true)}
               aria-invalid={tweetInvalid ? 'true' : 'false'}
               aria-describedby={tweetInvalid ? tweetErrorId : undefined}
-              placeholder="What do you think happens next? e.g. Fed cuts rates twice in 2026..."
+              placeholder="What do you think happens next? e.g. Fed cuts rates twice this year..."
               className={`nb-input min-h-[96px] resize-y py-3 pr-14 text-sm leading-relaxed sm:text-base ${
                 tweetInvalid ? 'user-invalid-fallback' : ''
               }`}
@@ -287,7 +287,7 @@ export function ThesisComposer({ onPreparedTrade }: ThesisComposerProps) {
 
           {latestDraft.counterTake && (
             <details className="nb-details rounded-xl border border-[#141414]/40 bg-[var(--solar-soft)] px-3 py-1.5 text-xs">
-              <summary className="cursor-pointer font-bold">Counter-take</summary>
+              <summary className="cursor-pointer font-bold">The other side</summary>
               <p className="mt-1 font-medium text-[var(--ink-muted)]">
                 {latestDraft.counterTake}
               </p>

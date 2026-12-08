@@ -138,7 +138,7 @@ export function TradeConfirmDialog({
       return;
     }
 
-    setStatusStep('Executing from Doblo balance…');
+    setStatusStep('Placing your bet…');
     const res = await authorizedFetch('/api/backend/api/trades/execute', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -196,7 +196,7 @@ export function TradeConfirmDialog({
     }
 
     setIsSigning(true);
-    setStatusStep('Signing in & executing…');
+    setStatusStep('Placing your bet…');
     try {
       await executeTradeFromDeposit({
         thesisId: pending.thesis.id,
@@ -383,7 +383,7 @@ export function TradeConfirmDialog({
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 rounded-full border-2 border-[#141414] bg-[var(--surface)] px-3 py-1 font-mono text-xs font-bold underline"
               >
-                View Tx
+                View receipt
                 <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
               <button
@@ -519,13 +519,13 @@ export function TradeConfirmDialog({
         <div className="nb-terminal p-3.5">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--term-border)] pb-2 font-mono text-[11px] font-bold">
             <span className="text-[var(--term-ink-muted)]">
-              pm-AMM bundle · {prepared.quoteSummary.length}{' '}
-              {prepared.quoteSummary.length === 1 ? 'leg' : 'legs'}
+              Your bet · {prepared.quoteSummary.length}{' '}
+              {prepared.quoteSummary.length === 1 ? 'market' : 'markets'}
             </span>
             <span className="nb-terminal-pill bg-[var(--term-surface)] text-[var(--bloom)]">
               {prepared.serializedTxs.length > 1
-                ? `${prepared.serializedTxs.length} v0 txs`
-                : '1 v0 tx · Devnet'}
+                ? `${prepared.serializedTxs.length} steps`
+                : '1 click · Devnet'}
             </span>
           </div>
 
@@ -563,13 +563,13 @@ export function TradeConfirmDialog({
           <details className="nb-details mt-2.5 border-t border-[var(--term-border)] pt-2.5 text-xs">
             <summary className="flex cursor-pointer items-center gap-1.5 font-bold text-[var(--term-ink-muted)] transition-colors hover:text-[var(--term-ink)]">
               <ChevronRight className="nb-details-chevron h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Route &amp; resolver details</span>
+              <span>Market &amp; settlement details</span>
             </summary>
 
             <div className="mt-2.5 space-y-2 text-[11px] font-medium text-[var(--term-ink-muted)]">
               {prepared.counterTake && (
                 <p className="rounded-xl border border-[var(--solar)]/35 bg-[var(--term-surface)] px-2.5 py-2 text-[var(--term-ink)]">
-                  <strong className="font-extrabold text-[var(--solar)]">Counter-take: </strong>
+                  <strong className="font-extrabold text-[var(--solar)]">The other side: </strong>
                   {prepared.counterTake}
                 </p>
               )}
@@ -611,7 +611,7 @@ export function TradeConfirmDialog({
         {hasExternalScoredLeg && (
           <div className="flex items-start gap-2 rounded-2xl border border-[#141414]/25 bg-[var(--sky-soft)] p-3 text-xs font-semibold">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#0369a1]" aria-hidden="true" />
-            <span>External market — settled by third-party resolver.</span>
+            <span>Outside market — settled by a public third-party resolver.</span>
           </div>
         )}
       </div>
@@ -660,7 +660,7 @@ export function TradeConfirmDialog({
             </div>
             {partialRefundUsdc > 0 && (
               <p className="text-xs font-bold">
-                Refunded {formatUsd(partialRefundUsdc)} for skipped leg(s).
+                Refunded {formatUsd(partialRefundUsdc)} for markets that couldn&apos;t be filled.
               </p>
             )}
           </div>

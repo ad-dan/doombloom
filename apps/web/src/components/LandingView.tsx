@@ -48,25 +48,25 @@ interface HeroPreset {
   legs: HeroLeg[];
 }
 
-const STICKER_WORDS = ['nouns', 'takes', 'headlines', 'narratives'] as const;
+const STICKER_WORDS = ['nouns', 'takes', 'headlines', 'stories'] as const;
 const STAKE_PRESETS = [5, 10, 25] as const;
 
 const HERO_PRESETS: HeroPreset[] = [
   {
-    id: 'ai-capex',
-    chip: 'AI capex cools',
-    quote: 'AI capex cools off this year while the Fed still cuts twice.',
+    id: 'ai-hype',
+    chip: 'AI hype cools off',
+    quote: 'AI spending slows down this year while the Fed cuts rates twice.',
     baseStance: 'doom',
-    counterTake: 'Sticky inflation keeps rate cuts on hold even if chip spending slows down.',
+    counterTake: 'High prices keep the Fed on hold, even if tech spending slows down.',
     legs: [
       {
-        question: 'Fed cuts rates twice by year-end',
+        question: 'Fed cuts rates twice this year',
         apeSide: 'YES',
         fadeSide: 'NO',
         apePrice: 62,
       },
       {
-        question: 'Big Tech AI capex beats consensus',
+        question: 'Big Tech AI spending beats forecasts',
         apeSide: 'NO',
         fadeSide: 'YES',
         apePrice: 44,
@@ -75,19 +75,19 @@ const HERO_PRESETS: HeroPreset[] = [
   },
   {
     id: 'btc-ath',
-    chip: 'BTC breaks ATH',
-    quote: 'Bitcoin breaks new highs as ETF inflows keep climbing.',
+    chip: 'Bitcoin hits a new high',
+    quote: 'Bitcoin hits a new all-time high as big funds keep buying.',
     baseStance: 'bloom',
-    counterTake: 'Macro liquidity tightens and spot ETF flows stall below resistance.',
+    counterTake: 'Buyers slow down and Bitcoin gets stuck below its old high.',
     legs: [
       {
-        question: 'Bitcoin trades above $120k this year',
+        question: 'Bitcoin passes $120k this year',
         apeSide: 'YES',
         fadeSide: 'NO',
         apePrice: 58,
       },
       {
-        question: 'Spot BTC ETF net inflows top $25B',
+        question: 'Bitcoin fund inflows beat last year',
         apeSide: 'YES',
         fadeSide: 'NO',
         apePrice: 66,
@@ -96,19 +96,19 @@ const HERO_PRESETS: HeroPreset[] = [
   },
   {
     id: 'tariffs',
-    chip: 'Tariffs stay sticky',
-    quote: 'New tariffs keep CPI elevated and push rate cuts into next year.',
+    chip: 'Prices stay high',
+    quote: 'New tariffs keep prices high and push rate cuts into next year.',
     baseStance: 'doom',
-    counterTake: 'Supply chains reroute faster than expected and goods inflation cools anyway.',
+    counterTake: 'Companies adjust fast and prices cool off anyway.',
     legs: [
       {
-        question: 'US Core CPI stays above 2.8% in Q4',
+        question: 'Inflation stays above 2.8% this fall',
         apeSide: 'YES',
         fadeSide: 'NO',
         apePrice: 54,
       },
       {
-        question: 'Fed holds rates steady through Q3',
+        question: 'Fed holds rates steady through summer',
         apeSide: 'YES',
         fadeSide: 'NO',
         apePrice: 49,
@@ -116,20 +116,20 @@ const HERO_PRESETS: HeroPreset[] = [
     ],
   },
   {
-    id: 'solana-defi',
-    chip: 'Solana DeFi surges',
-    quote: 'Solana leads onchain DEX volume as consumer apps break out.',
+    id: 'solana-growth',
+    chip: 'Solana keeps growing',
+    quote: 'More traders move to Solana as new apps take off.',
     baseStance: 'bloom',
-    counterTake: 'L2 fee compression pulls retail volume back to Ethereum rollups.',
+    counterTake: 'Lower fees on Ethereum pull everyday traders back.',
     legs: [
       {
-        question: 'Solana monthly DEX volume beats ETH',
+        question: 'Solana leads crypto trading volume',
         apeSide: 'YES',
         fadeSide: 'NO',
         apePrice: 71,
       },
       {
-        question: 'SOL closes the quarter above $250',
+        question: 'SOL finishes the quarter above $250',
         apeSide: 'YES',
         fadeSide: 'NO',
         apePrice: 46,
@@ -141,15 +141,15 @@ const HERO_PRESETS: HeroPreset[] = [
 const GUARANTEES = [
   {
     title: 'Your wallet, your keys',
-    body: 'Connect Phantom or Solflare. Posting a thesis is free, and funds stay in your wallet until you trade.',
+    body: 'Connect Phantom or Solflare. Posting is free, and your money stays in your wallet until you trade.',
   },
   {
-    title: 'Ranked market resolvers',
-    body: 'Outcomes settle through public, reliability-ranked resolvers you can inspect anytime in the app.',
+    title: 'Fair, public results',
+    body: 'Markets settle through public resolvers ranked by track record. You can check them anytime.',
   },
   {
-    title: 'Try risk-free on Devnet',
-    body: 'Grab free test USDC from the built-in faucet and try every flow before using real funds.',
+    title: 'Try it free first',
+    body: 'Grab free test USDC inside the app and try every feature before using real money.',
   },
 ] as const;
 
@@ -164,19 +164,19 @@ function buildCustomPreview(raw: string): HeroPreset {
 
   return {
     id: 'custom',
-    chip: 'Custom take',
+    chip: 'Your take',
     quote: clean,
     baseStance: isBearish ? 'doom' : 'bloom',
-    counterTake: `Consensus already priced this in—the opposite side of “${shortSubject}” offers better odds.`,
+    counterTake: `The other side thinks “${shortSubject}” won’t happen, and takes the opposite bet.`,
     legs: [
       {
-        question: `Primary market: ${shortSubject}`,
+        question: `Main market: ${shortSubject}`,
         apeSide: 'YES',
         fadeSide: 'NO',
         apePrice: isBearish ? 46 : 56,
       },
       {
-        question: 'Related macro & sentiment index confirms',
+        question: 'Related market in this topic',
         apeSide: isBearish ? 'NO' : 'YES',
         fadeSide: isBearish ? 'YES' : 'NO',
         apePrice: isBearish ? 52 : 61,
@@ -321,7 +321,7 @@ export function LandingView() {
                     className="h-2 w-2 rounded-full border border-[#141414] bg-[#22c55e]"
                     aria-hidden="true"
                   />
-                  Solana Devnet · Non-custodial
+                  Try free on Devnet · Keep your keys
                 </span>
               </div>
 
@@ -340,10 +340,10 @@ export function LandingView() {
               </h1>
 
               <p className="max-w-xl text-base font-medium leading-relaxed text-[var(--ink-muted)] sm:text-lg">
-                Pick a topic or write what you think happens next. Choose{' '}
+                Pick a topic or write what you think happens next. Pick{' '}
                 <strong className="text-[var(--ink)]">Doom</strong> or{' '}
-                <strong className="text-[var(--ink)]">Bloom</strong>, and Doblo matches the
-                markets, writes the counter-take, and settles in one click.
+                <strong className="text-[var(--ink)]">Bloom</strong>, and Doblo finds the right
+                markets, writes the other side, and lets you bet in one click.
               </p>
 
               {/* Preset hot-take chips */}
@@ -390,7 +390,7 @@ export function LandingView() {
                     type="text"
                     value={customTake}
                     onChange={(e) => setCustomTake(e.target.value)}
-                    placeholder="Or type your own take… e.g. NVDA beats earnings"
+                    placeholder="Or type your own take… e.g. Apple stock beats expectations"
                     className="w-full min-w-0 bg-transparent px-1 py-1.5 text-sm font-semibold text-[var(--ink)] placeholder:text-[#7c756c] focus:outline-none"
                   />
                   {customTake.trim().length > 0 && (
@@ -474,11 +474,11 @@ export function LandingView() {
                     <div>
                       <div className="font-display text-xs font-extrabold text-[var(--ink-muted)]">
                         {customTake.trim().length >= 5
-                          ? 'Live preview · Your take'
-                          : 'Interactive thesis card'}
+                          ? 'Your take preview'
+                          : 'How a take looks'}
                       </div>
                       <div className="text-xs font-bold text-[var(--ink)]">
-                        {isApe ? 'Backing the thesis (APE)' : 'Betting against it (FADE)'}
+                        {isApe ? 'Backing this take (APE)' : 'Betting against it (FADE)'}
                       </div>
                     </div>
                   </div>
@@ -528,7 +528,7 @@ export function LandingView() {
                 {/* Counter-Take */}
                 <div className="nb-card-inset mt-3.5 px-3.5 py-2.5">
                   <div className="font-display text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                    Counter-take
+                    The other side
                   </div>
                   <p className="mt-1 text-xs font-semibold leading-relaxed text-[var(--ink)]">
                     {activePreset.counterTake}
@@ -623,8 +623,7 @@ export function LandingView() {
               Three ways to play a view
             </h2>
             <p className="mt-1.5 text-sm font-medium text-[var(--ink-muted)] sm:text-base">
-              Start with a sentence, make a two-tap call, or back the whole topic. Try each card
-              below.
+              Write a take, make a quick call, or earn fees on a whole topic. Try the cards below.
             </p>
           </div>
 
@@ -645,9 +644,9 @@ export function LandingView() {
                 Write what you think. Let the crowd take a side.
               </h3>
               <p className="text-sm font-medium leading-relaxed text-[var(--ink-muted)] sm:text-base">
-                Post a market thesis in plain English—for free, with zero gas. Doblo matches it to
-                live markets and puts the opposing counter-take right underneath, so anyone can APE
-                with your call or FADE against it.
+                Write what you think in plain English. Posting is free, with no gas fees. Doblo
+                matches your take to live markets and shows the opposite side right underneath, so
+                anyone can back it or bet against it.
               </p>
               <div className="pt-1">
                 <Link
@@ -674,7 +673,7 @@ export function LandingView() {
                           </span>
                         </div>
                         <p className="mt-2 font-display text-sm font-extrabold text-[var(--ink)] sm:text-base">
-                          “Bitcoin breaks new highs as ETF inflows keep climbing.”
+                          “Bitcoin hits a new high as big funds keep buying.”
                         </p>
                       </div>
                       <ThesisBubbleDoodle className="nb-scroll-tilt h-14 w-14 shrink-0" />
@@ -705,7 +704,7 @@ export function LandingView() {
                         <span>APE · {apePct}%</span>
                       </button>
                       <span className="text-[11px] font-bold text-[var(--ink-muted)]">
-                        Tap to test the crowd split
+                        Tap to vote
                       </span>
                       <button
                         type="button"
@@ -729,8 +728,8 @@ export function LandingView() {
                     </div>
 
                     <div className="mt-2 flex items-center justify-between text-[11px] font-bold text-[var(--ink-muted)]">
-                      <span>Buys thesis legs as proposed</span>
-                      <span>Flips every leg YES ↔ NO</span>
+                      <span>Backs the take as written</span>
+                      <span>Takes the opposite side</span>
                     </div>
                   </div>
                 </div>
@@ -775,7 +774,7 @@ export function LandingView() {
                       Doom
                     </div>
                     <p className="mt-0.5 text-xs font-bold text-[var(--ink)]/85">
-                      Bearish outlook
+                      Expecting a drop
                     </p>
                   </button>
 
@@ -803,7 +802,7 @@ export function LandingView() {
                       Bloom
                     </div>
                     <p className="mt-0.5 text-xs font-bold text-[var(--ink)]/85">
-                      Bullish outlook
+                      Expecting a rise
                     </p>
                   </button>
                 </div>
@@ -820,7 +819,7 @@ export function LandingView() {
                       dobloPick === 'doom' ? 'bg-[var(--doom)]' : 'bg-[var(--bloom)]'
                     }`}
                   >
-                    <span>1-Click Swap</span>
+                    <span>1-click bet</span>
                     <ArrowRight className="h-3 w-3" aria-hidden="true" />
                   </span>
                 </Link>
@@ -874,8 +873,8 @@ export function LandingView() {
               </h3>
               <p className="text-sm font-medium leading-relaxed text-[var(--ink-muted)] sm:text-base">
                 Rather be the house than pick a side? Back a topic you expect people to argue over.
-                You collect <strong className="text-[var(--ink)]">1% fees</strong> on every trade
-                inside that topic, without watching expiry dates.
+                You earn <strong className="text-[var(--ink)]">1% fees</strong> on every trade in
+                that topic, without watching end dates.
               </p>
               <div className="pt-1">
                 <Link
@@ -912,7 +911,7 @@ export function LandingView() {
                   <div className="mt-4 rounded-xl border-2 border-[#141414] bg-[var(--bg-canvas)] p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
                       <label htmlFor={stanSliderId} className="text-[var(--ink)]">
-                        Drag weekly topic volume
+                        Weekly trading in this topic
                       </label>
                       <span className="rounded-full border border-[#141414] bg-[var(--solar)] px-2.5 py-0.5 font-mono text-xs tabular-nums">
                         ${weeklyVolumeK}k / wk
@@ -937,7 +936,7 @@ export function LandingView() {
                     <div className="mt-1 grid grid-cols-2 gap-2.5 pt-1">
                       <div className="rounded-xl border border-[#141414]/25 bg-[var(--surface)] px-3 py-2">
                         <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                          1% Pool Fees / wk
+                          Weekly fees (1%)
                         </div>
                         <div className="mt-0.5 font-mono text-base font-extrabold text-[var(--ink)] tabular-nums">
                           ${weeklyFeePool.toLocaleString()}
@@ -945,7 +944,7 @@ export function LandingView() {
                       </div>
                       <div className="rounded-xl border border-[#141414]/25 bg-[var(--bloom-soft)] px-3 py-2">
                         <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                          1% Pool Share ($25)
+                          Your share (on $25)
                         </div>
                         <div className="mt-0.5 font-mono text-base font-extrabold text-[var(--ink)] tabular-nums">
                           ~${estStanWeekly}/wk
@@ -958,20 +957,21 @@ export function LandingView() {
                     <div className="rounded-xl border-2 border-[#141414] bg-[var(--bloom-soft)] p-3">
                       <div className="flex items-center gap-1.5 text-xs font-extrabold">
                         <Coins className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Paid by every angle</span>
+                        <span>Earn from every trade</span>
                       </div>
                       <p className="mt-1 text-xs font-semibold text-[var(--ink-muted)]">
-                        Thesis, APE, FADE, Doom, and Bloom trades all route fees into your topic.
+                        Every bet in your topic—whether people agree or disagree—pays into your
+                        pool.
                       </p>
                     </div>
 
                     <div className="rounded-xl border-2 border-[#141414] bg-[var(--lilac-soft)] p-3">
                       <div className="flex items-center gap-1.5 text-xs font-extrabold">
                         <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Hands-off rotation</span>
+                        <span>Moves to new markets</span>
                       </div>
                       <p className="mt-1 text-xs font-semibold text-[var(--ink-muted)]">
-                        As old markets settle, your USDC automatically rotates into fresh ones.
+                        When a market ends, your USDC moves to a fresh one automatically.
                       </p>
                     </div>
                   </div>
@@ -1016,10 +1016,10 @@ export function LandingView() {
             <DoomBloomDuoScene />
 
             <h2 className="mt-4 text-2xl font-extrabold tracking-tight sm:text-3xl">
-              Got a take worth pricing?
+              Ready to make a call?
             </h2>
             <p className="mx-auto mt-2 max-w-md text-sm font-medium text-[var(--ink-muted)] sm:text-base">
-              Post a thesis for free, pick Doom or Bloom, or stan a topic in under a minute.
+              Post a take for free, pick Doom or Bloom, or back a topic in under a minute.
             </p>
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -1035,7 +1035,7 @@ export function LandingView() {
                 className="nb-btn bg-[var(--surface)] px-5 py-3 text-sm no-underline hover:bg-[var(--surface-muted)]"
               >
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                <span>Trusted Resolvers</span>
+                <span>How results settle</span>
               </Link>
             </div>
           </div>

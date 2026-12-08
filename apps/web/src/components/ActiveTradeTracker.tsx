@@ -72,7 +72,7 @@ export function ActiveTradeTracker({
       {
         role: 'scout' as AgentRole,
         name: 'Bloomer',
-        label: scoutDone ? 'Markets matched' : 'Matching markets…',
+        label: scoutDone ? 'Markets found' : 'Finding markets…',
         done: scoutDone,
         active:
           !isFailed &&
@@ -84,7 +84,7 @@ export function ActiveTradeTracker({
       {
         role: 'critic' as AgentRole,
         name: 'Doomer',
-        label: criticDone ? 'Reviewed' : 'Reviewing…',
+        label: criticDone ? 'Checked' : 'Checking…',
         done: criticDone,
         active: !isFailed && scoutDone && !criticDone,
         failed: isFailed && criticVerdict === 'REJECTED',
@@ -93,7 +93,7 @@ export function ActiveTradeTracker({
       {
         role: 'trader' as AgentRole,
         name: 'Zoomer',
-        label: traderDone ? 'Executed' : isSwapping ? 'Executing…' : 'Ready to trade',
+        label: traderDone ? 'Bet placed' : isSwapping ? 'Placing bet…' : 'Ready to bet',
         done: traderDone,
         active: !isFailed && isSwapping,
         failed: isFailed,
@@ -102,7 +102,7 @@ export function ActiveTradeTracker({
       {
         role: 'warden' as AgentRole,
         name: 'Boomer',
-        label: wardenDone ? 'Settling active' : 'Standing by',
+        label: wardenDone ? 'Tracking results' : 'Standing by',
         done: wardenDone,
         active: false,
         failed: isFailed,
@@ -157,7 +157,7 @@ export function ActiveTradeTracker({
           </span>
         </span>
         <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--term-ink-muted)]">
-          Pipeline
+          Progress
         </span>
       </summary>
 

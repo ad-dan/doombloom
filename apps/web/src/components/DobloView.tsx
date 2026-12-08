@@ -70,9 +70,9 @@ export function DobloView() {
       <SocialConvictionFeed
         onPreparedTrade={setPendingTrade}
         entryModeFilter="quick"
-        heading="Recent Plays"
-        subtitle="APE agrees; FADE bets against."
-        emptyPrompt="No plays yet."
+        heading="Recent Calls"
+        subtitle="APE backs the call. FADE bets against it."
+        emptyPrompt="No calls yet."
       />
 
       <TradeConfirmDialog

@@ -131,7 +131,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {
         id: 'agents',
         href: '/agents',
-        label: 'Agents',
+        label: 'Activity',
         activeBg: 'bg-[var(--lilac)]',
         liveDot: Boolean(health?.ok),
         secondary: true,

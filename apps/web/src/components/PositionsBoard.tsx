@@ -278,8 +278,8 @@ export function PositionsBoard({
         [pos.id]: {
           text:
             mode === 'sell'
-              ? `Sold for${payoutText} · credited to Doblo balance.`
-              : `Claimed${payoutText} · credited to Doblo balance.`,
+              ? `Sold for${payoutText} · added to your balance.`
+              : `Claimed${payoutText} · added to your balance.`,
           txSig: json.signature ?? null,
         },
       }));
@@ -399,7 +399,7 @@ export function PositionsBoard({
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink)]/80">
-                Total P&amp;L
+                Profit / Loss
               </span>
               <SquiggleTrend
                 direction={portfolioTotals.totalPnlUsd >= 0 ? 'up' : 'down'}
@@ -568,7 +568,7 @@ export function PositionsBoard({
           </h2>
           <p className="mt-1 text-sm font-medium text-[var(--ink-muted)]">
             {summaries.length === 0
-              ? 'Post a thesis or pick a bet to get started.'
+              ? 'Post a take or make a quick call to get started.'
               : 'Try a different filter.'}
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
@@ -712,7 +712,7 @@ export function PositionsBoard({
 
                       <div className="ps-2.5">
                         <dt className="text-[11px] font-bold text-[var(--ink-muted)]">
-                          P&amp;L
+                          Profit
                         </dt>
                         <dd className="mt-0.5">
                           {lifecycle === 'opening' ? (
