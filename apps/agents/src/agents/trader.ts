@@ -25,6 +25,36 @@ import { getPositionById } from '../lib/supabase.js';
 import type { WardenService } from './warden.js';
 
 const SOLANA_MAX_TX_BYTES = 1232;
+const MAX_ESTIMATED_CUS_PER_TX = 1_150_000;
+
+function estimateLegComputeUnits(leg: { depositMicro?: number }): number {
+  return leg.depositMicro && leg.depositMicro > 0 ? 750_000 : 450_000;
+}
+
+function chunkLegsByComputeBudget<T extends { depositMicro?: number }>(
+  legs: T[],
+  feeAtaIxCount: number,
+): T[][] {
+  const chunks: T[][] = [];
+  let current: T[] = [];
+  let currentCus = feeAtaIxCount * 30_000;
+
+  for (const leg of legs) {
+    const legCus = estimateLegComputeUnits(leg);
+    if (current.length > 0 && currentCus + legCus > MAX_ESTIMATED_CUS_PER_TX) {
+      chunks.push(current);
+      current = [leg];
+      currentCus = legCus;
+    } else {
+      current.push(leg);
+      currentCus += legCus;
+    }
+  }
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+  return chunks;
+}
 
 export function buildSwapQuotePreview(
   amountUsd: number,
@@ -214,12 +244,18 @@ export async function prepareMultiLegTradeTx(params: {
   }
 
   const serializedTxs: string[] = [];
-  if (rawBytes.length <= SOLANA_MAX_TX_BYTES) {
+  let primaryTxForSim = built.tx;
+  const estimatedTotalCus =
+    feeAtaIxs.length * 30_000 +
+    legTxInputs.reduce((sum, leg) => sum + estimateLegComputeUnits(leg), 0);
+
+  if (rawBytes.length <= SOLANA_MAX_TX_BYTES && estimatedTotalCus <= MAX_ESTIMATED_CUS_PER_TX) {
     serializedTxs.push(Buffer.from(rawBytes).toString('base64'));
   } else {
-    // Safety fallback if ALT is unavailable and 3+ legs exceed 1232 bytes: batch 2 legs per tx
-    for (let i = 0; i < legTxInputs.length; i += 2) {
-      const slice = legTxInputs.slice(i, i + 2);
+    // Split legs into CU-bounded & byte-bounded transactions so no tx exceeds Solana's 1.4M CU cap
+    const chunks = chunkLegsByComputeBudget(legTxInputs, feeAtaIxs.length);
+    for (let i = 0; i < chunks.length; i += 1) {
+      const slice = chunks[i];
       const chunkBuilt = await buildMultiLegSwapVersionedTx({
         connection: params.warden.connection,
         client: params.warden.readClient,
@@ -228,15 +264,16 @@ export async function prepareMultiLegTradeTx(params: {
         lookupTables: lookupTable ? [lookupTable] : undefined,
         prependInstructions: i === 0 ? feeAtaIxs : undefined,
       });
+      if (i === 0) primaryTxForSim = chunkBuilt.tx;
       serializedTxs.push(Buffer.from(chunkBuilt.tx.serialize()).toString('base64'));
     }
   }
 
-  // Simulate primary tx without checking signature so Phantom/Burner gets an immediate preflight check
+  // Simulate primary tx without checking signature so wallets get an immediate preflight check
   let simulationOk = false;
   let simulationWarning: string | null = null;
   try {
-    const sim = await params.warden.connection.simulateTransaction(built.tx, {
+    const sim = await params.warden.connection.simulateTransaction(primaryTxForSim, {
       sigVerify: false,
       replaceRecentBlockhash: true,
     });
