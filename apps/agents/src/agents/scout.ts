@@ -327,22 +327,22 @@ async function scoreCandidatesWithDecisions(params: {
     | { type: 'noul'; instructions: string; criteria: { true: string; false: string } }
   > = {};
 
-  slice.forEach((c, idx) => {
+  slice.forEach((_, idx) => {
     questions[`rel_${idx}`] = {
       type: 'score',
-      instructions: `How relevant is candidate [${idx}] ("${c.question}") to expressing the user's thesis?`,
+      instructions: `How relevant is candidate [${idx}] to the user's thesis?`,
       criteria: [
         'Unrelated to the thesis topic and causal drivers.',
-        'Indirect or second-order macro/cross-asset link to the thesis.',
-        'Strong direct or primary causal match to the thesis.',
+        'Indirect or second-order macro/cross-asset link.',
+        'Strong direct or primary causal match.',
       ],
     };
     questions[`yes_${idx}`] = {
       type: 'noul',
-      instructions: `Assuming the user's thesis is true, should a trader buy YES (rather than NO) on candidate [${idx}] ("${c.question}")?`,
+      instructions: `Assuming the thesis is true, should a trader buy YES (rather than NO) on candidate [${idx}]?`,
       criteria: {
-        true: 'The thesis makes the YES outcome MORE likely (including bearish thesis on a "<", "below", "crash", or "cut" question).',
-        false: 'The thesis makes the NO outcome MORE likely (e.g. bearish thesis on an upside/above YES question, or inverse wording).',
+        true: 'Thesis makes YES more likely (including bearish thesis on "<", "below", "crash", or "cut").',
+        false: 'Thesis makes NO more likely (inverse wording or bearish thesis on upside YES).',
       },
     };
   });
@@ -565,6 +565,8 @@ export interface RunScoutInput {
    * instead of fanning out to live Polymarket / Kalshi / Jupiter search APIs.
    */
   offlineCatalogOnly?: boolean;
+  /** Skip the Jev Decisions pre-filter (e.g. when candidates were already scored by `topicIndex`). */
+  skipDecisionPrefilter?: boolean;
 }
 
 export interface RunScoutOutput {
@@ -728,14 +730,21 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
 
   const candidateMap = new Map(candidates.map((c) => [c.conditionId.toLowerCase(), c]));
 
-  // Pre-filter and score candidate relevance + YES/NO polarity with OpenRouter's decision model (Jev)
-  const decisionPrefilter = await scoreCandidatesWithDecisions({
-    candidates,
-    topic: expansion.topic,
-    stance: expansion.stance,
-    rawText: input.rawText,
-    causalNarrative: expansion.causalNarrative,
-  });
+  // Pre-filter candidate relevance + YES/NO polarity with OpenRouter's decision model (Jev)
+  // only when shortlisting a large unindexed candidate pool.
+  const shouldRunDecisionPrefilter =
+    !input.skipDecisionPrefilter &&
+    !input.offlineCatalogOnly &&
+    candidates.length > DEEPSEEK_SHORTLIST_LIMIT;
+  const decisionPrefilter = shouldRunDecisionPrefilter
+    ? await scoreCandidatesWithDecisions({
+        candidates,
+        topic: expansion.topic,
+        stance: expansion.stance,
+        rawText: input.rawText,
+        causalNarrative: expansion.causalNarrative,
+      })
+    : null;
 
   let llmCandidates = candidates;
   if (decisionPrefilter && candidates.length > DEEPSEEK_SHORTLIST_LIMIT) {
@@ -748,6 +757,8 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
     });
     scored.sort((a, b) => b.rank - a.rank);
     llmCandidates = scored.slice(0, DEEPSEEK_SHORTLIST_LIMIT).map((s) => s.c);
+  } else if (candidates.length > DEEPSEEK_SHORTLIST_LIMIT) {
+    llmCandidates = candidates.slice(0, DEEPSEEK_SHORTLIST_LIMIT);
   }
 
   let picks: ScoutMarketPick[] = [];

@@ -124,6 +124,7 @@ export async function runDraftPipeline(params: DraftPipelineInput): Promise<Draf
     wardenAuthority: warden.getWardenPubkey(),
     resolverReputations,
     offlineCatalogOnly: params.offlineCatalogOnly,
+    skipDecisionPrefilter: indexedExtra.length > 0 || Boolean(params.offlineCatalogOnly),
   });
 
   const criticOut = await runCritic({

@@ -84,7 +84,7 @@ export interface TopicIndexStatus {
 }
 
 const TABLE = 'sol_topic_index';
-const MAX_CANDIDATES_PER_TOPIC = 80; // 2 decision questions each → 160 (< 250 batch cap)
+const MAX_CANDIDATES_PER_TOPIC = 30; // 2 decision questions each → 60 (< 250 batch cap)
 const MIN_RELEVANCE = 0.45;
 const LEG_MIN_RUNWAY_MS = 30 * 60 * 1000;
 const NEGATIVE_KEYWORDS = [
@@ -101,8 +101,12 @@ export function normalizeTopicKey(topic: string): string {
   return topic.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+function marketIndexTtlMs(): number {
+  return envInt('TOPIC_MARKET_INDEX_TTL_MS', 6 * 60 * 60 * 1000, 15 * 60 * 1000, 24 * 60 * 60 * 1000);
+}
+
 function thesisTtlMs(): number {
-  return envInt('TOPIC_THESIS_TTL_MS', 2 * 60 * 60 * 1000, 5 * 60 * 1000, 24 * 60 * 60 * 1000);
+  return envInt('TOPIC_THESIS_TTL_MS', 6 * 60 * 60 * 1000, 15 * 60 * 1000, 24 * 60 * 60 * 1000);
 }
 
 function isFresh(iso: string | null | undefined, ttlMs: number): boolean {
@@ -347,18 +351,18 @@ export class TopicMarketIndex {
     }
   }
 
-  /** Full refresh: market membership for every curated topic, then thesis prebuild. */
-  refresh(opts?: { forceTheses?: boolean }): Promise<void> {
-    return this.refreshMarkets().then(() => {
+  /** Full refresh: market membership for stale curated topics, then thesis prebuild. */
+  refresh(opts?: { forceMarkets?: boolean; forceTheses?: boolean }): Promise<void> {
+    return this.refreshMarkets({ force: opts?.forceMarkets }).then(() => {
       void this.refreshTheses({ force: opts?.forceTheses }).catch((err) =>
         console.warn('[topic-index] thesis prebuild error:', err),
       );
     });
   }
 
-  refreshMarkets(): Promise<void> {
+  refreshMarkets(opts?: { force?: boolean }): Promise<void> {
     if (this.marketRefreshInFlight) return this.marketRefreshInFlight;
-    this.marketRefreshInFlight = this.runMarketRefresh().finally(() => {
+    this.marketRefreshInFlight = this.runMarketRefresh(Boolean(opts?.force)).finally(() => {
       this.marketRefreshInFlight = null;
     });
     return this.marketRefreshInFlight;
@@ -372,30 +376,48 @@ export class TopicMarketIndex {
     return this.thesisRefreshInFlight;
   }
 
-  private async runMarketRefresh(): Promise<void> {
+  private async runMarketRefresh(force: boolean): Promise<void> {
     const feed = this.warden.topicCatalog.getCachedSnapshot();
     if (!feed || feed.topics.length === 0) return;
 
+    const marketTtl = marketIndexTtlMs();
+    const staleTopics = feed.topics.filter((topic) => {
+      if (force) return true;
+      const prev = this.entries.get(normalizeTopicKey(topic.topic));
+      return !prev || prev.markets.length === 0 || !isFresh(prev.marketsBuiltAt, marketTtl);
+    });
+
     const started = Date.now();
-    const devnet = await this.warden.getActiveDevnetMarkets().catch(() => [] as DevnetPmAmmMarket[]);
-    await this.warden.ensureResolverReputationLoaded().catch(() => undefined);
-    const catalog = this.warden.topicCatalog.getCachedMarkets();
+    const devnet =
+      staleTopics.length > 0
+        ? await this.warden.getActiveDevnetMarkets().catch(() => [] as DevnetPmAmmMarket[])
+        : [];
+    if (staleTopics.length > 0) {
+      await this.warden.ensureResolverReputationLoaded().catch(() => undefined);
+    }
+    const catalog = staleTopics.length > 0 ? this.warden.topicCatalog.getCachedMarkets() : [];
     const concurrency = envInt('TOPIC_INDEX_CONCURRENCY', 3, 1, 8);
 
-    const built = await mapWithConcurrency(feed.topics, concurrency, (topic) =>
-      this.buildTopicMarkets(topic, devnet, catalog).catch((err) => {
-        console.warn(`[topic-index] market build failed for "${topic.topic}":`, err);
-        return null;
-      }),
-    );
+    const builtMap = new Map<string, IndexedTopicMarket[] | null>();
+    if (staleTopics.length > 0) {
+      const built = await mapWithConcurrency(staleTopics, concurrency, (topic) =>
+        this.buildTopicMarkets(topic, devnet, catalog).catch((err) => {
+          console.warn(`[topic-index] market build failed for "${topic.topic}":`, err);
+          return null;
+        }),
+      );
+      staleTopics.forEach((topic, idx) => {
+        builtMap.set(normalizeTopicKey(topic.topic), built[idx] ?? null);
+      });
+    }
 
     const curatedKeys = new Set<string>();
     const changed: TopicIndexEntry[] = [];
-    feed.topics.forEach((topic, idx) => {
-      const markets = built[idx];
+    feed.topics.forEach((topic) => {
       const key = normalizeTopicKey(topic.topic);
       curatedKeys.add(key);
       const prev = this.entries.get(key);
+      const markets = builtMap.get(key);
       const entry: TopicIndexEntry = {
         ...(prev ?? this.blankEntry(topic.topic, true)),
         topic: topic.topic,
@@ -403,12 +425,14 @@ export class TopicMarketIndex {
         summary: topic.summary,
         curated: true,
       };
+      let dirty = !prev || !prev.curated;
       if (markets && markets.length > 0) {
         entry.markets = markets;
         entry.marketsBuiltAt = new Date().toISOString();
+        dirty = true;
       }
       this.entries.set(key, entry);
-      changed.push(entry);
+      if (dirty) changed.push(entry);
     });
 
     // Demote topics no longer in the curated feed (keep ad-hoc remembered theses).
@@ -421,10 +445,12 @@ export class TopicMarketIndex {
 
     this.lastMarketRefreshAt = new Date().toISOString();
     await this.persist(changed);
-    const total = changed.reduce((s, e) => s + (e.curated ? e.markets.length : 0), 0);
-    console.log(
-      `[topic-index] Indexed ${total} markets across ${curatedKeys.size} topics in ${Date.now() - started}ms.`,
-    );
+    if (staleTopics.length > 0) {
+      const total = changed.reduce((s, e) => s + (e.curated ? e.markets.length : 0), 0);
+      console.log(
+        `[topic-index] Indexed ${total} markets across ${staleTopics.length}/${curatedKeys.size} stale topics in ${Date.now() - started}ms.`,
+      );
+    }
   }
 
   private async buildTopicMarkets(
@@ -513,22 +539,22 @@ export class TopicMarketIndex {
       | { type: 'score'; instructions: string; criteria: string[] }
       | { type: 'noul'; instructions: string; criteria: { true: string; false: string } }
     > = {};
-    list.forEach((m, idx) => {
+    list.forEach((_, idx) => {
       questions[`rel_${idx}`] = {
         type: 'score',
-        instructions: `How relevant is market [${idx}] ("${m.question}") to the conviction topic "${topic.topic}"?`,
+        instructions: `How relevant is market [${idx}] to "${topic.topic}"?`,
         criteria: [
           'Unrelated to the topic.',
-          'Indirect / second-order link to the topic.',
+          'Indirect / second-order link.',
           'Directly about the topic or its primary catalyst.',
         ],
       };
       questions[`bloom_${idx}`] = {
         type: 'noul',
-        instructions: `A trader is BULLISH / optimistic ("Bloom") on "${topic.topic}". Should they buy YES (rather than NO) on market [${idx}] ("${m.question}")?`,
+        instructions: `If bullish ("Bloom") on "${topic.topic}", should a trader buy YES on market [${idx}]?`,
         criteria: {
-          true: 'A positive / bullish outcome for the topic makes YES more likely.',
-          false: 'A positive / bullish outcome for the topic makes NO more likely (inverse or negative wording).',
+          true: 'Bullish outcome makes YES more likely.',
+          false: 'Bullish outcome makes NO more likely (inverse wording).',
         },
       };
     });
@@ -581,7 +607,7 @@ export class TopicMarketIndex {
   private async runThesisRefresh(force: boolean): Promise<void> {
     const feed = this.warden.topicCatalog.getCachedSnapshot();
     if (!feed) return;
-    const limit = envInt('TOPIC_THESIS_PREBUILD_LIMIT', 40, 0, 200);
+    const limit = envInt('TOPIC_THESIS_PREBUILD_LIMIT', 12, 0, 200);
     if (limit === 0) return;
 
     // Top buttons first, then the rest of the curated list by score.

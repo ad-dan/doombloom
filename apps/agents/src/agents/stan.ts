@@ -78,6 +78,8 @@ const STAN_ROTATE_MIN_SECS_LEFT = 6 * 3600; // Rotate open pools < 6h before LVR
 const STAN_ROTATE_EXTREME_PRICE_LOW = 0.05;
 const STAN_ROTATE_EXTREME_PRICE_HIGH = 0.95;
 const STAN_TARGET_MIN_SECS_LEFT = 24 * 3600;
+const STAN_ROTATION_RETRY_COOLDOWN_MS = 30 * 60 * 1000;
+const stanRotationAttemptAt = new Map<string, number>();
 
 export function getStanSeedFeeUsdc(): number {
   const raw = process.env.STAN_SEED_FEE_USDC?.trim();
@@ -279,13 +281,13 @@ async function discoverTopicPoolSpecs(params: {
         string,
         { type: 'noul'; instructions: string; criteria: { true: string; false: string } }
       > = {};
-      semanticCandidates.forEach((m, idx) => {
+      semanticCandidates.forEach((_, idx) => {
         questions[`m_${idx}`] = {
           type: 'noul',
-          instructions: `Is prediction market [${idx}] ("${m.question}") relevant to the topic "${params.topic}"?`,
+          instructions: `Is market [${idx}] relevant to "${params.topic}"?`,
           criteria: {
-            true: 'The market directly or closely tracks this topic, entity, or its primary macro catalyst.',
-            false: 'The market is about a different unrelated subject.',
+            true: 'Directly or closely tracks this topic, entity, or primary catalyst.',
+            false: 'Unrelated subject.',
           },
         };
       });
@@ -1589,7 +1591,16 @@ export async function rotateStaleStanPositions(params: {
   let totalCompoundedFeeUsdc = 0;
   const rotations: StanRotationRecord[] = [];
 
-  for (const grp of groups.values()) {
+  const nowMs = Date.now();
+  for (const [groupKey, grp] of groups.entries()) {
+    if (!params.forceAll) {
+      const lastAttempt = stanRotationAttemptAt.get(groupKey);
+      if (lastAttempt && nowMs - lastAttempt < STAN_ROTATION_RETRY_COOLDOWN_MS) {
+        continue;
+      }
+    }
+    stanRotationAttemptAt.set(groupKey, nowMs);
+
     try {
       const exclude = new Set<string>([grp.fromMarketPda]);
       const candidates = await discoverTopicPoolSpecs({
