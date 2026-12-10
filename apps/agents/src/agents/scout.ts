@@ -454,7 +454,7 @@ async function expandThesisInput(params: {
       ? 'doom'
       : 'bloom';
 
-  // Use System-1 decision model (typesafe/jev-1.14) to classify tweet/topic stance when caller omits it
+  // Use System-1 decision model (perplexity/pplx-decider-v1.3:free) to classify tweet/topic stance when caller omits it
   let decidedStance: ThesisStance | undefined = params.stance;
   let decisionFallbackStance: ThesisStance | undefined;
   if (!decidedStance) {

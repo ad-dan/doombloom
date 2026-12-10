@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const DEFAULT_OPENROUTER_DECISIONS_URL = 'https://openrouter.ai/api/alpha/decisions';
-export const DEFAULT_DECISION_MODEL = 'typesafe/jev-1.14';
+export const DEFAULT_DECISION_MODEL = 'perplexity/pplx-decider-v1.3:free';
 const DEFAULT_DECISION_TIMEOUT_MS = 8_000;
 const MAX_QUESTIONS_PER_REQUEST = 250;
 
@@ -198,7 +198,7 @@ function normalizeAnswer(
 
 /**
  * Calls OpenRouter's alpha Decisions API (`POST /api/alpha/decisions`) using the configured
- * decision model (default `typesafe/jev-1.14`). Returns calibrated `noul`, `choice`, and
+ * decision model (default `perplexity/pplx-decider-v1.3:free`). Returns calibrated `noul`, `choice`, and
  * `score` probabilities with zero output tokens.
  */
 export async function callDecisions<Q extends Record<string, DecisionQuestion>>(
