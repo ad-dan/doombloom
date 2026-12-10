@@ -53,6 +53,19 @@ export function getTopicRefreshIntervalMs(): number {
   return DEFAULT_TOPIC_REFRESH_INTERVAL_MS;
 }
 
+const DEFAULT_TOPIC_LLM_SYNTHESIS_INTERVAL_MS = 4 * 60 * 60 * 1000;
+
+export function getTopicLlmSynthesisIntervalMs(): number {
+  const raw = process.env.TOPIC_LLM_SYNTHESIS_INTERVAL_MS?.trim();
+  if (raw) {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 15 * 60_000 && parsed <= 86_400_000) {
+      return parsed;
+    }
+  }
+  return DEFAULT_TOPIC_LLM_SYNTHESIS_INTERVAL_MS;
+}
+
 function sanitizeTopicLabel(raw: string): string {
   return raw
     .replace(/&/g, ' ')
@@ -146,8 +159,8 @@ async function synthesizeTopicsWithLlm(
   const llmModel = getLlmModel();
   const llmRes = await callStructuredJson({
     model: llmModel,
-    reasoningEffort: 'low',
-    maxTokens: 8_192,
+    reasoningEffort: 'none',
+    maxTokens: 4_096,
     timeoutMs: 60_000,
     systemPrompt: `You are Bloomer (scout), analyzing live Polymarket prediction markets to generate conviction-bet topics for Doblo.
 Given the active Polymarket events below, convert them into 18 to 28 distinct, crisp conviction topics suitable for bullish ("Bloom") vs bearish ("Doom") bets.
@@ -257,6 +270,8 @@ Return JSON: { "topics": [ { "topic": string, "category": "Macro"|"Crypto"|"Tech
 export class TopicCatalogService {
   private cachedFeed: TopicsFeedResponse | null = null;
   private cachedMarkets: GammaMarket[] = [];
+  private cachedLlmTopics: PolymarketTopic[] | null = null;
+  private lastLlmSynthesisAt = 0;
   private inFlightRefresh: Promise<TopicsFeedResponse> | null = null;
 
   async getTopics(forceRefresh = false): Promise<TopicsFeedResponse> {
@@ -266,7 +281,7 @@ export class TopicCatalogService {
         return this.cachedFeed;
       }
     }
-    return this.refreshTopics();
+    return this.refreshTopics(forceRefresh);
   }
 
   getCachedSnapshot(): TopicsFeedResponse | null {
@@ -289,19 +304,19 @@ export class TopicCatalogService {
     return this.cachedMarkets;
   }
 
-  async refreshTopics(): Promise<TopicsFeedResponse> {
+  async refreshTopics(forceLlm = false): Promise<TopicsFeedResponse> {
     if (this.inFlightRefresh) {
       return this.inFlightRefresh;
     }
 
-    const promise = this.runRefresh().finally(() => {
+    const promise = this.runRefresh(forceLlm).finally(() => {
       this.inFlightRefresh = null;
     });
     this.inFlightRefresh = promise;
     return promise;
   }
 
-  private async runRefresh(): Promise<TopicsFeedResponse> {
+  private async runRefresh(forceLlm: boolean): Promise<TopicsFeedResponse> {
     const refreshIntervalMs = getTopicRefreshIntervalMs();
 
     try {
@@ -355,14 +370,27 @@ export class TopicCatalogService {
       let source: TopicsFeedResponse['source'] =
         deterministic.length >= TOP_TOPIC_BUTTON_COUNT ? 'gamma' : 'fallback';
 
-      try {
-        const llmTopics = await synthesizeTopicsWithLlm(events, deterministic);
-        if (llmTopics && llmTopics.length >= TOP_TOPIC_BUTTON_COUNT) {
-          finalTopics = llmTopics;
-          source = 'llm+gamma';
+      const llmSynthesisIntervalMs = getTopicLlmSynthesisIntervalMs();
+      const llmDue =
+        forceLlm ||
+        !this.cachedLlmTopics ||
+        Date.now() - this.lastLlmSynthesisAt >= llmSynthesisIntervalMs;
+
+      if (llmDue) {
+        try {
+          const llmTopics = await synthesizeTopicsWithLlm(events, deterministic);
+          if (llmTopics && llmTopics.length >= TOP_TOPIC_BUTTON_COUNT) {
+            this.cachedLlmTopics = llmTopics;
+            this.lastLlmSynthesisAt = Date.now();
+            finalTopics = llmTopics;
+            source = 'llm+gamma';
+          }
+        } catch (llmErr) {
+          console.warn('[topics] LLM topic synthesis fallback to deterministic Gamma analysis:', llmErr);
         }
-      } catch (llmErr) {
-        console.warn('[topics] LLM topic synthesis fallback to deterministic Gamma analysis:', llmErr);
+      } else if (this.cachedLlmTopics && this.cachedLlmTopics.length >= TOP_TOPIC_BUTTON_COUNT) {
+        finalTopics = this.cachedLlmTopics;
+        source = 'llm+gamma';
       }
 
       if (finalTopics.length < TOP_TOPIC_BUTTON_COUNT) {

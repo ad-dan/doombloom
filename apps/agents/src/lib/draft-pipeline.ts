@@ -132,6 +132,7 @@ export async function runDraftPipeline(params: DraftPipelineInput): Promise<Draf
     stance: scoutOut.stance,
     rawText: params.rawText ?? null,
     causalThesis: scoutOut.causalNarrative,
+    scoutCounterTake: scoutOut.counterTake,
     candidatePicks: scoutOut.picks,
     markets: scoutOut.candidatesByCondition,
     evaluateAuthority: (auth) => warden.evaluateAuthority(auth),

@@ -41,6 +41,8 @@ const ScoutPickSchema = z.object({
 
 const ScoutResponseSchema = z.object({
   picks: z.array(ScoutPickSchema).min(1).max(4),
+  causalNarrative: z.string().min(10).max(500).optional(),
+  counterTake: z.string().min(8).max(320).optional(),
 });
 
 /**
@@ -496,6 +498,16 @@ async function expandThesisInput(params: {
     fallbackStance === 'doom' ? 'Bearish' : 'Bullish'
   } directional thesis on "${fallbackTopic}" expressed across active Predict pm-AMM prediction markets.`;
 
+  // Quick-conviction mode already has an explicit topic + stance: skip the extra expansion LLM call
+  if (params.entryMode === 'quick' && !params.rawText?.trim() && params.topic?.trim() && decidedStance) {
+    return {
+      topic: params.topic.trim(),
+      stance: decidedStance,
+      causalNarrative: defaultNarrative,
+      searchQueries: [params.topic.trim()],
+    };
+  }
+
   try {
     const result = await callStructuredJson({
       model: params.model,
@@ -574,6 +586,7 @@ export interface RunScoutOutput {
   stance: ThesisStance;
   picks: ScoutMarketPick[];
   causalNarrative: string;
+  counterTake?: string;
   expandedQueries: string[];
   usedFallbackMarkets: boolean;
   usedFallbackLlm: boolean;
@@ -762,6 +775,8 @@ export async function runScout(input: RunScoutInput): Promise<RunScoutOutput> {
   }
 
   let picks: ScoutMarketPick[] = [];
+  let causalNarrative = expansion.causalNarrative;
+  let counterTake: string | undefined;
   let usedFallbackLlm = false;
 
   try {
@@ -776,7 +791,8 @@ Selection & polarity rules:
 2. Pair DIRECT exposure (if available) with coherent SECOND-ORDER macro/cross-asset plays matching "causalNarrative".
 3. Verify polarity carefully! If a question asks "BTC < $38,000" and stance is "doom" on crypto, that's YES; if a question asks "BTC above $62,000" and stance is "doom", that's NO. (Use "suggestedSideHint" when present as a fast signal, but always verify.)
 4. Copy each chosen "conditionId" verbatim from "candidates", assign positive integer "weightBps" summing to 10000, set "exposureType" ("direct" | "second_order"), and write a crisp 1-sentence "rationale".
-Return JSON: { "picks": [ { "conditionId": string, "side": "YES" | "NO", "weightBps": number, "exposureType": "direct" | "second_order", "rationale": string } ] }.`,
+5. Also write "causalNarrative" (1-2 sharp sentences explaining the thesis across these legs) and "counterTake" (1-2 punchy contrarian sentences making the strongest FADE case against this basket).
+Return JSON: { "causalNarrative": string, "counterTake": string, "picks": [ { "conditionId": string, "side": "YES" | "NO", "weightBps": number, "exposureType": "direct" | "second_order", "rationale": string } ] }.`,
       userPrompt: JSON.stringify({
         entryMode,
         rawText: input.rawText ?? null,
@@ -817,6 +833,13 @@ Return JSON: { "picks": [ { "conditionId": string, "side": "YES" | "NO", "weight
     const valid = Array.from(deduped.values()).slice(0, 3);
     if (valid.length === 0) {
       throw new Error('LLM returned 0 valid conditionIds from candidates');
+    }
+
+    if (llmResult.causalNarrative?.trim()) {
+      causalNarrative = llmResult.causalNarrative.trim();
+    }
+    if (llmResult.counterTake?.trim()) {
+      counterTake = llmResult.counterTake.trim();
     }
 
     const weights = normalizeWeightsTo10000(valid.map((v) => v.weightBps));
@@ -910,7 +933,8 @@ Return JSON: { "picks": [ { "conditionId": string, "side": "YES" | "NO", "weight
     topic: expansion.topic,
     stance: expansion.stance,
     picks,
-    causalNarrative: expansion.causalNarrative,
+    causalNarrative,
+    counterTake,
     expandedQueries: expansion.searchQueries,
     usedFallbackMarkets,
     usedFallbackLlm,

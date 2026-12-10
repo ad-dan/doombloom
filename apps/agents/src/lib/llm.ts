@@ -4,7 +4,7 @@ import type { ZodType } from 'zod';
 
 export const DEFAULT_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 export const DEFAULT_LLM_MODEL = 'deepseek/deepseek-v4.1-flash-1017';
-export const DEFAULT_REASONING_EFFORT: NonNullable<ReasoningEffort> = 'high';
+export const DEFAULT_REASONING_EFFORT: NonNullable<ReasoningEffort> = 'low';
 const STANDARD_MAX_TOKENS = 4_096;
 const HIGH_REASONING_MAX_TOKENS = 16_384;
 const STANDARD_TIMEOUT_MS = 45_000;
@@ -192,7 +192,7 @@ export interface StructuredLlmParams<T> {
 
 /**
  * Calls the configured chat model (defaulting to OpenRouter `deepseek/deepseek-v4.1-flash-1017`
- * with `high` reasoning effort, expanded token/timeout budget, and JSON object output)
+ * with `low` reasoning effort and JSON object output)
  * and validates the response with Zod. Retries once if JSON or schema validation fails.
  */
 export async function callStructuredJson<T>(params: StructuredLlmParams<T>): Promise<T> {

@@ -252,7 +252,7 @@ async function generateDailyThesisPromptsFresh(
   try {
     const llmRes = await callStructuredJson({
       model: getLlmModel(),
-      reasoningEffort: 'low',
+      reasoningEffort: 'none',
       maxTokens: 4_096,
       timeoutMs: 45_000,
       systemPrompt: `You write daily quick-fill thesis pills for an intelligent forecasting & conviction market app.

@@ -44,6 +44,7 @@ export interface RunCriticInput {
   stance: ThesisStance;
   rawText?: string | null;
   causalThesis?: string;
+  scoutCounterTake?: string | null;
   candidatePicks: ScoutMarketPick[];
   markets?: Map<string, CriticMarketContext>;
   evaluateAuthority?: (authority: string) => { allowed: boolean; reason?: string };
@@ -211,15 +212,24 @@ export async function runCritic(input: RunCriticInput): Promise<CriticAuditResul
   let adjustedAny = rejectedIds.size > 0;
   let approvedPicks: ScoutMarketPick[] = [...rulePassed];
   let summary = '';
-  let counterTake = buildFallbackCounterTake(input.topic, input.stance);
+  let counterTake = input.scoutCounterTake?.trim() || buildFallbackCounterTake(input.topic, input.stance);
 
   const llmModel = getLlmModel();
   const reasoningEffort = getLlmReasoningEffort(llmModel);
 
-  // 2. Fast System-1 decision pre-gate (polarity inversion & relevance) + adversarial DeepSeek audit
+  // 2. Fast System-1 decision pre-gate (polarity inversion & relevance); only invoke DeepSeek audit
+  //    when a leg is flagged FLIP/DROP, the decision precheck is unavailable, or no counterTake was produced.
   const decisionPrecheck = await runDecisionPrecheck(input, rulePassed);
+  const allCleanByPrecheck =
+    Boolean(decisionPrecheck) &&
+    rulePassed.every((p) => {
+      const hint = decisionPrecheck!.hints.get(p.conditionId.toLowerCase());
+      return !hint || hint.action === 'KEEP';
+    });
 
-  if (rulePassed.length > 0) {
+  if (rulePassed.length > 0 && allCleanByPrecheck && input.scoutCounterTake?.trim()) {
+    summary = `Deterministic bounds + ${decisionPrecheck!.model} precheck approved all ${rulePassed.length} leg(s).`;
+  } else if (rulePassed.length > 0) {
     try {
       const llmAudit = await callStructuredJson({
         model: llmModel,
